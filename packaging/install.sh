@@ -5,18 +5,21 @@
 #   bash install.sh [tag] [--purge]
 #     tag      release to install (default: latest published)
 #     --purge  also delete your Postern data (accounts, collections, mocks) for a first-run clean install
+#     --apt    add the signed Postern apt repository and install from it, so `sudo apt update && sudo apt upgrade` keeps Postern current
 # Downloads into a throw-away folder, verifies the SHA-256 checksum, removes any older Postern, installs, done.
 set -euo pipefail
 REPO="${POSTERN_REPO:-infrahomeserver-max/postern}"
-TAG=""; PURGE=0
-for a in "$@"; do case "$a" in --purge|--fresh) PURGE=1 ;; -h|--help) sed -n '2,8p' "$0"; exit 0 ;; *) TAG="$a" ;; esac; done
+TAG=""; PURGE=0; APT=0
+for a in "$@"; do case "$a" in --purge|--fresh) PURGE=1 ;; --apt) APT=1 ;; -h|--help) sed -n '2,9p' "$0"; exit 0 ;; *) TAG="$a" ;; esac; done
 command -v curl >/dev/null || { echo "curl is required (sudo apt install curl)"; exit 1; }
 command -v dpkg >/dev/null || { echo "This installer is for Debian/Ubuntu. Other systems: use the AppImage or tarball from the release page."; exit 1; }
 SUDO=""; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null || { echo "Run as root or install sudo"; exit 1; }; SUDO="sudo"; }
 ARCH="$(dpkg --print-architecture)"            # amd64 or arm64
 case "$ARCH" in amd64|arm64) ;; *) echo "Unsupported CPU architecture: $ARCH"; exit 1 ;; esac
+if [ "$APT" != 1 ]; then
 if [ -z "$TAG" ]; then TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed 's#.*/##')"; fi
 case "$TAG" in v[0-9]*) ;; *) echo "No published release found. Check https://github.com/$REPO/releases or pass a tag: bash install.sh v0.0.0"; exit 1 ;; esac
+fi
 VER="${TAG#v}"; DEB="Postern-$VER-linux-$ARCH.deb"
 D="$(mktemp -d)"; chmod 755 "$D"   # apt's sandbox user (_apt) must be able to read the package
 trap 'rm -rf "$D"' EXIT; cd "$D"
@@ -69,6 +72,18 @@ download() {
   printf '\r    %s%s%s 100%%  %s in %ss  (%s/s)\033[K\n' "$G" "$(rep "$FULL" "${width:-30}")" "$Z" "$(human "$size")" "$(awk -v a="$start" -v b="$now" 'BEGIN{printf "%.1f", b-a}')" "$(human "$(awk -v s="$size" -v a="$start" -v b="$now" 'BEGIN{ d=b-a; printf "%d", (d>0 ? s/d : s) }')")" >&2
 }
 
+if [ "$APT" = 1 ]; then   # install from the signed apt repository (published on GitHub Pages by each release)
+  APT_URL="https://${REPO%%/*}.github.io/${REPO##*/}"
+  printf '%s==>%s %sAdding the Postern apt repository%s\n' "$C" "$Z" "$B" "$Z" >&2
+  curl -fsSL "$APT_URL/postern.gpg" | $SUDO tee /usr/share/keyrings/postern.gpg >/dev/null || { echo "${R}Could not fetch the repository key from $APT_URL.${Z} The repository may not be enabled yet; use the plain installer (without --apt)."; exit 1; }
+  echo "deb [signed-by=/usr/share/keyrings/postern.gpg] $APT_URL stable main" | $SUDO tee /etc/apt/sources.list.d/postern.list >/dev/null
+  $SUDO apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/postern.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 >/dev/null
+  if [ "$PURGE" = 1 ]; then pkill -x postern 2>/dev/null || true; $SUDO apt-get remove -y postern postern-lite >/dev/null 2>&1 || true; echo "    ${Y}--purge:${Z} deleting your Postern data" >&2; rm -rf "$HOME/.local/share/postern" "$HOME/.config/Postern" "$HOME/.config/postern"; fi
+  printf '%s==>%s %sInstalling%s\n' "$C" "$Z" "$B" "$Z" >&2
+  $SUDO apt-get install -y postern
+  echo "    ${G}✓${Z} Installed $(dpkg-query -W -f='${Package} ${Version}' postern). Future updates: sudo apt update && sudo apt upgrade" >&2
+  exit 0
+fi
 step "Downloading Postern $TAG ($ARCH)"
 curl -fsSLO "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS"
 download "https://github.com/$REPO/releases/download/$TAG/$DEB" "$DEB"

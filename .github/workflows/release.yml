@@ -152,3 +152,40 @@ jobs:
             dpkg-deb --fsys-tarfile "$f" | tar -t >/dev/null
             echo "ok $f"
           done
+  # Publishes a signed apt repository on GitHub Pages (branch gh-pages) so `sudo apt update && sudo apt upgrade` keeps Postern current.
+  # Off until the repository secret APT_GPG_PRIVATE_KEY exists (see packaging/PUBLISHING.md); the release itself never depends on it.
+  apt-repo:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Is the signing key configured?
+        id: key
+        env: { APT_KEY: "${{ secrets.APT_GPG_PRIVATE_KEY }}" }
+        run: |
+          if [ -n "$APT_KEY" ]; then echo "on=true" >> "$GITHUB_OUTPUT"; else echo "on=false" >> "$GITHUB_OUTPUT"; echo "::notice::apt repository skipped: secret APT_GPG_PRIVATE_KEY is not set"; fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.key.outputs.on == 'true'
+        with: { path: out, merge-multiple: true }
+      - name: Build and sign the repository
+        if: steps.key.outputs.on == 'true'
+        env:
+          APT_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y dpkg-dev
+          export GNUPGHOME="$(mktemp -d)"; chmod 700 "$GNUPGHOME"
+          printf '%s' "$APT_KEY" | gpg --batch --import
+          KID="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')"
+          bash packaging/build-apt-repo.sh out apt-repo "$KID"
+          rm -rf "$GNUPGHOME"
+      - name: Publish to gh-pages (single commit, replaced each release so the branch stays small)
+        if: steps.key.outputs.on == 'true'
+        run: |
+          cd apt-repo
+          git init -q -b gh-pages
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "apt repository for ${GITHUB_REF_NAME}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages
