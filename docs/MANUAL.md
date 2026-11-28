@@ -1,6 +1,6 @@
 # Postern user manual
 
-Version 0.0.0. This guide covers the desktop app; the lite edition is identical apart from the window.
+Version 0.0.1. This guide covers the desktop app; the lite edition is identical apart from the window.
 
 ## Contents
 1. [First start and accounts](#1-first-start-and-accounts)
