@@ -105,6 +105,31 @@ const ebsOpenIface = `<?xml version="1.0" encoding="UTF-8"?>
     </Output>
   </Result>
 </OutputParameters>`;
+const sapBpV4 = j({ '@odata.context': '$metadata#BusinessPartner', '@odata.count': 2, value: [
+  { BusinessPartner: '1000010', Customer: '1000010', Supplier: '', BusinessPartnerCategory: '2', BusinessPartnerFullName: 'Northwind Traders GmbH', BusinessPartnerGrouping: 'BP02', BusinessPartnerName: 'Northwind Traders GmbH', BusinessPartnerUUID: '00163e5e-1f2a-1eda-b9ab-3c0a1b6f2d4e', CorrespondenceLanguage: 'EN', CreatedByUser: 'CB9980000001', CreationDate: '2023-11-15', CreationTime: '09:15:30Z', IsMarkedForArchiving: false, BusinessPartnerIsBlocked: false },
+  { BusinessPartner: '1000011', Customer: '', Supplier: '1000011', BusinessPartnerCategory: '2', BusinessPartnerFullName: 'Contoso Components Ltd', BusinessPartnerGrouping: 'BP03', BusinessPartnerName: 'Contoso Components Ltd', BusinessPartnerUUID: '00163e5e-1f2a-1eda-b9ab-3c0a1b6f9a10', CorrespondenceLanguage: 'EN', CreatedByUser: 'CB9980000001', CreationDate: '2023-11-16', CreationTime: '10:02:11Z', IsMarkedForArchiving: false, BusinessPartnerIsBlocked: false }] });
+
+const odoo = j({ jsonrpc: '2.0', id: 1, result: [
+  { id: 14, name: 'Northwind Traders', display_name: 'Northwind Traders', email: 'accounts@example.com', phone: '+1 555-0142', is_company: true, country_id: [233, 'United States'], currency_id: [2, 'USD'], vat: 'US12345678', customer_rank: 3, supplier_rank: 0, active: true, write_date: '2025-06-26 09:30:00' },
+  { id: 15, name: 'Contoso Ltd', display_name: 'Contoso Ltd', email: 'ap@example.com', phone: '+44 20 7946 0100', is_company: true, country_id: [232, 'United Kingdom'], currency_id: [3, 'GBP'], vat: 'GB123456789', customer_rank: 0, supplier_rank: 5, active: true, write_date: '2025-06-27 14:05:12' }] });
+
+const sage = j({ $total: 2, $page: 1, $next: null, $back: null, $itemsPerPage: 20, $items: [
+  { id: '9f1c2d3e4a5b4c6d8e7f001122334455', displayed_as: 'Northwind Traders (NWT001)', $path: '/contacts/9f1c2d3e4a5b4c6d8e7f001122334455', created_at: '2025-03-04T10:15:00.000Z', updated_at: '2025-06-26T09:30:00.000Z', contact_types: [{ id: 'CUSTOMER', displayed_as: 'Customer', $path: '/contact_types/CUSTOMER' }], name: 'Northwind Traders', reference: 'NWT001', default_sales_ledger_account: { id: '1d3e8b4f7a2c4f69a1b0c5d4e3f20011', displayed_as: 'Sales Type A (4000)', $path: '/ledger_accounts/1d3e8b4f7a2c4f69a1b0c5d4e3f20011' }, balance: '1250.00', currency: { id: 'GBP', displayed_as: 'Pound Sterling (GBP)', $path: '/currencies/GBP' }, email: 'accounts@example.com', telephone: '020 7946 0100' },
+  { id: '2a7b9c1d3e5f4a6b8c0d112233445566', displayed_as: 'Contoso Ltd (CON002)', $path: '/contacts/2a7b9c1d3e5f4a6b8c0d112233445566', created_at: '2025-04-12T08:00:00.000Z', updated_at: '2025-06-20T16:45:00.000Z', contact_types: [{ id: 'VENDOR', displayed_as: 'Supplier', $path: '/contact_types/VENDOR' }], name: 'Contoso Ltd', reference: 'CON002', balance: '-480.00', currency: { id: 'GBP', displayed_as: 'Pound Sterling (GBP)', $path: '/currencies/GBP' }, email: 'ap@example.com', telephone: '020 7946 0188' }] });
+
+const infor = j({ program: 'CRS610MI', transaction: 'LstByNumber', metadata: { Fields: ['CUNO', 'CUNM', 'CUA1', 'TOWN', 'CSCD', 'CUCD', 'PYNO'] },
+  MIRecord: [
+    { RowIndex: 0, NameValue: [{ Name: 'CUNO', Value: 'ACME001' }, { Name: 'CUNM', Value: 'Northwind Traders' }, { Name: 'CUA1', Value: '12 Harbour Road' }, { Name: 'TOWN', Value: 'Gothenburg' }, { Name: 'CSCD', Value: 'SE' }, { Name: 'CUCD', Value: 'SEK' }, { Name: 'PYNO', Value: 'ACME001' }] },
+    { RowIndex: 1, NameValue: [{ Name: 'CUNO', Value: 'ACME002' }, { Name: 'CUNM', Value: 'Contoso Components' }, { Name: 'CUA1', Value: '4 Mill Lane' }, { Name: 'TOWN', Value: 'Manchester' }, { Name: 'CSCD', Value: 'GB' }, { Name: 'CUCD', Value: 'GBP' }, { Name: 'PYNO', Value: 'ACME002' }] }] });
+
+const epicor = j({ '@odata.context': 'https://epicor.example.com/server/api/v2/odata/EPIC06/$metadata#Erp.BO.CustomerSvc/Customers', value: [
+  { Company: 'EPIC06', CustNum: 1, CustID: 'NWT001', Name: 'Northwind Traders', Address1: '12 Harbour Road', City: 'Austin', State: 'TX', Zip: '78701', Country: 'United States', CurrencyCode: 'USD', TermsCode: 'N30', CreditHold: false, SysRowID: '5f1c2d3e-4a5b-4c6d-8e7f-001122334455', SysRevID: 1048576 },
+  { Company: 'EPIC06', CustNum: 2, CustID: 'CON002', Name: 'Contoso Components', Address1: '4 Mill Lane', City: 'Leeds', State: '', Zip: 'LS1 4AB', Country: 'United Kingdom', CurrencyCode: 'GBP', TermsCode: 'N45', CreditHold: false, SysRowID: '8a7b9c1d-3e5f-4a6b-8c0d-112233445566', SysRevID: 1048577 }] });
+
+const qbo = j({ QueryResponse: { Customer: [
+  { Id: '58', SyncToken: '0', DisplayName: 'Northwind Traders', CompanyName: 'Northwind Traders', Active: true, Balance: 1250.0, CurrencyRef: { value: 'USD', name: 'United States Dollar' }, PrimaryEmailAddr: { Address: 'accounts@example.com' }, BillAddr: { Id: '98', Line1: '12 Harbour Road', City: 'Austin', CountrySubDivisionCode: 'TX', PostalCode: '78701' }, MetaData: { CreateTime: '2025-03-04T10:15:00-08:00', LastUpdatedTime: '2025-06-26T09:30:00-08:00' } },
+  { Id: '59', SyncToken: '2', DisplayName: 'Contoso Ltd', CompanyName: 'Contoso Ltd', Active: true, Balance: 0, CurrencyRef: { value: 'USD', name: 'United States Dollar' }, PrimaryEmailAddr: { Address: 'ap@example.com' }, MetaData: { CreateTime: '2025-04-12T08:00:00-08:00', LastUpdatedTime: '2025-06-20T16:45:00-08:00' } }], startPosition: 1, maxResults: 2 }, time: '2025-06-28T10:00:00.000-08:00' });
+
 const oauth = j({ access_token: 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJtb2NrIn0.', token_type: 'Bearer', expires_in: 3600, scope: 'read write', refresh_token: 'REDACTED-3f9a1c2b' });
 const problem = j({ type: 'https://example.com/problems/validation-error', title: 'Validation failed', status: 422, detail: 'The field "amount" must be greater than zero.', instance: '/invoices/INV-10045', errors: [{ field: 'amount', message: 'must be greater than zero' }] });
 
@@ -115,6 +140,8 @@ export const FORMATS = [
   { group: 'SAP S/4HANA (OData v2)', items: [
     { id: 'sap-bp', name: 'A_BusinessPartner', kind: 'json', method: 'GET', path: '/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner', status: 200, body: sapBp },
     { id: 'sap-so', name: 'A_SalesOrder', kind: 'json', method: 'GET', path: '/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder', status: 200, body: sapSalesOrder }] },
+  { group: 'SAP S/4HANA (OData v4)', items: [
+    { id: 'sap4-bp', name: 'BusinessPartner (OData v4)', kind: 'json', method: 'GET', path: '/sap/opu/odata4/sap/api_businesspartner/srvd_a2x/sap/businesspartner/0001/BusinessPartner', status: 200, body: sapBpV4 }] },
   { group: 'Oracle', items: [
     { id: 'ns-list', name: 'NetSuite REST: customer list', kind: 'json', method: 'GET', path: '/services/rest/record/v1/customer', status: 200, body: netsuiteList },
     { id: 'ns-cust', name: 'NetSuite REST: customer record', kind: 'json', method: 'GET', path: '/services/rest/record/v1/customer/107', status: 200, body: netsuiteCustomer },
@@ -122,6 +149,12 @@ export const FORMATS = [
   { group: 'Oracle E-Business Suite (EBS)', items: [
     { id: 'ebs-order', name: 'ISG REST (PL/SQL): process_order', kind: 'json', method: 'POST', path: '/webservices/rest/OrderAPIs/process_order/', status: 200, body: ebsOrder },
     { id: 'ebs-iface', name: 'ISG REST (open interface): AutoInvoice', kind: 'xml', method: 'POST', path: '/webservices/rest/autoinvoice/RA_INTERFACE_LINES_ALL/', status: 200, body: ebsOpenIface }] },
+  { group: 'Other ERP and accounting', items: [
+    { id: 'odoo-partner', name: 'Odoo: res.partner (JSON-RPC)', kind: 'json', method: 'POST', path: '/web/dataset/call_kw/res.partner/search_read', status: 200, body: odoo },
+    { id: 'sage-contacts', name: 'Sage Accounting: contacts', kind: 'json', method: 'GET', path: '/accounting/v3.1/contacts', status: 200, body: sage },
+    { id: 'infor-m3', name: 'Infor M3: CRS610MI/LstByNumber', kind: 'json', method: 'GET', path: '/m3api-rest/v2/execute/CRS610MI/LstByNumber', status: 200, body: infor },
+    { id: 'epicor-cust', name: 'Epicor Kinetic: customers (OData)', kind: 'json', method: 'GET', path: '/server/api/v2/odata/EPIC06/Erp.BO.CustomerSvc/Customers', status: 200, body: epicor },
+    { id: 'qbo-cust', name: 'QuickBooks Online: customer query', kind: 'json', method: 'GET', path: '/v3/company/9130350000000001/query', status: 200, body: qbo }] },
   { group: 'CRM and service', items: [
     { id: 'sf-acc', name: 'Salesforce: SOQL Account query', kind: 'json', method: 'GET', path: '/services/data/v62.0/query', status: 200, body: salesforce },
     { id: 'd365-acc', name: 'Dynamics 365: accounts', kind: 'json', method: 'GET', path: '/api/data/v9.2/accounts', status: 200, body: dynamics },
