@@ -3,20 +3,20 @@ on:
   push:
     tags: ['v*']
 permissions:
-  contents: write
+  contents: read
 env:
   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'   # only the packaged desktop build needs Chromium; electron-builder fetches it itself
 jobs:
   tarball:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - name: Tag must match package.json version
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
       - run: bash scripts/package-release.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: tarball, path: "dist/postern-*.tar.gz" }
   deb:
     strategy:
@@ -26,13 +26,13 @@ jobs:
           - { runner: ubuntu-24.04-arm, arch: arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund && npx vite build web
       - name: Build .deb (bundles this runner's Node.js)
         run: bash packaging/build-deb.sh "$(command -v node)" dist ${{ matrix.arch }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: deb-${{ matrix.arch }}
           path: "dist/postern-lite_*.deb"
@@ -48,13 +48,13 @@ jobs:
           - { os: macos, arch: x64 }
           - { os: windows, arch: x64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund && npx vite build web
       - name: Bundle with the official Node.js for this platform (checksum-verified)
         run: bash packaging/build-portable.sh ${{ matrix.os }} ${{ matrix.arch }} dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: portable-${{ matrix.os }}-${{ matrix.arch }}
           path: "dist/postern-*-${{ matrix.os }}-${{ matrix.arch }}.*"
@@ -73,8 +73,8 @@ jobs:
           - { name: macos-x64,   runner: macos-15-intel,   args: "--mac --x64",     deb: none,  ai: none }
           - { name: windows-x64, runner: windows-2022,     args: "--win --x64",     deb: none,  ai: none }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund && npx vite build web
       - name: fpm for Linux arm64 (electron-builder ships no arm64 fpm)
@@ -100,7 +100,7 @@ jobs:
           if [ "${{ matrix.name }}" = linux-arm64 ]; then arch=arm64; dir=dist-electron/linux-arm64-unpacked; else arch=amd64; dir=dist-electron/linux-unpacked; fi
           bash packaging/build-desktop-deb.sh "$dir" "$arch" dist-electron
           (cd dist-electron && sha256sum "Postern-$(node -p "require('../package.json').version")-linux-$arch.deb" > "verify-${{ matrix.name }}.sha256" && cat "verify-${{ matrix.name }}.sha256")
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-${{ matrix.name }}
           compression-level: 0
@@ -113,10 +113,12 @@ jobs:
             dist-electron/Postern-*.exe
   publish:
     needs: [tarball, deb, portable, desktop]
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: out, merge-multiple: true }
       - name: Verify every .deb survived the artifact transfer (fails the release instead of publishing a broken file)
         run: |
@@ -127,7 +129,7 @@ jobs:
         run: bash -n packaging/install.sh && cp packaging/install.sh out/install.sh
       - name: Checksums
         run: cd out && sha256sum postern-*.tar.gz postern-*.zip postern-lite_*.deb Postern-* > SHA256SUMS && cat SHA256SUMS
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: |
             out/postern-*.tar.gz

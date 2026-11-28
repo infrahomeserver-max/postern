@@ -18,7 +18,8 @@ case "$ARCH" in amd64|arm64) ;; *) echo "Unsupported CPU architecture: $ARCH"; e
 if [ -z "$TAG" ]; then TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed 's#.*/##')"; fi
 case "$TAG" in v[0-9]*) ;; *) echo "No published release found. Check https://github.com/$REPO/releases or pass a tag: bash install.sh v0.0.0"; exit 1 ;; esac
 VER="${TAG#v}"; DEB="Postern-$VER-linux-$ARCH.deb"
-D="$(mktemp -d)"; trap 'rm -rf "$D"' EXIT; cd "$D"
+D="$(mktemp -d)"; chmod 755 "$D"   # apt's sandbox user (_apt) must be able to read the package
+trap 'rm -rf "$D"' EXIT; cd "$D"
 # ---- pretty output: colours and a live progress bar only on a real terminal ----
 if [ -t 2 ]; then B=$'\033[1m'; G=$'\033[32m'; C=$'\033[36m'; Y=$'\033[33m'; R=$'\033[31m'; Z=$'\033[0m'; TTY=1; else B=; G=; C=; Y=; R=; Z=; TTY=0; fi
 step() { printf '%s==>%s %s%s%s\n' "$C" "$Z" "$B" "$*" "$Z" >&2; }
