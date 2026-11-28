@@ -104,9 +104,21 @@ function makeFaker(salt) {
 const numToStr = (n) => (Math.abs(n) < 1e21 ? String(n) : n.toFixed(0));
 
 /* ---------- JSON ---------- */
+// JSON keys that carry protocol/shape constants rather than data (JSON-RPC version, OData type, object kind ...): kept as-is
+const JSON_STRUCT = new Set(['jsonrpc', 'object', 'type', 'kind', 'version', 'apiversion', 'program', 'transaction', '@odata.type', 'odata.type', 'token_type', 'rel', 'fields', 'columns']);
 function walkJson(v, f, ctx, key = '') {
   if (Array.isArray(v)) return v.slice(0, ctx.maxItems).map(x => walkJson(x, f, ctx, key));
-  if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = walkJson(x, f, ctx, k); return o; }
+  if (v && typeof v === 'object') {
+    const ks = Object.keys(v); const nv = ks.length === 2 && ks.every(k => /^(name|value)$/i.test(k)) && ks[0].toLowerCase() !== ks[1].toLowerCase();
+    const o = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (nv && /^name$/i.test(k) && typeof x === 'string') { o[k] = x; continue; } // [{"Name":"CUNO","Value":"..."}]: the name is a field label, not data
+      o[k] = walkJson(x, f, ctx, nv && /^value$/i.test(k) && typeof v[ks.find(z => /^name$/i.test(z))] === 'string' ? v[ks.find(z => /^name$/i.test(z))] : k);
+    }
+    return o;
+  }
+  if (typeof v === 'string' && JSON_STRUCT.has(key.toLowerCase())) return v;
+  if (typeof v === 'string' && /^(@odata\.context|odata\.metadata)$/i.test(key)) { const m = /\$metadata.*$/.exec(v); if (m) return (/^https?:/i.test(v) ? 'https://example.com/' : '') + m[0]; }
   if (typeof v === 'string') { if (ctx.keep.has(key.toLowerCase()) || ctx.keep.has(v.toLowerCase())) return v; collect(ctx, v); return f.str(v, key); }
   if (typeof v === 'number') { if (ctx.keep.has(key.toLowerCase()) || ctx.keep.has(String(v))) return v; collect(ctx, String(v)); return f.num(v); }
   return v; // boolean / null

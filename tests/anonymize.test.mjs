@@ -93,3 +93,23 @@ test('verbatim mode keeps built-in template values', async () => {
   const { FORMATS } = await import('../web/src/modules/mock/formats.js');
   for (const t of FORMATS.flatMap(g => g.items)) { const r = anonymize(t.body, { verbatim: true }); assert.equal(r.kind, t.kind, t.id); assert.ok(r.output.length > 50, t.id); if (t.kind === 'json') assert.doesNotThrow(() => JSON.parse(r.output)); }
 });
+test('every built-in template is unique, well-formed and survives the anonymiser', async () => {
+  const { FORMATS } = await import('../web/src/modules/mock/formats.js');
+  const all = FORMATS.flatMap(g => g.items); const ids = all.map(t => t.id);
+  assert.equal(new Set(ids).size, ids.length, 'duplicate template id');
+  for (const id of ['sap4-bp', 'odoo-partner', 'sage-contacts', 'infor-m3', 'epicor-cust', 'qbo-cust']) assert.ok(ids.includes(id), id);
+  for (const t of all) {
+    assert.ok(t.path.startsWith('/') && [200, 201, 400, 401, 403, 404, 422, 500].includes(t.status) && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(t.method), t.id);
+    const r = anonymize(t.body, {}); assert.equal(r.kind, t.kind, t.id);
+    if (t.kind === 'json') { const a = JSON.parse(t.body), b = JSON.parse(r.output); assert.equal(Array.isArray(a), Array.isArray(b), t.id); assert.deepEqual(Object.keys(a), Object.keys(b), t.id + ' top-level keys must be kept'); }
+  }
+});
+test('protocol constants and name/value field labels are kept', () => {
+  const rpc = JSON.parse(anonymize('{"jsonrpc":"2.0","id":1,"result":[{"name":"Acme Corp","email":"a@b.com"}]}', {}).output);
+  assert.equal(rpc.jsonrpc, '2.0'); assert.notEqual(rpc.result[0].name, 'Acme Corp');
+  const m3 = JSON.parse(anonymize('{"program":"CRS610MI","transaction":"LstByNumber","MIRecord":[{"NameValue":[{"Name":"CUNO","Value":"ACME001"},{"Name":"CUNM","Value":"Northwind Traders"}]}]}', {}).output);
+  assert.equal(m3.program, 'CRS610MI'); assert.equal(m3.transaction, 'LstByNumber');
+  assert.deepEqual(m3.MIRecord[0].NameValue.map(x => x.Name), ['CUNO', 'CUNM']); assert.notEqual(m3.MIRecord[0].NameValue[1].Value, 'Northwind Traders');
+  const od = JSON.parse(anonymize('{"@odata.context":"https://erp.contoso-secret.com/server/api/v2/odata/PROD/$metadata#Customers","value":[]}', {}).output);
+  assert.equal(od['@odata.context'], 'https://example.com/$metadata#Customers');
+});
