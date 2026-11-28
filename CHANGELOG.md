@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Mock templates: SAP S/4HANA OData v4, Odoo (JSON-RPC), Sage Accounting, Infor M3, Epicor Kinetic and QuickBooks Online. The anonymiser now keeps protocol constants (JSON-RPC version, OData type, program/transaction names) and `Name`/`Value` field labels.
+- Optional signed apt repository on GitHub Pages (`install.sh --apt`, `packaging/build-apt-repo.sh`), so `apt upgrade` keeps Postern current.
+- Security hardening: GitHub Actions pinned to commit SHAs, least-privilege workflow permissions, installer temp folder readable by apt; dependency updates (electron 45.5.0, undici 8.14.0, vite 8.4.0).
+
 ## 0.0.0 - first public pre-release
 Early public release: expect rough edges and breaking changes before 0.1.
 - REST + SOAP/WSDL API tester (collections, environments, OAuth1/2, mock servers, security and performance checks).

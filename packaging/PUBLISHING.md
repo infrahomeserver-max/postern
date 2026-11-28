@@ -17,6 +17,15 @@ git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
+## apt repository (optional, one-time setup)
+Each release can also publish a signed apt repository on GitHub Pages, so users get updates with `apt upgrade`. It is skipped until the signing key exists, and the release never depends on it.
+1. Create a signing key (on your own machine, once): `gpg --quick-gen-key "Postern apt <you@example.com>" ed25519 sign never` (leave the passphrase empty, or set one and store it as the secret `APT_GPG_PASSPHRASE`).
+2. Export the private key and store it as the repository secret `APT_GPG_PRIVATE_KEY` (Settings → Secrets and variables → Actions): `gpg --armor --export-secret-keys <KEYID>`. Keep a backup of the key somewhere safe; if it is lost, every user has to re-add the repository with a new key.
+3. Push a release tag. The `apt-repo` job builds `packaging/build-apt-repo.sh` output and force-pushes it as a single commit to the `gh-pages` branch.
+4. Settings → Pages → Build and deployment: Source "Deploy from a branch", branch `gh-pages`, folder `/ (root)`. The repository is then at `https://<owner>.github.io/postern`.
+5. Users run `install.sh --apt` (or add the source by hand, see docs/INSTALL.md).
+Only the latest release's packages are kept in the repository. Test locally with `APT_UNSIGNED=1 bash packaging/build-apt-repo.sh <debs-dir> <out-dir>` (needs `dpkg-dev`).
+
 ## Notes
 - Linux desktop `.deb` files are built by `packaging/build-desktop-deb.sh` from electron-builder's unpacked app folder, replacing electron-builder's own `.deb`, which came out with stray bytes or a damaged xz stream on CI runners. The script verifies the result (archive layout and a full decompression of the file tree) and fails the build if it is bad.
 - `npmRebuild` is off: the engine is pure JavaScript, and rebuilding native modules breaks cross-architecture builds.

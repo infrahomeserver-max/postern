@@ -28,6 +28,7 @@ Quickest way on Ubuntu / Debian (downloads, verifies, removes any older copy and
 
 ```bash
 curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash
+# update through apt instead (needs the apt repository enabled, see docs/INSTALL.md):  ... | bash -s -- --apt
 # clean install that also wipes your Postern data:  curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash -s -- --purge
 postern
 ```

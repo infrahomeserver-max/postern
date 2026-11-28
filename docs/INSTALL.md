@@ -61,6 +61,14 @@ curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/downlo
 ```
 `install.sh` is attached to every release, so the same script also sits next to the downloads on the release page.
 
+### Updates through apt (optional)
+Once the maintainer has enabled the signed apt repository (see `packaging/PUBLISHING.md`), install from it and `apt` keeps Postern current:
+```
+curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash -s -- --apt
+sudo apt update && sudo apt upgrade        # later, together with the rest of the system
+```
+The same thing by hand: save the key to `/usr/share/keyrings/postern.gpg` from `https://infrahomeserver-max.github.io/postern/postern.gpg`, then add `deb [signed-by=/usr/share/keyrings/postern.gpg] https://infrahomeserver-max.github.io/postern stable main` to `/etc/apt/sources.list.d/postern.list`. Packages are signed; apt refuses a repository whose signature does not match.
+
 The `.deb` is about 100 MB, so the progress bar may crawl on a slow link. The script needs a *published* release: wait until the Release workflow is green. Run it from any folder; it cleans up after itself.
 
 ## Check that it works
