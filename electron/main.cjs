@@ -181,8 +181,23 @@ async function installUpdate(rel) {
   } finally { updating = false; }
 }
 const issueUrl = () => `${REPO}/issues/new?body=${encodeURIComponent('\n\n---\n' + diagText())}`;
+// Test hook: what the menu looks like and whether the bar is shown (written on every rebuild).
+function dumpMenu(menu) {
+  if (!process.env.POSTERN_MENU_DUMP) return;
+  try {
+    const flat = (items, p = '') => items.flatMap(i => i.type === 'separator' ? [] : [{ path: p + i.label, enabled: i.enabled, acc: i.accelerator || '' }, ...(i.submenu ? flat(i.submenu.items, p + i.label + ' > ') : [])]);
+    require('fs').writeFileSync(process.env.POSTERN_MENU_DUMP, JSON.stringify(menu ? flat(menu.items) : []));
+    require('fs').writeFileSync(process.env.POSTERN_MENU_DUMP + '.vis', String(!!win && !win.isDestroyed() && win.isMenuBarVisible()));
+  } catch { /* test hook only */ }
+}
 function buildMenu() {
   const isMac = process.platform === 'darwin';
+  if (!signedIn) {   // nothing to offer before sign-in: no menu bar at all (macOS must keep its system app menu, so it gets only that)
+    const m = isMac ? Menu.buildFromTemplate([{ role: 'appMenu' }]) : null;
+    Menu.setApplicationMenu(m);
+    if (win && !isMac) win.setMenuBarVisibility(false);
+    dumpMenu(m); return;
+  }
   const inApp = (label, cmd, accelerator, extra = {}) => ({ label, accelerator, enabled: signedIn, click: () => send(cmd), ...extra });
   const t = [
     ...(isMac ? [{ role: 'appMenu' }] : []),
@@ -207,7 +222,8 @@ function buildMenu() {
       ...(isMac ? [] : [{ type: 'separator' }, { label: `About Postern ${app.getVersion()}`, click: about }])] },
   ];
   const menu = Menu.buildFromTemplate(t); Menu.setApplicationMenu(menu);
-  if (process.env.POSTERN_MENU_DUMP) { try { const flat = (items, p = '') => items.flatMap(i => i.type === 'separator' ? [] : [{ path: p + i.label, enabled: i.enabled, acc: i.accelerator || '' }, ...(i.submenu ? flat(i.submenu.items, p + i.label + ' > ') : [])]); require('fs').writeFileSync(process.env.POSTERN_MENU_DUMP, JSON.stringify(flat(menu.items))); } catch { /* test hook only */ } }
+  if (win && !isMac) win.setMenuBarVisibility(true);
+  dumpMenu(menu);
 }
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
