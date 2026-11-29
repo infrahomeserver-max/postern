@@ -180,7 +180,6 @@ async function installUpdate(rel) {
     return { status: 'failed', error: String(e.message || e) };
   } finally { updating = false; }
 }
-const issueUrl = () => `${REPO}/issues/new?body=${encodeURIComponent('\n\n---\n' + diagText())}`;
 // Test hook: what the menu looks like and whether the bar is shown (written on every rebuild).
 function dumpMenu(menu) {
   if (!process.env.POSTERN_MENU_DUMP) return;
@@ -216,8 +215,7 @@ function buildMenu() {
     { label: 'Help', submenu: [
       inApp('Keyboard shortcuts', 'shortcuts', 'CmdOrCtrl+/'), { type: 'separator' },
       { label: 'User manual', click: () => openExternal(REPO + '/blob/main/docs/MANUAL.md') },
-      { label: 'Release notes', click: () => openExternal(REPO + '/blob/main/CHANGELOG.md') },
-      { label: 'Report an issue', click: () => openExternal(issueUrl()) }, { type: 'separator' },
+      { type: 'separator' },
       { label: 'Check for updates...', click: () => checkForUpdates(true) },
       ...(isMac ? [] : [{ type: 'separator' }, { label: `About Postern ${app.getVersion()}`, click: about }])] },
   ];
