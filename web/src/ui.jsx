@@ -21,6 +21,7 @@ const P = {
   edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', chev: 'M9 6l6 6-6 6', chevd: 'M6 9l6 6 6-6', play: 'M7 4l13 8-13 8z', search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5',
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3', link: 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
   logout: 'M9 4H5v16h4M16 8l4 4-4 4M20 12H9', hist: 'M3 12a9 9 0 109-9 9 9 0 00-7 3.5M3 4v4h4M12 8v4l3 2', code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16', check: 'M5 12l5 5 9-10',
+  eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z', eyeoff: 'M3 3l18 18M10.6 5.1A10 10 0 0112 5c6.4 0 10 7 10 7a17 17 0 01-3.2 4M6.5 6.6A17 17 0 002 12s3.6 7 10 7a10 10 0 004.2-.9M9.9 9.9a3 3 0 004.2 4.2',
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', globe: 'M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
 };
 const BIG = new Set(['0,3', '1,2', '2,1', '3,0', '1,0', '2,0', '3,1', '3,2']);
@@ -159,5 +160,14 @@ export function useSidePanel(key, def = 290, active = true) {
 export const SideResizer = ({ p }) => <div className="side-resizer" onMouseDown={p.startDrag} onDoubleClick={p.toggle} onKeyDown={p.onKey} tabIndex={0} role="separator" aria-orientation="vertical" aria-label="Resize side panel" title="Drag to resize · double-click to hide" />;
 export const SideRestore = ({ p }) => <div className="side-collapsed"><button className="icon-btn" onClick={p.toggle} title="Show side panel (Ctrl+B)" aria-label="Show side panel"><Icon n="panel" /></button></div>;
 
+// A password field with a show / hide (eye) button. Takes the same props as <input>; the value is only revealed while the eye is on.
+export function PasswordInput({ style, className, ...rest }) {
+  const [show, setShow] = useState(false);
+  return (
+    <span className={'pw' + (className ? ' ' + className : '')} style={style}>
+      <input {...rest} type={show ? 'text' : 'password'} spellCheck={false} autoCapitalize="off" />
+      <button type="button" className="pw-eye" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show} title={show ? 'Hide' : 'Show'} tabIndex={-1}><Icon n={show ? 'eyeoff' : 'eye'} s={16} /></button>
+    </span>);
+}
 export const Spinner = () => <span className="spin" role="status" aria-label="Loading" />;
 export const ModuleLoading = () => <div className="empty"><div className="col" style={{ gap: 10, alignItems: 'center' }}><Spinner /><span>Loading module…</span></div></div>;

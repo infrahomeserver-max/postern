@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Icon, Tabs, KVEditor, MethodSelect, useToast } from '../../ui.jsx';
+import { Icon, Tabs, KVEditor, MethodSelect, useToast, PasswordInput } from '../../ui.jsx';
 import { METHODS, urlFromParams, paramsFromUrl, resolve, fetchOAuthToken, SOAP_NS } from './engine.js';
 import { uid } from '../../api.js';
 import { pickFile, readBase64 } from '../../api.js';
@@ -56,7 +56,7 @@ function AuthPane({ req, set, vars }) {
         {AUTH_DESC[a.type] && <><span /><p className="auth-desc">{AUTH_DESC[a.type]}</p></>}
         {a.type === 'basic' && <>
           <Field label="Username"><input style={{ width: '100%' }} value={a.basic.username} onChange={(e) => up({ basic: { ...a.basic, username: e.target.value } })} /></Field>
-          <Field label="Password"><input type="password" style={{ width: '100%' }} value={a.basic.password} onChange={(e) => up({ basic: { ...a.basic, password: e.target.value } })} /></Field></>}
+          <Field label="Password"><PasswordInput style={{ width: '100%' }} value={a.basic.password} onChange={(e) => up({ basic: { ...a.basic, password: e.target.value } })} /></Field></>}
         {a.type === 'bearer' && <Field label="Token"><input style={{ width: '100%' }} className="mono" value={a.bearer.token} onChange={(e) => up({ bearer: { token: e.target.value } })} placeholder="{{token}}" /></Field>}
         {a.type === 'apikey' && <>
           <Field label="Key"><input style={{ width: '100%' }} value={a.apikey.key} onChange={(e) => up({ apikey: { ...a.apikey, key: e.target.value } })} placeholder="X-API-Key" /></Field>
@@ -65,25 +65,25 @@ function AuthPane({ req, set, vars }) {
         {a.type === 'oauth1' && (() => { const o = a.oauth1 || {}; const u1 = (k, v) => up({ oauth1: { ...o, [k]: v } }); return <>
           <Field label="Signature method"><select value={o.signatureMethod} onChange={(e) => u1('signatureMethod', e.target.value)}><option>HMAC-SHA1</option><option>HMAC-SHA256</option><option>PLAINTEXT</option></select></Field>
           <Field label="Consumer key"><input style={{ width: '100%' }} className="mono" value={o.consumerKey} onChange={(e) => u1('consumerKey', e.target.value)} /></Field>
-          <Field label="Consumer secret"><input style={{ width: '100%' }} type="password" value={o.consumerSecret} onChange={(e) => u1('consumerSecret', e.target.value)} /></Field>
+          <Field label="Consumer secret"><PasswordInput style={{ width: '100%' }} value={o.consumerSecret} onChange={(e) => u1('consumerSecret', e.target.value)} /></Field>
           <Field label="Access token"><input style={{ width: '100%' }} className="mono" value={o.token} onChange={(e) => u1('token', e.target.value)} /></Field>
-          <Field label="Token secret"><input style={{ width: '100%' }} type="password" value={o.tokenSecret} onChange={(e) => u1('tokenSecret', e.target.value)} /></Field>
+          <Field label="Token secret"><PasswordInput style={{ width: '100%' }} value={o.tokenSecret} onChange={(e) => u1('tokenSecret', e.target.value)} /></Field>
           <Field label="Add to"><select value={o.addTo} onChange={(e) => u1('addTo', e.target.value)}><option value="header">Authorization header</option><option value="query">Request URL / query</option></select></Field>
           <Field label="Realm"><input style={{ width: '100%' }} value={o.realm} onChange={(e) => u1('realm', e.target.value)} placeholder="optional" /></Field>
           <Field label="Callback / verifier"><div className="row"><input className="grow" value={o.callback} onChange={(e) => u1('callback', e.target.value)} placeholder="oauth_callback" /><input className="grow" value={o.verifier} onChange={(e) => u1('verifier', e.target.value)} placeholder="oauth_verifier" /></div></Field>
           <Field label="Timestamp / nonce"><div className="row"><input className="grow" value={o.timestamp} onChange={(e) => u1('timestamp', e.target.value)} placeholder="auto" /><input className="grow" value={o.nonce} onChange={(e) => u1('nonce', e.target.value)} placeholder="auto" /></div></Field></>; })()}
         {a.type === 'digest' && (() => { const d = a.digest || {}; const u1 = (k, v) => up({ digest: { ...d, [k]: v } }); return <>
           <Field label="Username"><input style={{ width: '100%' }} value={d.username || ''} onChange={(e) => u1('username', e.target.value)} /></Field>
-          <Field label="Password"><input type="password" style={{ width: '100%' }} value={d.password || ''} onChange={(e) => u1('password', e.target.value)} /></Field></>; })()}
+          <Field label="Password"><PasswordInput style={{ width: '100%' }} value={d.password || ''} onChange={(e) => u1('password', e.target.value)} /></Field></>; })()}
         {a.type === 'aws' && (() => { const w = { region: 'us-east-1', service: 'execute-api', ...(a.aws || {}) }; const u1 = (k, v) => up({ aws: { ...w, [k]: v } }); return <>
           <Field label="Access key"><input style={{ width: '100%' }} className="mono" value={w.accessKey || ''} onChange={(e) => u1('accessKey', e.target.value)} placeholder="AKIA…" /></Field>
-          <Field label="Secret key"><input type="password" style={{ width: '100%' }} value={w.secretKey || ''} onChange={(e) => u1('secretKey', e.target.value)} /></Field>
+          <Field label="Secret key"><PasswordInput style={{ width: '100%' }} value={w.secretKey || ''} onChange={(e) => u1('secretKey', e.target.value)} /></Field>
           <Field label="Session token"><input style={{ width: '100%' }} className="mono" value={w.sessionToken || ''} onChange={(e) => u1('sessionToken', e.target.value)} placeholder="optional (temporary credentials)" /></Field>
           <Field label="Region"><input style={{ width: '100%' }} value={w.region} onChange={(e) => u1('region', e.target.value)} placeholder="us-east-1" /></Field>
           <Field label="Service"><input style={{ width: '100%' }} value={w.service} onChange={(e) => u1('service', e.target.value)} placeholder="execute-api, s3, sqs…" /></Field></>; })()}
         {a.type === 'jwt' && (() => { const j = { alg: 'HS256', addTo: 'header', headerName: 'Authorization', prefix: 'Bearer', queryName: 'token', autoIat: true, expSeconds: 0, payload: '{\n  "sub": "user"\n}', ...(a.jwt || {}) }; const u1 = (k, v) => up({ jwt: { ...j, [k]: v } }); return <>
           <Field label="Algorithm"><select value={j.alg} onChange={(e) => u1('alg', e.target.value)}><option>HS256</option><option>HS384</option><option>HS512</option></select></Field>
-          <Field label="Secret"><input type="password" style={{ width: '100%' }} value={j.secret || ''} onChange={(e) => u1('secret', e.target.value)} placeholder="{{jwtSecret}}" /></Field>
+          <Field label="Secret"><PasswordInput style={{ width: '100%' }} value={j.secret || ''} onChange={(e) => u1('secret', e.target.value)} placeholder="{{jwtSecret}}" /></Field>
           <Field label="Payload (JSON)"><textarea className="mono" rows={5} style={{ width: '100%', padding: 8 }} value={j.payload} onChange={(e) => u1('payload', e.target.value)} spellCheck={false} /></Field>
           <Field label="Claims"><div className="row" style={{ gap: 14, flexWrap: 'wrap' }}><label className="row" style={{ gap: 5 }}><input type="checkbox" checked={j.autoIat !== false} onChange={(e) => u1('autoIat', e.target.checked)} />add <code>iat</code></label>
             <label className="row" style={{ gap: 5 }}>expires in<input type="number" min="0" style={{ width: 80 }} value={j.expSeconds || 0} onChange={(e) => u1('expSeconds', Number(e.target.value))} />seconds (0 = no <code>exp</code>)</label></div></Field>
@@ -94,9 +94,9 @@ function AuthPane({ req, set, vars }) {
           <Field label="Grant type"><select value={o.grant} onChange={(e) => u2('grant', e.target.value)}><option value="client_credentials">Client credentials</option><option value="password">Password</option><option value="refresh_token">Refresh token</option></select></Field>
           <Field label="Token URL"><input style={{ width: '100%' }} value={o.tokenUrl || ''} onChange={(e) => u2('tokenUrl', e.target.value)} /></Field>
           <Field label="Client ID"><input style={{ width: '100%' }} value={o.clientId || ''} onChange={(e) => u2('clientId', e.target.value)} /></Field>
-          <Field label="Client secret"><input style={{ width: '100%' }} type="password" value={o.clientSecret || ''} onChange={(e) => u2('clientSecret', e.target.value)} /></Field>
+          <Field label="Client secret"><PasswordInput style={{ width: '100%' }} value={o.clientSecret || ''} onChange={(e) => u2('clientSecret', e.target.value)} /></Field>
           {o.grant === 'password' && <><Field label="Username"><input style={{ width: '100%' }} value={o.username || ''} onChange={(e) => u2('username', e.target.value)} /></Field>
-            <Field label="Password"><input style={{ width: '100%' }} type="password" value={o.password || ''} onChange={(e) => u2('password', e.target.value)} /></Field></>}
+            <Field label="Password"><PasswordInput style={{ width: '100%' }} value={o.password || ''} onChange={(e) => u2('password', e.target.value)} /></Field></>}
           {o.grant === 'refresh_token' && <Field label="Refresh token"><input style={{ width: '100%' }} className="mono" value={o.refreshToken || ''} onChange={(e) => u2('refreshToken', e.target.value)} /></Field>}
           <Field label="Scope"><input style={{ width: '100%' }} value={o.scope || ''} onChange={(e) => u2('scope', e.target.value)} /></Field>
           <Field label="Audience"><input style={{ width: '100%' }} value={o.audience || ''} onChange={(e) => u2('audience', e.target.value)} placeholder="optional" /></Field>

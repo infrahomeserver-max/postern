@@ -48,6 +48,8 @@ Run `Postern-Setup-<ver>-windows-x64.exe`. SmartScreen may warn because the file
 Smaller bundles that open in a Chromium-based browser window (Edge, Chrome, Chromium or Brave must be installed): `sudo apt install ./postern-lite_<ver>-1_amd64.deb`, or extract `postern-<ver>-<os>-<arch>.tar.gz` / `.zip` and run `./install.sh` (macOS/Linux) or `install.cmd` (Windows). The lite and desktop `.deb` packages conflict with each other, so install one at a time.
 
 ## Update to a newer version
+Easiest (desktop app): **Help → Check for updates**. On a `.deb` install, choose **Install update**: the package is downloaded, verified against `SHA256SUMS`, installed through a system password prompt (polkit and apt) and Postern restarts. If there is no password prompt on your desktop, or you declined it, the dialog shows the one-line `sudo apt install` command for the already-verified file. Manual way:
+
 Install the newer file over the old one (`sudo apt install ./Postern-<ver>-linux-amd64.deb`, run the new installer, or replace the app). Your data is kept. After a failed or odd update, use the clean reinstall below.
 
 ## Quick install, verify and clean test (Ubuntu / Debian)
@@ -57,7 +59,7 @@ One command downloads a release, checks its checksum, removes any older Postern 
 ```bash
 curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash                    # latest release, keeps your data (also how you upgrade)
 curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash -s -- --purge     # clean install: also wipes ~/.local/share/postern
-curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash -s -- v0.0.1      # a specific release
+curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash -s -- v0.0.2      # a specific release
 ```
 `install.sh` is attached to every release, so the same script also sits next to the downloads on the release page.
 

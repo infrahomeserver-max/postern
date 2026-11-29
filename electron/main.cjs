@@ -115,42 +115,95 @@ function setAutoLock(m) { writeConf({ ...readConf(), autoLockMin: m }); armLock(
 let signedIn = false;
 const send = (c) => { if (win && !win.isDestroyed()) win.webContents.send('postern:cmd', c); };
 const REPO = 'https://github.com/infrahomeserver-max/postern';
-function about() {
-  dialog.showMessageBox(win || undefined, { type: 'info', title: 'About Postern', message: `Postern ${app.getVersion()}`, buttons: ['OK'],
-    detail: `API, SOAP and SFTP workspace.\nSelf-hosted; everything you save is encrypted at rest.\n\nElectron ${process.versions.electron} · Chromium ${process.versions.chrome} · Node ${process.versions.node}\n${process.platform} ${process.arch}\n\n${REPO}` });
+const diagText = () => [`Postern ${app.getVersion()}`, `Electron ${process.versions.electron} / Chromium ${process.versions.chrome} / Node ${process.versions.node}`, `OS ${process.platform} ${process.arch} ${require('os').release()}`].join('\n');
+function copyDiagnostics() { require('electron').clipboard.writeText(diagText() + `\nData folder ${DATA}`); }
+async function about() {
+  const r = await dialog.showMessageBox(win || undefined, { type: 'info', title: 'About Postern', message: `Postern ${app.getVersion()}`, buttons: ['OK', 'Copy details'], defaultId: 0, cancelId: 0,
+    detail: `API, SOAP and SFTP workspace.\nSelf-hosted; everything you save is encrypted at rest.\n\n${diagText()}\n\n${REPO}` });
+  if (r.response === 1) copyDiagnostics();
 }
-function copyDiagnostics() {
-  const { clipboard } = require('electron');
-  clipboard.writeText([`Postern ${app.getVersion()}`, `Electron ${process.versions.electron} / Chromium ${process.versions.chrome} / Node ${process.versions.node}`, `OS ${process.platform} ${process.arch} ${require('os').release()}`, `Data folder ${DATA}`].join('\n'));
+
+// ---- updates: Help > Check for updates, Settings > About and updates, and a quiet check once a day at start ----
+const upd = require('./update.cjs');
+// Test hooks (env only): answer dialogs automatically and log them, and allow the self-update path without being under /opt/Postern.
+if (process.env.POSTERN_TEST_DIALOG) {
+  const ans = (process.env.POSTERN_TEST_ANSWER || '0').split(',').map(Number); let n = 0;
+  dialog.showMessageBox = async (...a) => { const o = a.find((x) => x && typeof x === 'object' && 'message' in x) || {}; fs.appendFileSync(process.env.POSTERN_TEST_DIALOG, JSON.stringify({ message: o.message, buttons: o.buttons, detail: o.detail }) + '\n'); return { response: ans[Math.min(n++, ans.length - 1)], checkboxChecked: false }; };
 }
+const canSelf = () => upd.canSelfUpdate() || (!!process.env.POSTERN_UPDATE_DRYRUN && process.env.POSTERN_TEST_SELF === '1');
+const updBase = process.env.POSTERN_UPDATE_BASE || '';            // tests point this at a local server
+const updFetch = (url, init = {}) => session.fromPartition('postern-update').fetch(url, { ...init, headers: { 'User-Agent': 'Postern/' + app.getVersion(), Accept: 'application/vnd.github+json, */*' } });
+let updating = false;
+async function checkForUpdates(manual) {
+  if (updating) return { status: 'busy' };
+  const parent = win || undefined; let rel;
+  try { rel = await upd.latest(updFetch, updBase); } catch (e) {
+    if (manual) await dialog.showMessageBox(parent, { type: 'warning', message: 'Could not check for updates', detail: `${e.message || e}\n\nYou can look at ${REPO}/releases yourself.`, buttons: ['OK'] });
+    return { status: 'error', error: String(e.message || e) };
+  }
+  writeConf({ ...readConf(), lastUpdateCheck: Date.now() });
+  const cur = app.getVersion();
+  if (upd.cmpVer(rel.tag, cur) <= 0) {
+    if (manual) await dialog.showMessageBox(parent, { type: 'info', message: 'Postern is up to date', detail: `You have the latest version (${cur}).`, buttons: ['OK'] });
+    return { status: 'uptodate', version: cur };
+  }
+  if (!manual && readConf().skipVersion === rel.tag) return { status: 'skipped', version: rel.version };
+  const self = canSelf();
+  const buttons = self ? ['Install update', 'Release notes', manual ? 'Later' : 'Skip this version'] : ['Open download page', 'Release notes', manual ? 'Later' : 'Skip this version'];
+  const r = await dialog.showMessageBox(parent, { type: 'info', title: 'Update available', message: `Postern ${rel.version} is available`, buttons, defaultId: 0, cancelId: 2,
+    detail: `You have ${cur}.\n\n` + (self ? 'The update is downloaded from GitHub, checked against its published SHA-256, and installed with your system\'s package manager (you will be asked for your password). Your data is kept and Postern restarts afterwards.'
+      : 'Download the installer for your system from the release page and run it. Your data is kept.') });
+  if (r.response === 1) { openExternal(rel.notesUrl); return { status: 'available', version: rel.version }; }
+  if (r.response === 2) { if (!manual) writeConf({ ...readConf(), skipVersion: rel.tag }); return { status: 'available', version: rel.version }; }
+  if (!self) { openExternal(rel.notesUrl); return { status: 'available', version: rel.version }; }
+  return installUpdate(rel);
+}
+async function installUpdate(rel) {
+  updating = true; const parent = win || undefined; let pkg;
+  const progress = (f) => { try { win.setProgressBar(f); win.setTitle(`Postern - downloading update ${Math.round(f * 100)}%`); } catch { /* window gone */ } };
+  try {
+    pkg = await upd.fetchPackage({ fetchFn: updFetch, base: updBase, tag: rel.tag, arch: process.arch, onProgress: progress });
+    try { win.setProgressBar(-1); win.setTitle('Postern'); } catch { /* ignore */ }
+    const res = await upd.installDeb(pkg.deb, { dryRun: process.env.POSTERN_UPDATE_DRYRUN || '' });
+    if (res.code !== 0) {
+      const r = await dialog.showMessageBox(parent, { type: 'warning', message: 'The update was not installed', detail: upd.explainInstall(res) + `\n\nThe downloaded package was checked and is kept at:\n${pkg.deb}\n\nYou can install it yourself:  sudo apt install ${pkg.deb}`, buttons: ['OK', 'Copy command'], defaultId: 0, cancelId: 0 });
+      if (r.response === 1) require('electron').clipboard.writeText(`sudo apt install ${pkg.deb}`);
+      return { status: 'failed', error: upd.explainInstall(res) };
+    }
+    fs.rmSync(pkg.dir, { recursive: true, force: true });
+    await dialog.showMessageBox(parent, { type: 'info', message: `Postern ${rel.version} is installed`, detail: 'Postern will restart now.', buttons: ['Restart'] });
+    if (!process.env.POSTERN_UPDATE_DRYRUN) { quitting = true; stopServer(); app.relaunch(); app.exit(0); }
+    return { status: 'installed', version: rel.version };
+  } catch (e) {
+    try { win.setProgressBar(-1); win.setTitle('Postern'); } catch { /* ignore */ }
+    await dialog.showMessageBox(parent, { type: 'error', message: 'The update failed', detail: String(e.message || e) + '\n\nNothing was installed. You can try again later or use the installer from the release page.', buttons: ['OK'] });
+    return { status: 'failed', error: String(e.message || e) };
+  } finally { updating = false; }
+}
+const issueUrl = () => `${REPO}/issues/new?body=${encodeURIComponent('\n\n---\n' + diagText())}`;
 function buildMenu() {
-  const m = lockMinutes();
   const isMac = process.platform === 'darwin';
-  const lockItems = [0, 5, 15, 30, 60].map((v) => ({ label: v ? `After ${v} minutes idle` : 'Off', type: 'radio', checked: m === v, click: () => setAutoLock(v) }));
   const inApp = (label, cmd, accelerator, extra = {}) => ({ label, accelerator, enabled: signedIn, click: () => send(cmd), ...extra });
   const t = [
     ...(isMac ? [{ role: 'appMenu' }] : []),
     { label: 'File', submenu: [
       inApp('New request tab', 'newTab', 'CmdOrCtrl+T'), inApp('Close tab', 'closeTab', 'CmdOrCtrl+W'), { type: 'separator' },
-      inApp('Settings', 'nav:settings', 'CmdOrCtrl+,'), { type: 'separator' },
+      inApp('Settings', 'nav:settings', 'CmdOrCtrl+,'), { label: 'Open data folder', click: () => shell.openPath(DATA) }, { type: 'separator' },
       { label: 'Sign out', accelerator: 'CmdOrCtrl+L', enabled: signedIn, click: lockNow }, { type: 'separator' },
       isMac ? { role: 'close' } : { role: 'quit' }] },
     { role: 'editMenu' },
     { label: 'View', submenu: [
       inApp('Requests', 'nav:api', 'CmdOrCtrl+1'), inApp('Transfer (SFTP)', 'nav:sftp', 'CmdOrCtrl+2'), inApp('Mock servers', 'nav:mock', 'CmdOrCtrl+3'), { type: 'separator' },
       inApp('Show / hide side panel', 'toggleSide', 'CmdOrCtrl+B', { registerAccelerator: false }), inApp('Focus the URL bar', 'focusUrl', 'CmdOrCtrl+K', { registerAccelerator: true }),
-      inApp('Switch light / dark theme', 'theme'), { type: 'separator' },
+      { type: 'separator' },
       { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'reload' }, ...(!app.isPackaged ? [{ role: 'toggleDevTools' }] : [])] },
-    { label: 'Security', submenu: [{ label: 'Auto sign-out', submenu: lockItems }, { label: 'Open data folder', click: () => shell.openPath(DATA) }] },
     { role: 'windowMenu' },
     { label: 'Help', submenu: [
       inApp('Keyboard shortcuts', 'shortcuts', 'CmdOrCtrl+/'), { type: 'separator' },
       { label: 'User manual', click: () => openExternal(REPO + '/blob/main/docs/MANUAL.md') },
       { label: 'Release notes', click: () => openExternal(REPO + '/blob/main/CHANGELOG.md') },
-      { label: 'Report an issue', click: () => openExternal(REPO + '/issues/new') },
-      { label: 'Check for updates', click: () => openExternal(REPO + '/releases/latest') }, { type: 'separator' },
-      { label: 'Copy diagnostic info', click: copyDiagnostics },
-      { label: 'Project page', click: () => openExternal(REPO) },
+      { label: 'Report an issue', click: () => openExternal(issueUrl()) }, { type: 'separator' },
+      { label: 'Check for updates...', click: () => checkForUpdates(true) },
       ...(isMac ? [] : [{ type: 'separator' }, { label: `About Postern ${app.getVersion()}`, click: about }])] },
   ];
   const menu = Menu.buildFromTemplate(t); Menu.setApplicationMenu(menu);
@@ -169,6 +222,8 @@ app.whenReady().then(async () => {
   hardenSession(session.defaultSession);
   buildMenu(); createWindow(); armLock();
   if (fixedBusy) win.webContents.once('did-finish-load', () => dialog.showMessageBox(win, { type: 'warning', message: `Port ${fixedBusy} is in use`, detail: 'Postern started on another port instead. Change or clear the fixed port in Settings → Network.' }));
+  // a quiet update check once a day (only speaks up when a newer version exists; turn it off in Settings)
+  win.webContents.once('did-finish-load', () => setTimeout(() => { const c = readConf(); if (c.autoUpdate !== false && !process.env.POSTERN_NO_UPDATE_CHECK && Date.now() - (c.lastUpdateCheck || 0) > 24 * 3600 * 1000) checkForUpdates(false).catch(() => {}); }, 6000));
   // activity resets the idle timer; OS-level lock/suspend signs out immediately when auto sign-out is on
   const reset = () => armLock();
   win.webContents.on('before-input-event', reset);
@@ -181,6 +236,14 @@ app.whenReady().then(async () => {
     const c = readConf(); if (n) c.fixedPort = n; else delete c.fixedPort; writeConf(c);
     const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, message: n ? `Use port ${n}?` : 'Use an automatic port?', detail: 'Postern needs to restart for this to take effect. Open requests are kept.' });
     if (r.response === 0) { app.relaunch(); quitting = true; app.exit(0); }
+    return { ok: true };
+  });
+  ipcMain.handle('postern:update-check', async (e) => { if (!win || e.sender !== win.webContents) return null; return checkForUpdates(true); });
+  ipcMain.handle('postern:shell-prefs', (e) => { if (!win || e.sender !== win.webContents) return null; const c = readConf(); return { autoLockMin: lockMinutes(), autoUpdate: c.autoUpdate !== false, canSelfUpdate: canSelf() }; });
+  ipcMain.handle('postern:set-shell-prefs', (e, p) => {
+    if (!win || e.sender !== win.webContents || !p || typeof p !== 'object') return { error: 'Not allowed' };
+    if ('autoLockMin' in p) { const m = Number(p.autoLockMin); if (![0, 5, 15, 30, 60].includes(m)) return { error: 'Bad value' }; setAutoLock(m); }
+    if ('autoUpdate' in p) writeConf({ ...readConf(), autoUpdate: p.autoUpdate === true });
     return { ok: true };
   });
   ipcMain.on('postern:auth', (e, v) => { if (!win || e.sender !== win.webContents) return; const on = v === true; if (on !== signedIn) { signedIn = on; buildMenu(); } });

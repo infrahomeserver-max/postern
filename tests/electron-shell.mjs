@@ -3,7 +3,18 @@ const R = []; const check = (n, ok, d = '') => { R.push(!!ok); console.log((ok ?
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); const DATA = path.join(os.tmpdir(), 'postern-shell-test'); const CDP = 9333;
 fs.rmSync(DATA, { recursive: true, force: true });
-const el = spawn(process.env.EL_BIN || path.join(ROOT, 'node_modules/electron/dist/electron'), [...(process.env.EL_BIN ? [] : [ROOT]), '--no-sandbox', '--remote-debugging-port=9333'], { env: { ...process.env, POSTERN_DATA: DATA, POSTERN_MENU_DUMP: path.join(DATA, 'menu.json') }, stdio: 'ignore' });
+// a fake GitHub for the update flow: /latest, /download/<tag>/SHA256SUMS and the .deb
+import crypto from 'node:crypto';
+const FAKE_DEB = Buffer.from('not a real package, just bytes for the checksum'); let updMode = 'same';
+const debFile = `Postern-9.9.9-linux-${process.arch === 'arm64' ? 'arm64' : 'amd64'}.deb`;
+const upSrv = http.createServer((q, r) => {
+  if (q.url === '/latest') { r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ tag_name: updMode === 'same' ? 'v0.0.1' : 'v9.9.9', html_url: 'https://github.com/infrahomeserver-max/postern/releases/tag/v9.9.9' })); }
+  if (q.url === '/download/v9.9.9/SHA256SUMS') return r.end(`${updMode === 'bad' ? '0'.repeat(64) : crypto.createHash('sha256').update(FAKE_DEB).digest('hex')}  ${debFile}\n`);
+  if (q.url === '/download/v9.9.9/' + debFile) { r.setHeader('content-length', FAKE_DEB.length); return r.end(FAKE_DEB); }
+  r.statusCode = 404; r.end('no');
+}).listen(9444, '127.0.0.1');
+const DLOG = path.join(os.tmpdir(), 'postern-shell-dialogs.log'), DRY = path.join(os.tmpdir(), 'postern-shell-dryrun.txt'); fs.rmSync(DLOG, { force: true }); fs.rmSync(DRY, { force: true });
+const el = spawn(process.env.EL_BIN || path.join(ROOT, 'node_modules/electron/dist/electron'), [...(process.env.EL_BIN ? [] : [ROOT]), '--no-sandbox', '--remote-debugging-port=9333'], { env: { ...process.env, POSTERN_DATA: DATA, POSTERN_MENU_DUMP: path.join(DATA, 'menu.json'), POSTERN_UPDATE_BASE: 'http://127.0.0.1:9444', POSTERN_TEST_DIALOG: DLOG, POSTERN_TEST_ANSWER: '0', POSTERN_UPDATE_DRYRUN: DRY, POSTERN_TEST_SELF: '1', POSTERN_NO_UPDATE_CHECK: '1' }, stdio: 'ignore' });
 const jget = (u) => new Promise((res, rej) => http.get(u, (x) => { let b = ''; x.on('data', d => b += d); x.on('end', () => { try { res(JSON.parse(b)); } catch (e) { rej(e); } }); }).on('error', rej));
 let targets = []; for (let i = 0; i < 60; i++) { try { targets = (await jget('http://127.0.0.1:9333/json')).filter(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1')); if (targets.length) break; } catch {} await sleep(300); }
 const ws = new WebSocket(targets[0].webSocketDebuggerUrl); await new Promise(r => ws.addEventListener('open', r));
@@ -39,8 +50,8 @@ await cdp('Page.navigate', { url: origin + '/' }); await sleep(1500);
 const dump = () => JSON.parse(fs.readFileSync(path.join(DATA, 'menu.json'), 'utf8')); const mi = (d, p) => d.find(x => x.path === p);
 let d0 = dump();
 check('menu: Sign out is disabled on the sign-in page', mi(d0, 'File > Sign out')?.enabled === false && mi(d0, 'File > New request tab')?.enabled === false, mi(d0, 'File > Sign out'));
-check('menu: has the fuller set (File/View/Help items)', ['File > New request tab', 'File > Close tab', 'File > Settings', 'View > Requests', 'View > Mock servers', 'View > Show / hide side panel', 'Help > Keyboard shortcuts', 'Help > User manual', 'Help > Report an issue', 'Help > Check for updates', 'Help > Copy diagnostic info'].every(p => mi(d0, p)), d0.map(x => x.path).slice(0, 40));
-const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, getPort, setPort)', sh === 'getPort,onCommand,setAuth,setPort', sh);
+check('menu: has the full set (File/View/Help items)', ['File > New request tab', 'File > Close tab', 'File > Settings', 'View > Requests', 'View > Mock servers', 'View > Show / hide side panel', 'Help > Keyboard shortcuts', 'Help > User manual', 'Help > Report an issue', 'Help > Check for updates...', 'File > Open data folder'].every(p => mi(d0, p)), d0.map(x => x.path).slice(0, 40));
+const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, ports, updates, shell prefs)', sh === 'checkUpdates,getPort,getShellPrefs,onCommand,setAuth,setPort,setShellPrefs', sh);
 const gp = await ev(`window.posternShell.getPort()`); check('getPort reports the running port', gp && gp.port === port && gp.fixed === null, gp);
 const bad = await ev(`Promise.all([80, 70000, 1234.5].map(n => window.posternShell.setPort(n)))`); check('setPort rejects invalid ports', bad.every(r => r && r.error), bad);
 await ev(`fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'devhub'},body:JSON.stringify({username:'elec',password:'correct-horse-9'})}).then(r=>r.status)`);
@@ -53,9 +64,24 @@ check('engine bound to 127.0.0.1 only', binds.length && binds.every(b => b.start
 check('data dir not group/world accessible', (fs.statSync(DATA).mode & 0o077) === 0, (fs.statSync(DATA).mode & 0o777).toString(8));
 check('master.key is 0600', (fs.statSync(path.join(DATA, 'master.key')).mode & 0o077) === 0);
 await cdp('Page.navigate', { url: origin + '/' }); await sleep(2000); d0 = dump(); check('menu: Sign out and New request tab enabled once signed in', mi(d0, 'File > Sign out')?.enabled === true && mi(d0, 'File > New request tab')?.enabled === true, mi(d0, 'File > Sign out'));
+
+const hasP = (p) => !!mi(d0, p);
+check('menu: tidy set (no Security menu, no theme item, no Project page / Copy diagnostic info)', !d0.some(x => x.path.startsWith('Security')) && !hasP('View > Switch light / dark theme') && !hasP('Help > Project page') && !hasP('Help > Copy diagnostic info') && hasP('File > Open data folder') && hasP('Help > Check for updates...') && hasP('Help > Report an issue'), d0.map(x => x.path).filter(p => p.startsWith('Help') || p.startsWith('File')));
+const sp = await ev(`window.posternShell.getShellPrefs()`); check('shell prefs: auto sign-out off, auto update on, self-update path enabled in the test', sp && sp.autoLockMin === 0 && sp.autoUpdate === true && sp.canSelfUpdate === true, sp);
+check('shell prefs: set auto sign-out and update check; reject a bad value', (await ev(`window.posternShell.setShellPrefs({autoLockMin:15,autoUpdate:false}).then(r=>r.ok===true)`)) && (await ev(`window.posternShell.setShellPrefs({autoLockMin:7})`)).error && (await ev(`window.posternShell.getShellPrefs()`)).autoLockMin === 15, await ev(`window.posternShell.getShellPrefs()`));
+await ev(`window.posternShell.setShellPrefs({autoLockMin:0,autoUpdate:true}); 1`);
+const dl = () => (fs.existsSync(DLOG) ? fs.readFileSync(DLOG, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
+let u = await ev(`window.posternShell.checkUpdates()`); check('update: same version reports up to date', u?.status === 'uptodate' && dl().at(-1)?.message === 'Postern is up to date', [u, dl()]);
+updMode = 'new'; fs.rmSync(DLOG, { force: true }); u = await ev(`window.posternShell.checkUpdates()`);
+const ran = fs.existsSync(DRY) ? fs.readFileSync(DRY, 'utf8') : '';
+check('update: newer version is offered, downloaded, verified and handed to apt through pkexec', u?.status === 'installed' && dl()[0]?.message === 'Postern 9.9.9 is available' && dl()[0].buttons[0] === 'Install update' && /pkexec .*apt-get install -y .*postern-update-.*Postern-9\.9\.9-linux-/.test(ran), [u, dl(), ran]);
+check('update: after a successful install the temporary download is removed', !fs.existsSync(ran.trim().split(' ').pop()), ran);
+updMode = 'bad'; fs.rmSync(DRY, { force: true }); fs.rmSync(DLOG, { force: true }); u = await ev(`window.posternShell.checkUpdates()`);
+check('update: a checksum mismatch installs nothing', u?.status === 'failed' && !fs.existsSync(DRY) && /Nothing was installed/.test(JSON.stringify(dl())) && /Checksum mismatch/.test(u.error), [u, dl()]);
+updMode = 'new'; fs.rmSync(DLOG, { force: true }); process.env.POSTERN_TEST_X = '1';
 await cdp('Page.captureScreenshot', { format: 'png' }).then(r => fs.writeFileSync(path.join(DATA, 'window.png'), Buffer.from(r.result.data, 'base64')));
 const eng = () => execSync("pgrep -P " + el.pid + " || true").toString().trim();
 check('engine process running while app is open', eng().length > 0);
 el.kill('SIGTERM'); await sleep(2500);
 check('engine process exits when the app closes', eng() === '', eng());
-console.log(`RESULT ${R.filter(Boolean).length}/${R.length}`); process.exit(0);
+upSrv.close(); console.log(`RESULT ${R.filter(Boolean).length}/${R.length}`); process.exit(0);

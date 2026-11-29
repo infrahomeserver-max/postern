@@ -1,6 +1,6 @@
 # Postern user manual
 
-Version 0.0.1. This guide covers the desktop app; the lite edition is identical apart from the window.
+Version 0.0.2. This guide covers the desktop app; the lite edition is identical apart from the window.
 
 ## Contents
 1. [First start and accounts](#1-first-start-and-accounts)
@@ -86,18 +86,19 @@ Never put real data into the sample; it is for testing extractors and integratio
 **Tuning** (timeouts, retries, parallel transfers, chunk size) is in **Settings → Network**.
 
 ## 7. Settings
-A menu on the left switches sections (styled like the main bar):
+A menu on the left, grouped under Look and feel, Working, Data, Account and Help, switches sections:
 - **Appearance:** light/dark, theme colour, selection tint, text contrast, button style.
 - **Interface:** zoom (80–150 %), comfortable or compact density, reduced animations.
 - **Requests & history:** warn before closing a tab with unsaved changes, wrap long lines in responses, keep or clear request history. (Timeouts and proxy are under Network.)
-- **Network:** timeout, follow redirects, verify SSL, maximum response size, User-Agent; proxy mode (none / system / custom with credentials and a bypass list); extra CA certificate (PEM) and client certificate/key for mutual TLS; SFTP connect timeout, keep-alive, retries and transfer tuning. Individual requests can override.
+- **Network** (five tabs): **Requests** (timeout, follow redirects, verify SSL, maximum response size, User-Agent; individual requests can override), **Proxy** (none / system / custom with credentials and a bypass list), **Certificates** (extra CA certificate in PEM; client certificate and key for mutual TLS), **SFTP** (connect timeout, keep-alive, retries, transfer tuning) and **Local server** (fixed port, desktop app).
 - **File types:** the default action for each file type in SFTP (transfer, edit, preview, ask).
 - **Backup & restore:** download one JSON file with all collections, environments and SFTP site definitions, and restore it later. Saved SFTP passwords and keys are **not** included, so re-enter them after restoring.
-- **Account:** shows who is signed in and changes your password (current + new, at least 8 characters).
-- **Security & privacy:** a summary of how your data is protected.
-- **Shortcuts** and **About** (version, where your data is stored).
+- **Account & security:** shows who is signed in, changes your password (current + new, at least 8 characters; every password box has an eye button to show what you typed), sets **Auto sign-out** (desktop app) and summarises how your data is protected.
+- **Shortcuts**, and **About & updates**: version, **Check for updates**, an option to check automatically when Postern starts (at most once a day, only contacts github.com), and where your data is stored.
 
-Interface and request preferences are stored per browser/profile, not in your account. In the desktop app the menu **Security → Auto sign-out** signs you out after 5, 15, 30 or 60 idle minutes, and always when the screen locks or the computer sleeps (when enabled). **Security → Open data folder** reveals your data.
+The light/dark theme is set here, under Appearance (it is not in the account menu or the menu bar).
+
+Interface and request preferences are stored per browser/profile, not in your account. In the desktop app **Settings → Account & security → Auto sign-out** signs you out after 5, 15, 30 or 60 idle minutes, and always when the screen locks or the computer sleeps (when enabled). **File → Open data folder** reveals your data.
 
 ## 8. Security, privacy and backups
 - Everything is stored locally and encrypted at rest. Nothing is sent anywhere by Postern itself; it only contacts the servers you ask it to.
@@ -118,7 +119,9 @@ Interface and request preferences are stored per browser/profile, not in your ac
 | Zoom in / out / reset | Ctrl/Cmd + `+` / `-` / `0` |
 | Full screen | F11 (Ctrl+Cmd+F on macOS) |
 
-Menus: **File** (sign out, quit), **Edit**, **View**, **Security** (auto sign-out, data folder), **Window**, **Help** (version, project page).
+Menus: **File** (new tab, close tab, Settings, open data folder, sign out, quit), **Edit**, **View** (modules, side panel, URL bar, zoom, full screen, reload), **Window**, **Help** (shortcuts, manual, release notes, report an issue, check for updates, About with a Copy details button). **Report an issue** opens a prefilled GitHub issue with your version and system.
+
+**Updating from the app:** Help → Check for updates (or Settings → About & updates) tells you when a newer version exists. On Ubuntu/Debian installs from the `.deb`, **Install update** downloads the package from GitHub, checks it against the published SHA-256, asks for your password through the system prompt and installs it with apt, then restarts Postern; your data is kept. On other installs the button opens the download page.
 
 ## 10. Troubleshooting
 - **Request fails with a certificate error:** add the CA in Settings → Network, or turn off *Verify SSL* for that request only.

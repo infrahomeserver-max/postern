@@ -1,0 +1,76 @@
+'use strict';
+// In-app update check and install. The pure helpers here have no Electron dependency so they can be unit-tested with plain node.
+//
+// Trust model (same as packaging/install.sh): everything comes from this project's GitHub release over HTTPS. The package is only
+// installed if its SHA-256 matches the SHA256SUMS file published next to it, and it is installed by the system package manager
+// (apt) after a polkit password prompt; Postern itself never runs as root.
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
+
+const REPO = 'infrahomeserver-max/postern';
+const API = (base) => (base ? `${base}/latest` : `https://api.github.com/repos/${REPO}/releases/latest`);
+const DL = (base, tag, file) => (base ? `${base}/download/${tag}/${file}` : `https://github.com/${REPO}/releases/download/${tag}/${file}`);
+
+const validTag = (t) => /^v\d+\.\d+\.\d+$/.test(String(t));
+const nums = (v) => String(v).replace(/^v/, '').split(/[.-]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
+function cmpVer(a, b) { const x = nums(a), y = nums(b); for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1; } return 0; }
+
+// "<sha256>  <file>" (or "<sha256> *<file>") lines, as written by sha256sum
+function parseSums(text) {
+  const m = new Map();
+  for (const line of String(text).split(/\r?\n/)) { const r = /^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$/.exec(line); if (r) m.set(r[2], r[1].toLowerCase()); }
+  return m;
+}
+const debName = (tag, arch) => `Postern-${tag.replace(/^v/, '')}-linux-${arch}.deb`;
+const archOf = (a) => (a === 'x64' ? 'amd64' : a === 'arm64' ? 'arm64' : null);
+
+// Can this copy of Postern update itself? Only when it came from the .deb (installed under /opt/Postern) on a system that has dpkg and polkit.
+function canSelfUpdate({ platform = process.platform, execPath = process.execPath, arch = process.arch, exists = fs.existsSync } = {}) {
+  return platform === 'linux' && !!archOf(arch) && execPath.startsWith('/opt/Postern/') && exists('/usr/bin/dpkg') && exists('/usr/bin/pkexec');
+}
+
+async function latest(fetchFn, base) {
+  const r = await fetchFn(API(base)); if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+  const j = await r.json(); if (!validTag(j.tag_name)) throw new Error('Unexpected release tag from GitHub');
+  return { tag: j.tag_name, version: j.tag_name.slice(1), notesUrl: typeof j.html_url === 'string' && j.html_url.startsWith('https://github.com/') ? j.html_url : `https://github.com/${REPO}/releases` };
+}
+
+async function downloadTo(fetchFn, url, dest, onProgress) {
+  const r = await fetchFn(url); if (!r.ok) throw new Error(`Download failed (${r.status}) for ${path.basename(dest)}`);
+  const total = Number(r.headers.get('content-length')) || 0; let done = 0;
+  const out = fs.createWriteStream(dest, { mode: 0o644 });
+  try {
+    const reader = r.body.getReader();
+    for (;;) { const { value, done: end } = await reader.read(); if (end) break; done += value.length; if (!out.write(value)) await new Promise((res) => out.once('drain', res)); if (onProgress && total) onProgress(done / total); }
+  } finally { await new Promise((res) => out.end(res)); }
+  return done;
+}
+const sha256File = (f) => new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('data', (d) => h.update(d)).on('error', rej).on('end', () => res(h.digest('hex'))); });
+
+// Download the .deb for `tag`, check it against SHA256SUMS, return its path. Throws on any mismatch; nothing is installed here.
+async function fetchPackage({ fetchFn, base, tag, arch, onProgress, tmpRoot = os.tmpdir() }) {
+  if (!validTag(tag)) throw new Error('Bad version');
+  const a = archOf(arch); if (!a) throw new Error('Unsupported CPU: ' + arch);
+  const dir = fs.mkdtempSync(path.join(tmpRoot, 'postern-update-')); fs.chmodSync(dir, 0o755);   // apt's sandbox user must be able to read it
+  const file = debName(tag, a), deb = path.join(dir, file);
+  const sums = parseSums(await (await fetchFn(DL(base, tag, 'SHA256SUMS'))).text());
+  const want = sums.get(file); if (!want) throw new Error(`${file} is not listed in SHA256SUMS`);
+  await downloadTo(fetchFn, DL(base, tag, file), deb, onProgress);
+  const got = await sha256File(deb);
+  if (got !== want) { fs.rmSync(dir, { recursive: true, force: true }); throw new Error('Checksum mismatch: the download is damaged or was tampered with. Nothing was installed.'); }
+  return { dir, deb, file };
+}
+
+// The privileged step. A polkit dialog asks for the user's password; `dryRun` (tests) records the command instead.
+function installDeb(deb, { dryRun, run = execFile } = {}) {
+  const argv = ['/usr/bin/pkexec', '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive', '/usr/bin/apt-get', 'install', '-y', deb];
+  if (dryRun) { fs.writeFileSync(dryRun, argv.join(' ') + '\n'); return Promise.resolve({ code: 0 }); }
+  return new Promise((res) => run(argv[0], argv.slice(1), { timeout: 15 * 60 * 1000 }, (err, _o, stderr) => res({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stderr: String(stderr || '').slice(-600) })));
+}
+// pkexec exit codes: 126 = the user dismissed the password dialog, 127 = no authentication agent / not authorised
+const explainInstall = (r) => (r.code === 0 ? '' : r.code === 126 ? 'The password prompt was cancelled, so nothing was installed.' : r.code === 127 ? 'This desktop has no password prompt available for installing packages.' : 'The package manager reported an error.' + (r.stderr ? '\n\n' + r.stderr : ''));
+
+module.exports = { REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };
