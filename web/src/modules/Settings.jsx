@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api, download, pickFile, useDocs } from '../api.js';
-import { Icon, useToast } from '../ui.jsx';
+import { Icon, useToast, PasswordInput } from '../ui.jsx';
 import { useDialogs } from '../dialogs.jsx';
 import { usePrefs, ACTIONS } from './sftp/prefs.js';
 import { useAppearance, BRANDS, DEFAULTS } from '../theme.js';
@@ -70,50 +70,61 @@ function Network() {
   const docs = useDocs('settings');
   const saved = docs.items?.find(d => d.id === 'network');
   const [n, setN] = useState(null);
+  const [sub, setSub] = useState(() => { try { return localStorage.getItem('dh.netTab') || 'requests'; } catch { return 'requests'; } });
+  const pickSub = (t) => { setSub(t); try { localStorage.setItem('dh.netTab', t); } catch { /* ignore */ } };
   useEffect(() => { if (docs.items && !n) setN({ ...NET_DEFAULTS, ...(saved || {}), id: 'network' }); }, [docs.items]); // eslint-disable-line
   if (!n) return <div className="skeleton" style={{ height: 120 }} />;
   const set = (p) => { const next = { ...n, ...p }; setN(next); docs.save(next); };
   const num = (k, lo, hi) => (e) => set({ [k]: e.target.value === '' ? NET_DEFAULTS[k] : Math.min(hi, Math.max(lo, Number(e.target.value))) });
   const Sub = ({ children }) => <div style={{ gridColumn: '1 / -1', fontWeight: 650, marginTop: 2 }}>{children}</div>;
   const File = ({ k, label }) => <><label>{label}</label><div className="row" style={{ gap: 8 }}><button className="btn sm" type="button" onClick={async () => { const f = await pickFile('.pem,.crt,.cer,.key,.txt'); if (f) set({ [k]: await f.text() }); }}>Choose file…</button><span className="muted">{n[k] ? (n[k] === '__keep__' ? 'saved' : 'loaded') : 'none'}</span>{n[k] && <button className="btn sm ghost" type="button" onClick={() => set({ [k]: '' })}>Remove</button>}</div></>;
+  const SUBS = [['requests', 'Requests'], ['proxy', 'Proxy'], ['certs', 'Certificates'], ['sftp', 'SFTP'], ['server', 'Local server']];
+  const only = (id) => ({ style: { display: sub === id ? undefined : 'none' } });
   return (
-    <div className="set-grid"><div className="form">
-      <Sub>Requests (REST &amp; SOAP) — defaults, each request can override</Sub>
+    <div>
+    <div className="subtabs" role="tablist" aria-label="Network sections">{SUBS.map(([id, t]) => <button key={id} type="button" role="tab" aria-selected={sub === id} className={'subtab' + (sub === id ? ' on' : '')} onClick={() => pickSub(id)}>{t}</button>)}</div>
+    <div style={{ maxWidth: 640 }}><div className="form" {...only('requests')}>
+      <Sub>Requests (REST &amp; SOAP): defaults, each request can override</Sub>
       <label>Timeout (ms)</label><input type="number" min="100" max="300000" value={n.timeoutMs} onChange={num('timeoutMs', 100, 300000)} />
       <label>Follow redirects</label><input type="checkbox" checked={n.followRedirects} onChange={(e) => set({ followRedirects: e.target.checked })} />
       <label>Verify SSL certificates</label><input type="checkbox" checked={n.verifySsl} onChange={(e) => set({ verifySsl: e.target.checked })} />
       <label>Max response size (MB)</label><input type="number" min="1" max="200" value={n.maxResponseMB} onChange={num('maxResponseMB', 1, 200)} />
       <label>User-Agent</label><input value={n.userAgent} placeholder="(default)" onChange={(e) => set({ userAgent: e.target.value })} />
-    </div><div className="form">
+    </div><div className="form" {...only('proxy')}>
       <Sub>Proxy</Sub>
       <label>Use proxy</label><Seg label="Proxy" value={n.proxyMode} onChange={(proxyMode) => set({ proxyMode })} options={[['none', 'None'], ['system', 'System (env)'], ['custom', 'Custom']]} />
       {n.proxyMode === 'custom' && <>
         <label>Proxy URL</label><input value={n.proxyUrl} placeholder="http://proxy.corp:8080" onChange={(e) => set({ proxyUrl: e.target.value })} />
         <label>Username</label><input value={n.proxyUser} autoComplete="off" onChange={(e) => set({ proxyUser: e.target.value })} />
-        <label>Password</label><input type="password" autoComplete="new-password" value={n.proxyPass === '__keep__' ? '' : n.proxyPass} placeholder={n.proxyPass === '__keep__' ? '(saved — type to replace)' : ''} onChange={(e) => set({ proxyPass: e.target.value })} />
+        <label>Password</label><PasswordInput autoComplete="new-password" value={n.proxyPass === '__keep__' ? '' : n.proxyPass} placeholder={n.proxyPass === '__keep__' ? '(saved — type to replace)' : ''} onChange={(e) => set({ proxyPass: e.target.value })} />
         <label>No proxy for</label><input value={n.proxyBypass} placeholder="localhost,127.0.0.1,.internal" onChange={(e) => set({ proxyBypass: e.target.value })} />
       </>}
       {n.proxyMode === 'system' && <><span /><span className="muted">Uses HTTP_PROXY / HTTPS_PROXY / NO_PROXY from the environment Postern was started in.</span></>}
-    </div><div className="form">
+    </div><div className="form" {...only('certs')}>
       <Sub>Certificates</Sub>
       <File k="caPem" label="Extra CA certificate" />
       <File k="clientCertPem" label="Client certificate (mTLS)" />
       <File k="clientKeyPem" label="Client private key" />
-      {n.clientKeyPem && <><label>Key passphrase</label><input type="password" autoComplete="new-password" value={n.clientKeyPass === '__keep__' ? '' : n.clientKeyPass} placeholder={n.clientKeyPass === '__keep__' ? '(saved)' : '(none)'} onChange={(e) => set({ clientKeyPass: e.target.value })} /></>}
-    </div><div className="form">
+      {n.clientKeyPem && <><label>Key passphrase</label><PasswordInput autoComplete="new-password" value={n.clientKeyPass === '__keep__' ? '' : n.clientKeyPass} placeholder={n.clientKeyPass === '__keep__' ? '(saved)' : '(none)'} onChange={(e) => set({ clientKeyPass: e.target.value })} /></>}
+    </div><div className="form" {...only('sftp')}>
       <Sub>SFTP</Sub>
       <label>Connect timeout (s)</label><input type="number" min="3" max="120" value={n.sftpConnectTimeoutSec} onChange={num('sftpConnectTimeoutSec', 3, 120)} />
       <label>Keep-alive every (s, 0 = off)</label><input type="number" min="0" max="300" value={n.sftpKeepaliveSec} onChange={num('sftpKeepaliveSec', 0, 300)} />
       <label>Connect retries</label><input type="number" min="0" max="5" value={n.sftpRetries} onChange={num('sftpRetries', 0, 5)} />
       <label>Parallel transfer requests</label><input type="number" min="1" max="128" value={n.sftpConcurrency} onChange={num('sftpConcurrency', 1, 128)} />
       <label>Transfer chunk size (KB)</label><input type="number" min="16" max="1024" value={n.sftpChunkKB} onChange={num('sftpChunkKB', 16, 1024)} />
-    </div><div className="form"><LocalServer />
-      <span /><span className="muted">Changes apply to the next request or connection. Proxy passwords and keys are stored encrypted on the server and never shown again. Certificates apply to all hosts.</span>
+    </div><div className="form" {...only('server')}><LocalServer /></div>
+    <p className="muted" style={{ marginTop: 18 }}>Changes apply to the next request or connection. Proxy passwords and keys are stored encrypted on the server and never shown again. Certificates apply to all hosts.</p>
     </div></div>
   );
 }
 
-const SECTIONS = [['appearance', 'sun', 'Appearance'], ['interface', 'edit', 'Interface'], ['requests', 'send', 'Requests & history'], ['network', 'globe', 'Network'], ['files', 'file', 'File types'], ['backup', 'save', 'Backup & restore'], ['account', 'lock', 'Account'], ['security', 'shield', 'Security & privacy'], ['shortcuts', 'code', 'Shortcuts'], ['about', 'box', 'About']];
+// Left navigation, grouped. [id, icon, label]; a string is a group heading.
+const SECTIONS = ['Look and feel', ['appearance', 'sun', 'Appearance'], ['interface', 'edit', 'Interface'],
+  'Working', ['requests', 'send', 'Requests & history'], ['network', 'globe', 'Network'], ['files', 'file', 'File types'],
+  'Data', ['backup', 'save', 'Backup & restore'],
+  'Account', ['account', 'lock', 'Account & security'],
+  'Help', ['shortcuts', 'code', 'Shortcuts'], ['about', 'box', 'About & updates']];
 
 const Toggle = ({ label, hint, checked, onChange }) => (
   <label className="set-toggle"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /><span><b>{label}</b>{hint && <span className="muted"> {hint}</span>}</span></label>
@@ -149,18 +160,45 @@ function RequestPrefs() {
 const SHORTCUTS = [['Ctrl/⌘ + Enter', 'Send the request'], ['Ctrl/⌘ + S', 'Save the request to a collection'], ['Ctrl/⌘ + T', 'New request tab'], ['Middle-click a tab', 'Close the tab'], ['Drag a tab', 'Reorder tabs'], ['Esc', 'Close a menu or dialog'], ['Double-click a file (SFTP)', 'Run its default action (see File types)'], ['Right-click', 'Context menu on collections, requests and files']];
 const Shortcuts = () => (<table className="kv" style={{ maxWidth: 560 }}><tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td style={{ width: 230 }}><code className="mono">{k}</code></td><td>{d}</td></tr>)}</tbody></table>);
 function About() {
-  const plat = /Mac/i.test(navigator.platform) ? '~/Library/Application Support/Postern' : /Win/i.test(navigator.platform) ? '%APPDATA%\\Postern' : '~/.local/share/postern';
+  const shell = window.posternShell; const plat = /Mac/i.test(navigator.platform) ? '~/Library/Application Support/Postern' : /Win/i.test(navigator.platform) ? '%APPDATA%\\Postern' : '~/.local/share/postern';
+  const [pref, setPref] = useState(null); const [busy, setBusy] = useState(false); const [res, setRes] = useState('');
+  useEffect(() => { shell?.getShellPrefs?.().then(setPref).catch(() => {}); }, []); // eslint-disable-line
+  const check = async () => {
+    setBusy(true); setRes('');
+    try { const r = await shell.checkUpdates(); setRes(!r ? '' : r.status === 'uptodate' ? 'You are on the latest version.' : r.status === 'available' ? `Version ${r.version} is available.` : r.status === 'installed' ? 'Updated.' : r.status === 'error' ? 'Could not reach GitHub.' : r.status === 'failed' ? 'The update was not installed.' : ''); }
+    catch { setRes('Could not check.'); } finally { setBusy(false); }
+  };
   return (
-    <div className="form" style={{ maxWidth: 600, rowGap: 10 }}>
+    <div className="form" style={{ maxWidth: 640, rowGap: 12 }}>
       <label>Version</label><b>{typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}</b>
+      <label>Updates</label>
+      {shell?.checkUpdates ? <div className="col" style={{ gap: 8 }}>
+        <div className="upd-box"><button className="btn" onClick={check} disabled={busy}>{busy ? 'Checking…' : 'Check for updates'}</button>{res && <span className="muted" role="status">{res}</span>}</div>
+        <Toggle label="Check automatically when Postern starts" hint="(at most once a day; it only contacts github.com)" checked={pref ? pref.autoUpdate : true} onChange={(autoUpdate) => { setPref({ ...(pref || {}), autoUpdate }); shell.setShellPrefs({ autoUpdate }); }} />
+        <span className="muted">{pref?.canSelfUpdate ? 'When a new version exists you can install it from the dialog: it is downloaded, checked against its SHA-256 and installed with your system package manager. Your data is kept.' : 'When a new version exists, the dialog opens its download page (this copy was not installed from the .deb, so it cannot update itself).'}</span>
+      </div> : <span className="muted">Update by running the installer again: <code className="mono">curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash</code></span>}
       <label>Your data</label><span><code className="mono">{plat}</code> <span className="muted">(desktop and lite builds share it)</span></span>
       <label>Source & issues</label><span className="muted">github.com/infrahomeserver-max/postern</span>
       <label>Licence</label><span className="muted">See the LICENSE file in the repository.</span>
     </div>);
 }
 
+// Auto sign-out lives in the desktop shell (it needs the OS idle and lock signals), so it only shows there.
+function AutoLock() {
+  const shell = window.posternShell; const [m, setM] = useState(null);
+  useEffect(() => { shell?.getShellPrefs?.().then((p) => setM(p?.autoLockMin ?? 0)).catch(() => {}); }, []); // eslint-disable-line
+  if (!shell?.getShellPrefs) return null;
+  return (<><label>Auto sign-out</label><div className="col" style={{ gap: 4 }}>
+    <select value={m ?? 0} disabled={m === null} onChange={(e) => { const v = Number(e.target.value); setM(v); shell.setShellPrefs({ autoLockMin: v }); }} aria-label="Auto sign-out" style={{ maxWidth: 220 }}>
+      {[[0, 'Off'], [5, 'After 5 minutes idle'], [15, 'After 15 minutes idle'], [30, 'After 30 minutes idle'], [60, 'After 60 minutes idle']].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+    <span className="muted">Also signs you out when the computer locks or sleeps.</span></div></>);
+}
+
 export default function Settings({ user }) {
-  const [tab, setTab] = useState(() => { try { return localStorage.getItem('dh.settingsTab') || 'appearance'; } catch { return 'appearance'; } });
+  const ids = SECTIONS.filter(x => typeof x !== 'string').map(x => x[0]);
+  const fix = (t) => (t === 'security' ? 'account' : ids.includes(t) ? t : 'appearance');   // an old saved tab name must never leave the page blank
+  const [tab, setTabRaw] = useState(() => { try { return fix(localStorage.getItem('dh.settingsTab')); } catch { return 'appearance'; } });
+  const setTab = (t) => setTabRaw(fix(t));
   const pickTab = (t) => { setTab(t); try { localStorage.setItem('dh.settingsTab', t); } catch { /* ignore */ } };
   const toast = useToast(); const dlg = useDialogs();
   useEffect(() => { const h = (e) => setTab(e.detail); addEventListener('postern:settings-tab', h); return () => removeEventListener('postern:settings-tab', h); }, []);
@@ -192,7 +230,7 @@ export default function Settings({ user }) {
   return (
     <div className="set-wrap">
       <nav className="set-nav" aria-label="Settings sections">
-        {SECTIONS.map(([id, icon, label]) => <button key={id} className={'set-item' + (tab === id ? ' active' : '')} aria-current={tab === id ? 'page' : undefined} onClick={() => pickTab(id)}><Icon n={icon} s={16} />{label}</button>)}
+        {SECTIONS.map((x) => typeof x === 'string' ? <div key={x} className="set-group">{x}</div> : <button key={x[0]} className={'set-item' + (tab === x[0] ? ' active' : '')} aria-current={tab === x[0] ? 'page' : undefined} onClick={() => pickTab(x[0])}><Icon n={x[1]} s={16} />{x[2]}</button>)}
       </nav>
       <div className="set-body">
       <div style={{ maxWidth: 1240 }}>
@@ -215,19 +253,16 @@ export default function Settings({ user }) {
         </>)}
         {tab === 'account' && (<>
         <Card icon="lock" title="Account">
-          <form onSubmit={changePw} className="form" style={{ maxWidth: 440 }}>
+          <form onSubmit={changePw} className="form" style={{ maxWidth: 520 }}>
             <label>Signed in as</label><b>{user.username}</b>
-            <label>Current password</label><input type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
-            <label>New password</label><input type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} placeholder="min 8 characters" />
+            <label>Current password</label><PasswordInput autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+            <label>New password</label><PasswordInput autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} placeholder="min 8 characters" />
             <span /><div><button className="btn" disabled={busy || !pw.current || pw.next.length < 8}>Change password</button></div>
           </form>
         </Card>
-        </>)}
-        {tab === 'shortcuts' && (<><Card icon="code" title="Keyboard shortcuts"><Shortcuts /></Card></>)}
-        {tab === 'about' && (<><Card icon="box" title="About Postern"><About /></Card></>)}
-        {tab === 'security' && (<>
-        <Card icon="shield" title="Security & privacy">
-          <ul className="muted" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.9 }}>
+        <Card icon="shield" title="Sign-out and security">
+          <div className="form" style={{ maxWidth: 520, rowGap: 12 }}><AutoLock /></div>
+          <ul className="muted" style={{ margin: '12px 0 0', paddingLeft: 18, lineHeight: 1.9 }}>
             <li>Passwords hashed with scrypt; sessions are signed, httpOnly, SameSite=Strict cookies.</li>
             <li>SFTP passwords, keys and passphrases are encrypted at rest with AES-256-GCM (per-user key).</li>
             <li>SSH host keys are pinned on first connect; a changed key blocks the connection.</li>
@@ -235,6 +270,8 @@ export default function Settings({ user }) {
           </ul>
         </Card>
         </>)}
+        {tab === 'shortcuts' && (<><Card icon="code" title="Keyboard shortcuts"><Shortcuts /></Card></>)}
+        {tab === 'about' && (<><Card icon="box" title="About Postern"><About /></Card></>)}
       </div>
       </div>
       {dlg.el}

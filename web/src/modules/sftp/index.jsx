@@ -1,7 +1,7 @@
 import { useSidePanel, SideResizer, SideRestore } from '../../ui.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { api, uid, download, pickFile } from '../../api.js';
-import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
+import { Icon, Modal, useToast, Spinner, PasswordInput } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
 import Session from './Session.jsx';
 
@@ -44,10 +44,10 @@ function SiteEditor({ site, isNew, reload, onConnect, onDeleted, busy }) {
           <label>Authentication</label><select value={draft.authType} onChange={(e) => set({ authType: e.target.value })}><option value="password">Password</option><option value="key">Private key</option><option value="agent">SSH agent</option><option value="interactive">Password + verification code (keyboard-interactive)</option></select>
           {draft.authType === 'agent' && <><span /><span className="muted">Uses the keys loaded in your SSH agent (ssh-agent, Pageant, or the Windows OpenSSH agent). Nothing secret is stored in Postern.</span></>}
           {draft.authType === 'interactive' && <><label>Code prompt</label><label className="row" style={{ gap: 6 }}><input type="checkbox" checked={draft.askCode !== false} onChange={(e) => set({ askCode: e.target.checked })} />Ask for a one-time code each time I connect</label></>}
-          {(draft.authType === 'password' || draft.authType === 'interactive') ? <><label>Password</label><input type="password" autoComplete="new-password" value={draft.password ?? ''} placeholder={draft.hasPassword ? '•••••••• (saved, leave blank to keep)' : ''} onChange={(e) => set({ password: e.target.value })} aria-label="Password" /></> : draft.authType === 'agent' ? null : <>
+          {(draft.authType === 'password' || draft.authType === 'interactive') ? <><label>Password</label><PasswordInput autoComplete="new-password" value={draft.password ?? ''} placeholder={draft.hasPassword ? '•••••••• (saved, leave blank to keep)' : ''} onChange={(e) => set({ password: e.target.value })} aria-label="Password" /></> : draft.authType === 'agent' ? null : <>
             <label>Private key</label><div className="col" style={{ gap: 6 }}><textarea rows={4} value={draft.privateKey ?? ''} onChange={(e) => set({ privateKey: e.target.value })} placeholder={draft.hasKey ? '(saved — paste to replace)' : '-----BEGIN OPENSSH PRIVATE KEY-----'} spellCheck={false} />
               <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={async () => { const f = await pickFile(); if (f) set({ privateKey: await f.text() }); }}>Load key file…</button></div>
-            <label>Passphrase</label><input type="password" autoComplete="new-password" value={draft.passphrase ?? ''} placeholder={draft.hasPassphrase ? '(saved)' : 'optional'} onChange={(e) => set({ passphrase: e.target.value })} /></>}
+            <label>Passphrase</label><PasswordInput autoComplete="new-password" value={draft.passphrase ?? ''} placeholder={draft.hasPassphrase ? '(saved)' : 'optional'} onChange={(e) => set({ passphrase: e.target.value })} /></>}
           <label>Start folder</label><input value={draft.defaultPath} onChange={(e) => set({ defaultPath: e.target.value })} placeholder="/var/www (optional)" />
           <label>Group</label><input value={draft.folder} onChange={(e) => set({ folder: e.target.value })} placeholder="optional" />
           <label>Compression</label><label className="row" style={{ gap: 6 }}><input type="checkbox" checked={!!draft.compress} onChange={(e) => set({ compress: e.target.checked })} />Compress the SSH stream <span className="muted">(helps on slow links with text files; leave off on fast LANs)</span></label>
@@ -100,7 +100,7 @@ function SitesSidebar({ panel, sites, editing, setEditing, connect, busy, reload
         <b style={{ fontSize: 12 }}>Quick connect</b>
         <div className="row"><input className="grow" placeholder="Host" value={quick.host} onChange={(e) => setQuick({ ...quick, host: e.target.value })} aria-label="Quick host" /><input type="number" style={{ width: 62 }} value={quick.port} onChange={(e) => setQuick({ ...quick, port: e.target.value })} aria-label="Quick port" /></div>
         <input placeholder="Username" value={quick.username} onChange={(e) => setQuick({ ...quick, username: e.target.value })} autoComplete="off" aria-label="Quick username" />
-        <input type="password" placeholder="Password" value={quick.password} onChange={(e) => setQuick({ ...quick, password: e.target.value })} autoComplete="off" aria-label="Quick password" />
+        <PasswordInput placeholder="Password" value={quick.password} onChange={(e) => setQuick({ ...quick, password: e.target.value })} autoComplete="off" aria-label="Quick password" />
         <label className="row" style={{ gap: 6, fontSize: 12 }}><input type="checkbox" checked={saveQuick} onChange={(e) => setSaveQuick(e.target.checked)} />Save as site (password stored encrypted)</label>
         <button className="btn primary" style={{ justifyContent: 'center' }} disabled={busy || !quick.host || !quick.username}>{busy ? <Spinner /> : 'Connect'}</button>
       </form>

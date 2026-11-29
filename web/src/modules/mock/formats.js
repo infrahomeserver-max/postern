@@ -133,13 +133,13 @@ const qbo = j({ QueryResponse: { Customer: [
 const oauth = j({ access_token: 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJtb2NrIn0.', token_type: 'Bearer', expires_in: 3600, scope: 'read write', refresh_token: 'REDACTED-3f9a1c2b' });
 const problem = j({ type: 'https://example.com/problems/validation-error', title: 'Validation failed', status: 422, detail: 'The field "amount" must be greater than zero.', instance: '/invoices/INV-10045', errors: [{ field: 'amount', message: 'must be greater than zero' }] });
 
-export const FORMATS = [
+const RAW = [
   { group: 'Workday', items: [
     { id: 'wd-suppliers', name: 'SOAP: Get_Suppliers', kind: 'xml', method: 'POST', path: '/ccx/service/acme/Resource_Management/v42.0', status: 200, body: workdaySuppliers },
     { id: 'wd-workers', name: 'REST: workers list', kind: 'json', method: 'GET', path: '/ccx/api/v1/acme/workers', status: 200, body: workdayRest }] },
   { group: 'SAP S/4HANA (OData v2)', items: [
-    { id: 'sap-bp', name: 'A_BusinessPartner', kind: 'json', method: 'GET', path: '/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner', status: 200, body: sapBp },
-    { id: 'sap-so', name: 'A_SalesOrder', kind: 'json', method: 'GET', path: '/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder', status: 200, body: sapSalesOrder }] },
+    { id: 'sap-bp', name: 'A_BusinessPartner (OData v2)', kind: 'json', method: 'GET', path: '/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner', status: 200, body: sapBp },
+    { id: 'sap-so', name: 'A_SalesOrder (OData v2)', kind: 'json', method: 'GET', path: '/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder', status: 200, body: sapSalesOrder }] },
   { group: 'SAP S/4HANA (OData v4)', items: [
     { id: 'sap4-bp', name: 'BusinessPartner (OData v4)', kind: 'json', method: 'GET', path: '/sap/opu/odata4/sap/api_businesspartner/srvd_a2x/sap/businesspartner/0001/BusinessPartner', status: 200, body: sapBpV4 }] },
   { group: 'Oracle', items: [
@@ -164,3 +164,13 @@ export const FORMATS = [
     { id: 'oauth', name: 'OAuth 2 token response', kind: 'json', method: 'POST', path: '/oauth2/token', status: 200, body: oauth },
     { id: 'problem', name: 'Error: RFC 7807 problem+json', kind: 'json', method: 'POST', path: '/invoices', status: 422, body: problem }] },
 ];
+
+// One group per system, shown A to Z: groups by name, then the entries inside each group.
+const SYSTEM = { 'd365-acc': 'Dynamics 365', 'epicor-cust': 'Epicor Kinetic', problem: 'General (errors and sign-in)', oauth: 'General (errors and sign-in)', 'infor-m3': 'Infor M3',
+  'ns-list': 'NetSuite', 'ns-cust': 'NetSuite', 'odoo-partner': 'Odoo', 'ebs-iface': 'Oracle E-Business Suite (EBS)', 'ebs-order': 'Oracle E-Business Suite (EBS)', 'fusion-inv': 'Oracle Fusion Cloud',
+  'qbo-cust': 'QuickBooks Online', 'sage-contacts': 'Sage Accounting', 'sf-acc': 'Salesforce', 'sap-bp': 'SAP S/4HANA', 'sap-so': 'SAP S/4HANA', 'sap4-bp': 'SAP S/4HANA', 'snow-inc': 'ServiceNow',
+  'stripe-list': 'Stripe', 'wd-workers': 'Workday', 'wd-suppliers': 'Workday' };
+const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+const groups = {};
+for (const t of RAW.flatMap(g => g.items)) (groups[SYSTEM[t.id] || 'Other'] ||= []).push(t);
+export const FORMATS = Object.entries(groups).map(([group, items]) => ({ group, items: items.sort((a, b) => byName(a.name, b.name)) })).sort((a, b) => byName(a.group, b.group));

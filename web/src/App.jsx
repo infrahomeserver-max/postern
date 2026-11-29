@@ -3,7 +3,7 @@ import { api, docsChanged } from './api.js';
 import { NAME, VERSION } from './brand.js';
 import { useAppearance } from './theme.js';
 import { useStatus } from './status.js';
-import { Logo, Icon, ToastProvider, ModuleLoading, Spinner } from './ui.jsx';
+import { Logo, Icon, ToastProvider, ModuleLoading, Spinner, PasswordInput } from './ui.jsx';
 
 // Each module is a separate chunk: downloaded only the first time it is opened.
 const ApiTester = lazy(() => import('./modules/api/index.jsx'));
@@ -17,7 +17,7 @@ const MODULES = [
   { id: 'mock', label: 'Mocks', icon: 'mock', C: Mock },
   { id: 'settings', label: 'Settings', icon: 'gear', C: Settings },
 ];
-function UserMenu({ user, theme, setTheme, logout }) {
+function UserMenu({ user, logout, openAccount }) {
   const [o, setO] = useState(false); const ref = useRef();
   useEffect(() => { if (!o) return; const h = (e) => { if (!ref.current?.contains(e.target)) setO(false); }; const k = (e) => { if (e.key === 'Escape') setO(false); }; addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); }; }, [o]);
   return (
@@ -25,7 +25,7 @@ function UserMenu({ user, theme, setTheme, logout }) {
       <button className="avatar" onClick={() => setO(!o)} title={'Signed in as ' + user.username} aria-label="Account menu" aria-expanded={o}>{(user.username || '?')[0].toUpperCase()}</button>
       {o && <div className="user-pop" role="menu">
         <div className="muted" style={{ padding: '6px 10px', fontSize: 12 }}>Signed in as <b style={{ color: 'var(--text)' }}>{user.username}</b></div>
-        <button role="menuitem" className="mi" onClick={() => { setTheme(theme === 'dark' ? 'light' : 'dark'); setO(false); }}><Icon n={theme === 'dark' ? 'sun' : 'moon'} s={15} />{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
+        <button role="menuitem" className="mi" onClick={() => { setO(false); openAccount(); }}><Icon n="lock" s={15} />Account and security</button>
         <button role="menuitem" className="mi" onClick={() => { setO(false); logout(); }}><Icon n="logout" s={15} />Sign out</button>
       </div>}
     </div>);
@@ -61,7 +61,7 @@ function AuthScreen({ onAuth, registration }) {
         <h1>{NAME}</h1>
         <p className="muted" style={{ marginTop: 0, marginBottom: 20 }}>{mode === 'login' ? 'Sign in to your API, SOAP & SFTP workspace' : 'Create your private workspace'}</p>
         <input autoFocus placeholder="Username" autoComplete="username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
-        <input type="password" placeholder={mode === 'register' ? 'Password (min 8 characters)' : 'Password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        <PasswordInput placeholder={mode === 'register' ? 'Password (min 8 characters)' : 'Password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
         {err && <div className="err-text" role="alert">{err}</div>}
         <button className="btn primary" disabled={busy || !f.username || !f.password}>{busy ? <Spinner /> : mode === 'login' ? 'Sign in' : 'Create account'}</button>
         {registration && <p className="muted" style={{ textAlign: 'center', marginBottom: 0 }}>
@@ -104,7 +104,7 @@ export default function App() {
     return () => (window.cancelIdleCallback || clearTimeout)(h);
   }, []);
   const [visited, setVisited] = useState(() => new Set([localStorage.getItem('dh.module') || 'api']));
-  const [look, setLook] = useAppearance(); const theme = look.mode; const setTheme = (mode) => setLook({ mode });
+  useAppearance();
   useEffect(() => { const beat = () => fetch('/api/ping').catch(() => {}); beat(); const iv = setInterval(beat, 30000); return () => clearInterval(iv); }, []); // keeps a desktop-mode server alive while the page is open
   useEffect(() => { api('/auth/me').then(r => { setUser(r.user); setReg(r.registration); }).catch(() => setUser(null)); }, []);
   // The sample ERP's URLs contain this app's address. If the desktop app started on another port than last time, point them at the current one.
@@ -125,7 +125,6 @@ export default function App() {
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); setVisited(new Set([active])); };
   const cmdRef = useRef(); cmdRef.current = (c) => {   // commands from the desktop app's native menu
     if (c.startsWith('nav:')) return open(c.slice(4));
-    if (c === 'theme') return setTheme(theme === 'dark' ? 'light' : 'dark');
     if (c === 'signout') return logout();
     if (c === 'shortcuts') { try { localStorage.setItem('dh.settingsTab', 'shortcuts'); } catch { /* private mode */ } open('settings'); return dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'shortcuts' })); }
     if (c === 'newTab' || c === 'focusUrl') open('api');
@@ -143,8 +142,8 @@ export default function App() {
             {MODULES.filter(m => m.id !== 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}</button>)}
             <div className="grow" />
             {SOON.map(m => <button key={m.label} className="nav" disabled title={m.label + ' — coming soon'}><Icon n={m.icon} s={20} />{m.label}</button>)}
-            <UserMenu user={user} theme={theme} setTheme={setTheme} logout={logout} />
             {MODULES.filter(m => m.id === 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Settings (Ctrl+,)"><Icon n={m.icon} s={20} />{m.label}</button>)}
+            <UserMenu user={user} logout={logout} openAccount={() => { try { localStorage.setItem('dh.settingsTab', 'account'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'account' })); }} />
           </nav>
           <div className="main">
             <div className="content">

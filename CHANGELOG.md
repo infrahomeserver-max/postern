@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.2 - 2026-11-29
+- Password boxes have a show/hide eye (sign-in, account, proxy, request auth, SFTP).
+- Settings: grouped left navigation (Look and feel, Working, Data, Account, Help); Network is now tabs (Requests, Proxy, Certificates, SFTP, Local server); Security and Account are merged into "Account & security", which also holds Auto sign-out; "About & updates" replaces About. An old saved Settings tab can no longer leave the page blank.
+- The profile button moved to the bottom of the left bar (below Settings) and its menu no longer contains the theme switch. The theme is only in Settings → Appearance.
+- Menu bar tidied: the Security menu is gone (Auto sign-out moved to Settings, Open data folder to File), no theme item in View, Help trimmed to shortcuts, manual, release notes, report an issue (prefilled), check for updates and About (with a Copy details button).
+- In-app updates: Help → Check for updates and Settings → About & updates, plus an optional quiet check once a day. On a .deb install the update is downloaded, checked against its SHA-256, installed with apt through the system password prompt, and Postern restarts.
+- "Start from a known system" lists one group per system, A to Z, with the entries inside each group A to Z.
+
 ## 0.0.1 - 2026-11-28
 - Mock templates: SAP S/4HANA OData v4, Odoo (JSON-RPC), Sage Accounting, Infor M3, Epicor Kinetic and QuickBooks Online. The anonymiser now keeps protocol constants (JSON-RPC version, OData type, program/transaction names) and `Name`/`Value` field labels.
 - Optional signed apt repository on GitHub Pages (`install.sh --apt`, `packaging/build-apt-repo.sh`), so `apt upgrade` keeps Postern current.

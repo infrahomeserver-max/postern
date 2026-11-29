@@ -2,7 +2,7 @@
 
 A self-hosted desktop workspace that combines a Postman-style **API tester** (REST and SOAP/WSDL) with a FileZilla-style **SFTP client**. It runs on your own machine, keeps your data local and encrypted, and sends no telemetry.
 
-> **Status: pre-release (0.0.1).** Expect rough edges and breaking changes before 0.1. Formerly called DevHub, so some internal names (`DEVHUB_*` variables, the optional service name) keep the old prefix.
+> **Status: pre-release (0.0.2).** Expect rough edges and breaking changes before 0.1. Formerly called DevHub, so some internal names (`DEVHUB_*` variables, the optional service name) keep the old prefix.
 
 ## Highlights
 

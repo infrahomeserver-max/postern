@@ -12,6 +12,12 @@ Run through this before announcing a release. The Linux desktop build is tested 
 - [ ] `verify-release` is green. If the apt repository is enabled, `apt-repo` is green too.
 - [ ] Ubuntu: `curl -fsSL .../install.sh | bash -s -- --purge` installs, the progress bar behaves, `postern` starts, sign-up works.
 
+## In-app update (Ubuntu, needs the previous release installed from its .deb)
+- [ ] Install the previous version, open Help → Check for updates: the dialog offers the new version with an **Install update** button.
+- [ ] Choose Install update: the system password prompt appears, the package installs, Postern restarts on the new version (Help → About shows it) and your data is still there.
+- [ ] Cancel the password prompt once: the dialog says nothing was installed and shows the `sudo apt install` command; the app keeps working.
+- [ ] Settings → About & updates → Check for updates says you are on the latest version afterwards.
+
 ## macOS (Apple silicon and Intel if you have both)
 - [ ] Open the `.dmg`, drag Postern to Applications. First launch: right-click → Open (the app is unsigned, Gatekeeper will warn). If macOS says it is damaged: `xattr -dr com.apple.quarantine /Applications/Postern.app`.
 - [ ] The app opens to the sign-in page; create an account; the menu bar shows File / Edit / View / Security / Window / Help; Sign out is disabled before sign-in and enabled after.
@@ -21,7 +27,7 @@ Run through this before announcing a release. The Linux desktop build is tested 
 
 ## Windows 10/11
 - [ ] Run the installer `.exe` (SmartScreen: More info → Run anyway). Start menu entry appears; the app opens to sign-in.
-- [ ] Same checks as macOS (sign-up, menu bar, request, Workday-Mock ERP, quit leaves no `postern.exe`/`node.exe`).
+- [ ] Same checks as macOS (sign-up, menu bar, request, Workday-Mock ERP, quit leaves no `postern.exe`/`node.exe`). Help → Check for updates should open the download page (no self-update on Windows/macOS yet).
 - [ ] The portable build runs from a folder without installing and leaves its data next to the profile folder only.
 - [ ] Windows Defender Firewall must not prompt for inbound access (the engine listens on 127.0.0.1 only).
 - [ ] Uninstall from Apps & features; data is kept unless you remove it yourself.

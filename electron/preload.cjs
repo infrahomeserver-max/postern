@@ -8,10 +8,13 @@ for (const ev of ['mousemove', 'mousedown', 'wheel', 'touchstart']) {
 
 // Narrow bridge for the native menu: the page can say whether someone is signed in, and receive a fixed set of menu commands.
 const { contextBridge } = require('electron');
-const CMDS = new Set(['nav:api', 'nav:sftp', 'nav:mock', 'nav:settings', 'newTab', 'closeTab', 'toggleSide', 'theme', 'signout', 'shortcuts', 'focusUrl']);
+const CMDS = new Set(['nav:api', 'nav:sftp', 'nav:mock', 'nav:settings', 'newTab', 'closeTab', 'toggleSide', 'signout', 'shortcuts', 'focusUrl']);
 contextBridge.exposeInMainWorld('posternShell', {
   setAuth: (v) => ipcRenderer.send('postern:auth', v === true),
   getPort: () => ipcRenderer.invoke('postern:get-port'),
   setPort: (n) => ipcRenderer.invoke('postern:set-port', Number(n) || 0),
+  checkUpdates: () => ipcRenderer.invoke('postern:update-check'),
+  getShellPrefs: () => ipcRenderer.invoke('postern:shell-prefs'),
+  setShellPrefs: (p) => ipcRenderer.invoke('postern:set-shell-prefs', { ...(p && 'autoLockMin' in p ? { autoLockMin: Number(p.autoLockMin) } : {}), ...(p && 'autoUpdate' in p ? { autoUpdate: p.autoUpdate === true } : {}) }),
   onCommand: (cb) => { const h = (_e, c) => { if (CMDS.has(c)) cb(c); }; ipcRenderer.on('postern:cmd', h); return () => ipcRenderer.removeListener('postern:cmd', h); },
 });
