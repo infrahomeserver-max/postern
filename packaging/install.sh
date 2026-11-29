@@ -18,7 +18,7 @@ ARCH="$(dpkg --print-architecture)"            # amd64 or arm64
 case "$ARCH" in amd64|arm64) ;; *) echo "Unsupported CPU architecture: $ARCH"; exit 1 ;; esac
 if [ "$APT" != 1 ]; then
 if [ -z "$TAG" ]; then TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed 's#.*/##')"; fi
-case "$TAG" in v[0-9]*) ;; *) echo "No published release found. Check https://github.com/$REPO/releases or pass a tag: bash install.sh v0.0.2"; exit 1 ;; esac
+case "$TAG" in v[0-9]*) ;; *) echo "No published release found. Check https://github.com/$REPO/releases or pass a tag: bash install.sh v0.0.3"; exit 1 ;; esac
 fi
 VER="${TAG#v}"; DEB="Postern-$VER-linux-$ARCH.deb"
 D="$(mktemp -d)"; chmod 755 "$D"   # apt's sandbox user (_apt) must be able to read the package

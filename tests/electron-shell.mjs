@@ -49,8 +49,8 @@ check('wrong token → 403', (await raw('/api/docs/settings', { headers: { 'X-Po
 await cdp('Page.navigate', { url: origin + '/' }); await sleep(1500);
 const dump = () => JSON.parse(fs.readFileSync(path.join(DATA, 'menu.json'), 'utf8')); const mi = (d, p) => d.find(x => x.path === p);
 let d0 = dump();
-check('menu: Sign out is disabled on the sign-in page', mi(d0, 'File > Sign out')?.enabled === false && mi(d0, 'File > New request tab')?.enabled === false, mi(d0, 'File > Sign out'));
-check('menu: has the full set (File/View/Help items)', ['File > New request tab', 'File > Close tab', 'File > Settings', 'View > Requests', 'View > Mock servers', 'View > Show / hide side panel', 'Help > Keyboard shortcuts', 'Help > User manual', 'Help > Report an issue', 'Help > Check for updates...', 'File > Open data folder'].every(p => mi(d0, p)), d0.map(x => x.path).slice(0, 40));
+const visF = () => fs.readFileSync(path.join(DATA, 'menu.json.vis'), 'utf8');
+check('menu: no menu bar at all on the sign-in page', d0.length === 0 && visF() === 'false', [d0.length, visF()]);
 const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, ports, updates, shell prefs)', sh === 'checkUpdates,getPort,getShellPrefs,onCommand,setAuth,setPort,setShellPrefs', sh);
 const gp = await ev(`window.posternShell.getPort()`); check('getPort reports the running port', gp && gp.port === port && gp.fixed === null, gp);
 const bad = await ev(`Promise.all([80, 70000, 1234.5].map(n => window.posternShell.setPort(n)))`); check('setPort rejects invalid ports', bad.every(r => r && r.error), bad);
@@ -63,8 +63,9 @@ const hx = port.toString(16).toUpperCase().padStart(4, '0'); const binds = tcp.f
 check('engine bound to 127.0.0.1 only', binds.length && binds.every(b => b.startsWith('0100007F')), binds);
 check('data dir not group/world accessible', (fs.statSync(DATA).mode & 0o077) === 0, (fs.statSync(DATA).mode & 0o777).toString(8));
 check('master.key is 0600', (fs.statSync(path.join(DATA, 'master.key')).mode & 0o077) === 0);
-await cdp('Page.navigate', { url: origin + '/' }); await sleep(2000); d0 = dump(); check('menu: Sign out and New request tab enabled once signed in', mi(d0, 'File > Sign out')?.enabled === true && mi(d0, 'File > New request tab')?.enabled === true, mi(d0, 'File > Sign out'));
+await cdp('Page.navigate', { url: origin + '/' }); await sleep(2000); d0 = dump(); check('menu: the bar appears once signed in (Sign out and New request tab enabled)', visF() === 'true' &&  mi(d0, 'File > Sign out')?.enabled === true && mi(d0, 'File > New request tab')?.enabled === true, mi(d0, 'File > Sign out'));
 
+check('menu: has the full set (File/View/Help items)', ['File > New request tab', 'File > Close tab', 'File > Settings', 'View > Requests', 'View > Mock servers', 'View > Show / hide side panel', 'Help > Keyboard shortcuts', 'Help > User manual', 'Help > Report an issue', 'Help > Check for updates...', 'File > Open data folder'].every(p => mi(d0, p)), d0.map(x => x.path).slice(0, 40));
 const hasP = (p) => !!mi(d0, p);
 check('menu: tidy set (no Security menu, no theme item, no Project page / Copy diagnostic info)', !d0.some(x => x.path.startsWith('Security')) && !hasP('View > Switch light / dark theme') && !hasP('Help > Project page') && !hasP('Help > Copy diagnostic info') && hasP('File > Open data folder') && hasP('Help > Check for updates...') && hasP('Help > Report an issue'), d0.map(x => x.path).filter(p => p.startsWith('Help') || p.startsWith('File')));
 const sp = await ev(`window.posternShell.getShellPrefs()`); check('shell prefs: auto sign-out off, auto update on, self-update path enabled in the test', sp && sp.autoLockMin === 0 && sp.autoUpdate === true && sp.canSelfUpdate === true, sp);

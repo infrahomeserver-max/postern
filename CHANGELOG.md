@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.0.3 - 2026-11-29
+- The desktop menu bar only appears after you sign in. The sign-in page shows no menu (macOS keeps only its system app menu), and the bar goes away again when you sign out or auto sign-out triggers.
+
 ## 0.0.2 - 2026-11-29
 - Password boxes have a show/hide eye (sign-in, account, proxy, request auth, SFTP).
 - Settings: grouped left navigation (Look and feel, Working, Data, Account, Help); Network is now tabs (Requests, Proxy, Certificates, SFTP, Local server); Security and Account are merged into "Account & security", which also holds Auto sign-out; "About & updates" replaces About. An old saved Settings tab can no longer leave the page blank.

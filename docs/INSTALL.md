@@ -59,7 +59,7 @@ One command downloads a release, checks its checksum, removes any older Postern 
 ```bash
 curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash                    # latest release, keeps your data (also how you upgrade)
 curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash -s -- --purge     # clean install: also wipes ~/.local/share/postern
-curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash -s -- v0.0.2      # a specific release
+curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash -s -- v0.0.3      # a specific release
 ```
 `install.sh` is attached to every release, so the same script also sits next to the downloads on the release page.
 
