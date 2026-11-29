@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.4 - 2026-11-29
+- Fixed the show/hide eye sitting a few pixels low in the sign-in boxes (the input's bottom margin shifted its centre).
+- Help menu trimmed to Keyboard shortcuts, User manual, Check for updates and About. Release notes remain a button in the update dialog; the About box still has Copy details.
+
 ## 0.0.3 - 2026-11-29
 - The desktop menu bar only appears after you sign in. The sign-in page shows no menu (macOS keeps only its system app menu), and the bar goes away again when you sign out or auto sign-out triggers.
 

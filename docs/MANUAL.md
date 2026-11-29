@@ -119,7 +119,7 @@ Interface and request preferences are stored per browser/profile, not in your ac
 | Zoom in / out / reset | Ctrl/Cmd + `+` / `-` / `0` |
 | Full screen | F11 (Ctrl+Cmd+F on macOS) |
 
-The menu bar is only shown while you are signed in. Menus: **File** (new tab, close tab, Settings, open data folder, sign out, quit), **Edit**, **View** (modules, side panel, URL bar, zoom, full screen, reload), **Window**, **Help** (shortcuts, manual, release notes, report an issue, check for updates, About with a Copy details button). **Report an issue** opens a prefilled GitHub issue with your version and system.
+The menu bar is only shown while you are signed in. Menus: **File** (new tab, close tab, Settings, open data folder, sign out, quit), **Edit**, **View** (modules, side panel, URL bar, zoom, full screen, reload), **Window**, **Help** (shortcuts, manual, check for updates, About with a Copy details button). Release notes are offered in the update dialog.
 
 **Updating from the app:** Help → Check for updates (or Settings → About & updates) tells you when a newer version exists. On Ubuntu/Debian installs from the `.deb`, **Install update** downloads the package from GitHub, checks it against the published SHA-256, asks for your password through the system prompt and installs it with apt, then restarts Postern; your data is kept. On other installs the button opens the download page.
 
