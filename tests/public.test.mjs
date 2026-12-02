@@ -337,3 +337,47 @@ test('announcements: switching them on never breaks sharing, even where multicas
   const off = await c.req('PUT', '/public/settings', { announce: false, discover: false, shareOnLan: false }); assert.equal(off.status, 200);
   assert.equal((await get(`http://127.0.0.1:${r.json.status.port}/.well-known/postern`)).status, 200);
 });
+
+/* ---------------- 0.1.1: network mode switch and device address ---------------- */
+test('mode switch: this computer / local network / internet, one call, admin only, validated', async () => {
+  const s = await start(); const a = await new Client(s.base).register('modeadmin'); const b = await new Client(s.base).register('modeuser');
+  const mode = (c, m) => c.req('PUT', '/public/mode', { mode: m });
+  assert.equal((await a.req('GET', '/public/settings')).json.mode, 'local');
+  assert.equal((await mode(b, 'lan')).status, 403, 'only the first account');
+  for (const bad of ['', 'LAN', 'wan', 5, null, undefined, ['lan'], { mode: 'lan' }]) assert.equal((await a.req('PUT', '/public/mode', { mode: bad })).status, 400, JSON.stringify(bad));
+  assert.equal((await a.req('PUT', '/public/mode', undefined)).status, 400);
+  assert.equal((await a.req('PUT', '/public/mode', { mode: '__proto__' })).status, 400);
+  let r = await mode(a, 'lan'); assert.equal(r.status, 200); assert.equal(r.json.mode, 'lan'); assert.equal(r.json.status.host, '0.0.0.0'); assert.equal(r.json.settings.internetExposure, false);
+  assert.equal((await a.req('GET', '/public/info')).json.mode, 'lan'); assert.equal((await a.req('GET', '/public/info')).json.isAdmin, true); assert.equal((await b.req('GET', '/public/info')).json.isAdmin, false);
+  await a.req('PUT', '/public/settings', { announce: false, discover: false, allowedNets: ['10.0.0.0/8'], recordMac: true });
+  r = await mode(a, 'internet'); assert.equal(r.json.mode, 'internet'); assert.equal(r.json.settings.internetExposure, true); assert.equal(r.json.settings.shareOnLan, true); assert.deepEqual(r.json.settings.allowedNets, ['10.0.0.0/8'], 'other options are kept');
+  r = await mode(a, 'lan'); assert.equal(r.json.settings.internetExposure, false);
+  await a.req('PUT', '/public/settings', { announce: true });
+  r = await mode(a, 'local'); assert.equal(r.json.mode, 'local'); assert.equal(r.json.status.host, '127.0.0.1'); assert.equal(r.json.settings.shareOnLan, false); assert.equal(r.json.settings.internetExposure, false); assert.equal(r.json.settings.announce, false, 'switching to this-computer-only stops announcing');
+  const ip = nonLoopbackIp(); if (ip) await assert.rejects(get(`http://${ip}:${r.json.status.port}/.well-known/postern`), undefined, 'closed to the network again');
+  assert.equal((await get(`http://127.0.0.1:${r.json.status.port}/.well-known/postern`)).status, 200);
+  assert.equal((await mode(a, 'local')).status, 200, 'same mode again is fine');
+  const anon = new Client(s.base); assert.equal((await anon.req('PUT', '/public/mode', { mode: 'lan' })).status, 401);
+  const noCsrf = await fetch(s.base + '/api/public/mode', { method: 'PUT', headers: { cookie: a.cookie, 'content-type': 'application/json' }, body: '{"mode":"internet"}' }); assert.equal(noCsrf.status, 403);
+  assert.equal((await a.req('GET', '/public/settings')).json.mode, 'local');
+  await fs.promises.readFile(path.join(s.data, 'public.json'), 'utf8').then((t) => assert.equal(JSON.parse(t).shareOnLan, false));
+});
+
+test('mode survives a restart', async () => {
+  const s = await start(); const a = await new Client(s.base).register('keepmode'); const port = (await a.req('GET', '/public/settings')).json.status.port;
+  assert.equal((await a.req('PUT', '/public/mode', { mode: 'lan' })).status, 200); await s.stop();
+  const s2 = await start({ data: s.data, app: s.app, mock: port }); const a2 = new Client(s2.base); await a2.req('POST', '/auth/login', { username: 'keepmode', password: 'S3cure-passw0rd!' });
+  assert.equal((await a2.req('GET', '/public/settings')).json.mode, 'lan');
+});
+
+test('device address option: off by default, validated, never invented for proxied or local callers', async () => {
+  const s = await start(); const a = await new Client(s.base).register('macuser');
+  assert.equal((await a.req('GET', '/public/settings')).json.settings.recordMac, false);
+  assert.equal((await a.req('PUT', '/public/settings', { recordMac: 'yes' })).json.settings.recordMac, false, 'only a real true turns it on');
+  const id = rid(); await a.req('PUT', '/docs/mock/' + id, mockDoc({ publicPath: 'mac/test', shared: true }));
+  const r = await a.req('PUT', '/public/settings', { shareOnLan: true, recordMac: true, trustProxy: ['127.0.0.1'] }); assert.equal(r.status, 200); const mb = `http://127.0.0.1:${r.json.status.port}`;
+  await get(mb + '/mac/test/journals', { 'x-forwarded-for': '192.168.5.5' }); await get(mb + '/mac/test/journals');
+  const logs = (await a.req('GET', `/mocks/${id}/logs`)).json; assert.equal(logs.length, 2);
+  assert.ok(logs.every((l) => l.mac === null), 'through a proxy, or from this computer, no device address is recorded: ' + JSON.stringify(logs.map((l) => l.mac)));
+  assert.ok(!JSON.stringify(logs).match(/"mac":"[0-9a-f:]{17}"/));
+});

@@ -157,7 +157,7 @@ const maskPath = (p) => p.replace(/([?&]mockKey=)[^&]*/gi, '$1••••');
 const gone = (res, quiet) => res.status(404).json({ error: quiet ? 'Not found' : 'Mock server not found or disabled' }); // quiet: identical to an unknown address, so shared/unshared can't be told apart
 
 /** Serve one request for a mock. scope: 'app' (the main app port, as before), 'local', 'lan' or 'internet' (public listener). */
-export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet = false }) {
+export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet = false, mac = null }) {
   const t0 = Date.now();
   // Responses are user-authored content served from our origin: neutralise anything active.
   res.set({ 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
@@ -230,7 +230,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
 
   const hdr = {}; for (const [k, v] of Object.entries(req.headers)) hdr[k] = SENSITIVE.has(k) ? '••••' : String(v).slice(0, 300);
-  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: hdr, body: rawBody.slice(0, 2000), ip, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
+  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: hdr, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
   record(id, entry);
   usage.recordIn(found.uid, { mockId: id, caller: caller || ip, bytesIn: inBytes, bytesOut: outBytes, status });
 }
