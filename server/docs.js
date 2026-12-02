@@ -2,11 +2,14 @@ import { Router } from 'express';
 import { docs } from './db.js';
 import { dropNetCache } from './netconf.js';
 import { httpError } from './auth.js';
+import { checkMockDoc, refreshIndex } from './mock.js';
 import { docs as store } from './db.js';
 
 const KINDS = new Set(['collection', 'environment', 'history', 'settings', 'mock']);
 const LIMITS = { history: 200 };
 const ID = /^[\w.-]{1,64}$/;
+
+const dedupe = (d, seen) => { if (d.publicPath) { if (seen.has(d.publicPath)) d.publicPath = ''; else seen.add(d.publicPath); } return d; };
 
 export const docsRouter = Router();
 
@@ -30,9 +33,10 @@ docsRouter.put('/:kind/:id', (req, res) => {
     const other = store.getAny('mock', id); if (other && other.uid !== req.user.id) throw httpError(409, 'Mock id already in use');
   }
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw httpError(400, 'Body must be an object');
-  const { _updated, ...data } = req.body;
+  let { _updated, ...data } = req.body;
+  if (kind === 'mock') data = checkMockDoc(data, req.user.id, id);
   if (kind === 'settings') { const prev = docs.get(req.user.id, 'settings', id) || {}; for (const f of SECRET_FIELDS) if (data[f] === '__keep__') data[f] = prev[f] || ''; }
-  docs.put(req.user.id, kind, id, data); if (kind === 'settings') dropNetCache(req.user.id);
+  docs.put(req.user.id, kind, id, data); if (kind === 'settings') dropNetCache(req.user.id); if (kind === 'mock') refreshIndex(req.user.id);
   if (LIMITS[kind]) docs.trim(req.user.id, kind, LIMITS[kind]);
   res.json({ ok: true });
 });
@@ -40,12 +44,14 @@ docsRouter.put('/:kind/:id', (req, res) => {
 docsRouter.post('/:kind/bulk', (req, res) => {
   const items = req.body?.items;
   if (!Array.isArray(items) || items.length > 5000) throw httpError(400, 'items must be an array (max 5000)');
+  const seenPaths = new Set();
   docs.tx(() => items.forEach(({ _updated, ...it }) => {
     if (!ID.test(String(it.id))) throw httpError(400, 'Bad id in bulk import');
-    docs.put(req.user.id, req.params.kind, it.id, it);
+    docs.put(req.user.id, req.params.kind, it.id, req.params.kind === 'mock' ? dedupe(checkMockDoc(it, req.user.id, it.id, { onConflict: 'drop' }), seenPaths) : it);
   }));
+  if (req.params.kind === 'mock') refreshIndex(req.user.id);
   res.json({ ok: true, count: items.length });
 });
 
-docsRouter.delete('/:kind', (req, res) => { docs.clear(req.user.id, req.params.kind); res.json({ ok: true }); });
-docsRouter.delete('/:kind/:id', (req, res) => { docs.del(req.user.id, req.params.kind, req.params.id); res.json({ ok: true }); });
+docsRouter.delete('/:kind', (req, res) => { docs.clear(req.user.id, req.params.kind); if (req.params.kind === 'mock') refreshIndex(req.user.id); res.json({ ok: true }); });
+docsRouter.delete('/:kind/:id', (req, res) => { docs.del(req.user.id, req.params.kind, req.params.id); if (req.params.kind === 'mock') refreshIndex(req.user.id); res.json({ ok: true }); });

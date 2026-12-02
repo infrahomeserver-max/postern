@@ -5,6 +5,8 @@ import { useDialogs } from '../dialogs.jsx';
 import { usePrefs, ACTIONS } from './sftp/prefs.js';
 import { useAppearance, BRANDS, DEFAULTS } from '../theme.js';
 import { useUi, UI_DEFAULTS } from '../prefs.js';
+import PublicServer from './PublicServer.jsx';
+import Usage from './Usage.jsx';
 
 const Card = ({ icon, title, children }) => (
   <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 20, marginBottom: 16 }}>
@@ -57,13 +59,13 @@ function LocalServer() {
   if (!shell?.getPort) return <>
     <Sub>Local server and mocks</Sub>
     <label>Port in use</label><b className="mono">{location.port || '80'}</b>
-    <span /><span className="muted">Mock servers answer on this same port, for example <code className="mono">{location.origin}/mock/…</code>. In the lite build, choose it when you start the server: <code className="mono">PORT=4000 npm start</code> (or <code className="mono">--port 4000</code> in the installed service).</span></>;
+    <span /><span className="muted">Mocks also answer on their own port, set in Mock sharing. This is the app’s port. In the lite build, choose it when you start the server: <code className="mono">PORT=4000 npm start</code> (or <code className="mono">--port 4000</code> in the installed service).</span></>;
   const apply = async () => { setMsg(''); const n = val.trim() === '' ? 0 : Number(val); if (n !== 0 && !(Number.isInteger(n) && n >= 1024 && n <= 65535)) return setMsg('Use a number from 1024 to 65535, or leave it empty for automatic.'); const r = await shell.setPort(n).catch((e) => ({ error: String(e) })); if (r?.error) setMsg(r.error); };
   return <>
     <Sub>Local server and mocks</Sub>
     <label>Port in use</label><b className="mono">{st ? st.port : '…'}</b>
     <label>Fixed port</label><div className="row" style={{ gap: 8 }}><input type="number" min="1024" max="65535" value={val} placeholder="automatic" onChange={(e) => setVal(e.target.value)} style={{ maxWidth: 160 }} aria-label="Fixed port" /><button className="btn sm" onClick={apply} disabled={!st || String(st.fixed || '') === val.trim()}>Apply and restart</button></div>
-    <span /><span className="muted">Mock servers and the sample ERP are reachable on this port (<code className="mono">http://127.0.0.1:{st?.port}/…</code>), so a fixed port keeps their URLs the same after every restart. Leave empty to let Postern pick one (it reuses the last one when free).</span>
+    <span /><span className="muted">The sample ERP and the app itself use this port (<code className="mono">http://127.0.0.1:{st?.port}/…</code>). Mock servers have their own fixed port under Mock sharing, so their addresses never depend on this one. Leave empty to let Postern pick (it reuses the last one when free).</span>
     {msg && <><span /><span className="err-text" role="alert">{msg}</span></>}</>;
 }
 function Network() {
@@ -121,8 +123,8 @@ function Network() {
 
 // Left navigation, grouped. [id, icon, label]; a string is a group heading.
 const SECTIONS = ['Look and feel', ['appearance', 'sun', 'Appearance'], ['interface', 'edit', 'Interface'],
-  'Working', ['requests', 'send', 'Requests & history'], ['network', 'globe', 'Network'], ['files', 'file', 'File types'],
-  'Data', ['backup', 'save', 'Backup & restore'],
+  'Working', ['requests', 'send', 'Requests & history'], ['network', 'globe', 'Network'], ['sharing', 'server', 'Mock sharing'], ['files', 'file', 'File types'],
+  'Data', ['usage', 'pulse', 'Usage'], ['backup', 'save', 'Backup & restore'],
   'Account', ['account', 'lock', 'Account & security'],
   'Help', ['shortcuts', 'code', 'Shortcuts'], ['about', 'box', 'About & updates']];
 
@@ -242,6 +244,8 @@ export default function Settings({ user }) {
         {tab === 'network' && (<>
         <Card icon="globe" title="Network"><Network /></Card>
         </>)}
+        {tab === 'sharing' && <PublicServer />}
+        {tab === 'usage' && (<Card icon="pulse" title="Usage"><Usage dlg={dlg} /></Card>)}
         {tab === 'files' && (<>
         <Card icon="file" title="File types (SFTP double-click & Open with)"><FileTypes /></Card>
         </>)}
