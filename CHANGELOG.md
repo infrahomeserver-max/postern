@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 - 2026-12-02
+- **One switch for who can connect:** *This computer only*, *Local network*, *Internet* (Settings → Mock sharing, and in the mock editor). It applies at once, needs no Save, and Internet asks for confirmation. This replaces the two separate Share on LAN / Allow internet tick boxes. Each mock now has **Share this mock**.
+- The sharing hint in the mock editor no longer shows "Sharing is off" after you turned sharing on.
+- Mock editor: two quick edits (for example System, then Share) can no longer overwrite each other; pressing Enter in System saves.
+- Optional **Record device address (MAC)** in the mock log, off by default: best effort for callers on the same network segment only, never for the internet, proxies or this computer.
+- New guide: `docs/MOCK-SHARING.md` (creating mocks, routes and templates, sharing, keys, `mock://`, usage, troubleshooting, two-computer checklist).
+
 ## 0.1.0 - 2026-12-02
 Mock servers you can share across a network, with a stable address and a record of who called.
 - **Fixed mock port** (default 18080, Settings → Mock sharing). A second listener serves only mocks, so mock addresses no longer change when the app window picks a different port. It listens on this computer only until you turn on **Share on LAN**.

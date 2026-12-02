@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../api.js';
 import { Icon, useToast } from '../ui.jsx';
+import { useDialogs } from '../dialogs.jsx';
 
 const Block = ({ title, children, hint }) => (
   <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 20, marginBottom: 16 }}>
@@ -11,6 +12,32 @@ const Toggle = ({ label, hint, checked, onChange, disabled }) => (
   <label className="set-toggle" style={{ opacity: disabled ? 0.55 : 1 }}><input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span><b>{label}</b>{hint && <span className="muted"> {hint}</span>}</span></label>
 );
 const lines = (s) => String(s || '').split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+
+
+export const MODES = [
+  ['local', 'This computer only', 'Nobody else can reach your mocks.'],
+  ['lan', 'Local network', 'Computers on your Wi-Fi or office network can call mocks you share.'],
+  ['internet', 'Internet', 'Also reachable from public addresses, but only mocks that require a key. You must forward the port on your router.'],
+];
+/** One switch for who may connect. Applies at once; the internet needs a confirmation. */
+export function ModeSwitch({ mode, admin, onDone, compact = false }) {
+  const dlg = useDialogs(); const toast = useToast(); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const pick = async (m) => {
+    if (m === mode || busy) return; setErr('');
+    if (m === 'internet' && !(await dlg.confirm('Allow access from the internet?', 'Only mocks that require a key will answer public addresses, and only if your router forwards the port. Traffic is not encrypted unless you put HTTPS in front. Switch back any time.', true))) return;
+    setBusy(true);
+    try { await api('/public/mode', { method: 'PUT', body: { mode: m } }); window.dispatchEvent(new Event('postern-public')); toast(`Mock server: ${MODES.find((x) => x[0] === m)[1]}`, 'success'); onDone?.(); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const cur = MODES.find((x) => x[0] === mode) || MODES[0];
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <span className="seg" role="group" aria-label="Network mode">{MODES.map(([v, l]) => <button key={v} type="button" className={mode === v ? 'on' : ''} aria-pressed={mode === v} disabled={!admin || busy} onClick={() => pick(v)} style={compact ? { padding: '2px 8px', fontSize: 12 } : undefined}>{l}</button>)}</span>
+      {!compact && <span className="muted" style={{ fontSize: 12 }}>{cur[2]}{!admin && ' Only the first account on this machine can change this.'}</span>}
+      {err && <span className="err-text" role="alert" style={{ fontSize: 12 }}>{err}</span>}
+    </div>
+  );
+}
 
 function Peers({ admin, discover }) {
   const toast = useToast(); const [peers, setPeers] = useState(null); const [addr, setAddr] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
@@ -40,21 +67,23 @@ function Peers({ admin, discover }) {
   );
 }
 
+const formOf = (c) => ({ port: String(c.port), nets: c.allowedNets.join('\n'), trust: c.trustProxy.join('\n'), announce: c.announce, discover: c.discover, recordMac: !!c.recordMac });
+
 export default function PublicServer() {
   const toast = useToast();
   const [st, setSt] = useState(null); const [info, setInfo] = useState(null); const [f, setF] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [test, setTest] = useState(null);
   const load = useCallback(async () => {
     const [s, i] = await Promise.all([api('/public/settings'), api('/public/info')]);
-    setSt(s); setInfo(i); setF({ port: String(s.settings.port), shareOnLan: s.settings.shareOnLan, nets: s.settings.allowedNets.join('\n'), internetExposure: s.settings.internetExposure, trust: s.settings.trustProxy.join('\n'), announce: s.settings.announce, discover: s.settings.discover });
+    setSt(s); setInfo(i); setF(formOf(s.settings));
   }, []);
   useEffect(() => { load().catch((e) => setErr(e.message)); }, [load]);
   if (!st || !f || !info) return <p className="muted">{err || 'Loading…'}</p>;
-  const admin = st.isAdmin; const live = st.status;
+  const admin = st.isAdmin; const live = st.status; const mode = st.mode; const lan = mode !== 'local';
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
-  const dirty = JSON.stringify(f) !== JSON.stringify({ port: String(st.settings.port), shareOnLan: st.settings.shareOnLan, nets: st.settings.allowedNets.join('\n'), internetExposure: st.settings.internetExposure, trust: st.settings.trustProxy.join('\n'), announce: st.settings.announce, discover: st.settings.discover });
+  const dirty = JSON.stringify(f) !== JSON.stringify(formOf(st.settings));
   const save = async () => {
     setErr(''); setBusy(true);
-    try { const r = await api('/public/settings', { method: 'PUT', body: { port: Number(f.port), shareOnLan: f.shareOnLan, allowedNets: lines(f.nets), internetExposure: f.internetExposure, trustProxy: lines(f.trust), announce: f.announce, discover: f.discover } }); toast('Saved. The mock server is now on port ' + r.settings.port, 'success'); await load(); setTest(null); }
+    try { const r = await api('/public/settings', { method: 'PUT', body: { port: Number(f.port), allowedNets: lines(f.nets), trustProxy: lines(f.trust), announce: f.announce, discover: f.discover, recordMac: f.recordMac } }); toast('Saved. The mock server is now on port ' + r.settings.port, 'success'); await load(); setTest(null); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const copy = (t) => navigator.clipboard?.writeText(t).then(() => toast('Copied', 'success'));
@@ -63,26 +92,26 @@ export default function PublicServer() {
   return <>
     <Block title="My network" hint="How other computers reach the mocks on this one.">
       <div className="form" style={{ maxWidth: 640 }}>
+        <label>Who can connect</label><ModeSwitch mode={mode} admin={admin} onDone={() => load().then(() => setTest(null))} />
         <label>Status</label><span><span className="dot" style={{ background: live.listening ? 'var(--ok)' : 'var(--err, #e5484d)', display: 'inline-block', marginRight: 6 }} />{live.listening ? <>Listening on <code className="mono">{live.host === '0.0.0.0' ? 'all networks' : 'this computer only'}</code>, port <b className="mono">{live.port}</b></> : <span className="err-text">Not running: {live.error}</span>}</span>
         <label>This computer</label><span><b>{info.machine}</b> <span className="muted">{info.mdnsName ? `(${info.mdnsName})` : ''}</span></span>
         <label>Addresses</label><div className="col" style={{ gap: 4 }}>{info.addresses.length ? info.addresses.map((a) => <span key={a.ip}><code className="mono">{a.ip}</code> <span className="muted">{a.iface}{a.private ? '' : ' · public address'}</span></span>) : <span className="muted">No network connection found</span>}</div>
         <label>Base address</label><div className="col" style={{ gap: 4 }}>{names.map((n) => <span key={n} className="row" style={{ gap: 6 }}><code className="mono">{n}</code><button className="btn sm ghost" onClick={() => copy(n)} aria-label={'Copy ' + n}><Icon n="copy" s={12} /></button></span>)}
-          {st.settings.shareOnLan && <span className="muted">List of shared mocks: <code className="mono">{names[0]}/</code></span>}</div>
-        <label>Shared mocks</label><span>{info.sharedCount} <span className="muted">(a mock is listed when it is marked Share on LAN and has a public path)</span></span>
+          {lan && <span className="muted">List of shared mocks: <code className="mono">{names[0]}/</code></span>}</div>
+        <label>Shared mocks</label><span>{info.sharedCount} <span className="muted">(a mock is listed when it is shared and has a public path)</span></span>
         <span /><div className="row" style={{ gap: 8 }}><button className="btn" onClick={runTest} disabled={test === 'running'}>Test my address</button></div>
         {Array.isArray(test) && <><span /><div className="col" style={{ gap: 4 }} role="status">{test.map((t) => <span key={t.ip}><span style={{ color: t.ok ? 'var(--ok)' : 'var(--err, #e5484d)' }}>{t.ok ? '✓' : '✗'}</span> <code className="mono">{t.ip}</code> <span className="muted">{t.label}</span> {t.ok ? `${t.ms} ms` : <span className="err-text">{t.error}</span>}</span>)}
-          {test.some((t) => !t.ok && t.ip !== '127.0.0.1') && <span className="muted">{st.settings.shareOnLan ? `If it still fails, the firewall may block the port. On Ubuntu: sudo ufw allow ${info.port}/tcp` : 'Switch on Share on LAN first: until then only this computer can reach the mocks.'}</span>}</div></>}
+          {test.some((t) => !t.ok && t.ip !== '127.0.0.1') && <span className="muted">{lan ? `If it still fails, the firewall may block the port. On Ubuntu: sudo ufw allow ${info.port}/tcp` : 'Choose “Local network” above first: until then only this computer can reach the mocks.'}</span>}</div></>}
         {typeof test === 'string' && test !== 'running' && <><span /><span className="err-text" role="alert">{test}</span></>}
       </div>
     </Block>
-    <Block title="Mock sharing" hint={admin ? 'Applies when you save. Mock addresses keep this port, whatever the app window uses.' : 'Only the first account on this machine can change these settings.'}>
+    <Block title="Mock sharing" hint={admin ? 'The switch above applies at once; the options below apply when you save. Mock addresses keep this port, whatever the app window uses.' : 'Only the first account on this machine can change these settings.'}>
       <div className="form" style={{ maxWidth: 640 }}>
         <label htmlFor="mp">Mock port</label><div className="row" style={{ gap: 8 }}><input id="mp" type="number" min="80" max="65535" value={f.port} disabled={!admin} onChange={(e) => set('port')(e.target.value)} style={{ maxWidth: 140 }} /><span className="muted">App itself uses {st.appPort}</span></div>
-        <span /><Toggle label="Share on LAN" hint="Let other computers on your network call the mocks you mark as shared." checked={f.shareOnLan} disabled={!admin} onChange={(v) => setF((x) => ({ ...x, shareOnLan: v, announce: v ? x.announce : false, internetExposure: v ? x.internetExposure : false }))} />
-        <label htmlFor="nets">Allowed networks</label><div className="col" style={{ gap: 4 }}><textarea id="nets" rows={3} value={f.nets} disabled={!admin || !f.shareOnLan} placeholder="192.168.1.0/24" onChange={(e) => set('nets')(e.target.value)} className="mono" style={{ maxWidth: 360 }} /><span className="muted">One per line. Empty means any private network (192.168.x.x, 10.x.x.x, 172.16-31.x.x).</span></div>
-        <span /><Toggle label="Announce on the network" hint="Other Posterns can find this machine automatically (mDNS)." checked={f.announce} disabled={!admin || !f.shareOnLan} onChange={set('announce')} />
+        <label htmlFor="nets">Allowed networks</label><div className="col" style={{ gap: 4 }}><textarea id="nets" rows={3} value={f.nets} disabled={!admin || !lan} placeholder="192.168.1.0/24" onChange={(e) => set('nets')(e.target.value)} className="mono" style={{ maxWidth: 360 }} /><span className="muted">One per line. Empty means any private network (192.168.x.x, 10.x.x.x, 172.16-31.x.x).</span></div>
+        <span /><Toggle label="Announce on the network" hint="Other Posterns can find this machine automatically (mDNS)." checked={f.announce} disabled={!admin || !lan} onChange={set('announce')} />
         <span /><Toggle label="Find other Posterns automatically" hint="Lists their shared mocks under Mocks → On the network." checked={f.discover} disabled={!admin} onChange={set('discover')} />
-        <span /><Toggle label="Allow access from the internet" hint="Off is safest. When on, only mocks that require a key can be reached from public addresses; you still need to forward the port on your router." checked={f.internetExposure} disabled={!admin || !f.shareOnLan} onChange={set('internetExposure')} />
+        <span /><Toggle label="Record device address (MAC)" hint="Adds the caller's hardware address to the mock log. Best effort: only for computers on the same network segment, and phones often change theirs. It is a hint, not proof of who called." checked={f.recordMac} disabled={!admin || !lan} onChange={set('recordMac')} />
         <label htmlFor="trust">Trusted proxies</label><div className="col" style={{ gap: 4 }}><textarea id="trust" rows={2} value={f.trust} disabled={!admin} placeholder="(none)" onChange={(e) => set('trust')(e.target.value)} className="mono" style={{ maxWidth: 360 }} /><span className="muted">Only if nginx or Caddy sits in front: its address, so real caller addresses are read from X-Forwarded-For.</span></div>
         {st.mdnsError && <><span /><span className="err-text" role="alert">Network announcements are unavailable: {st.mdnsError}</span></>}
         {err && <><span /><span className="err-text" role="alert">{err}</span></>}

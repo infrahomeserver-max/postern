@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../api.js';
 import { Icon, Spinner } from '../../ui.jsx';
+import { ModeSwitch } from '../PublicServer.jsx';
 
 const norm = (p) => String(p || '').trim().replace(/^\/+|\/+$/g, '').toLowerCase();
 
@@ -9,7 +10,8 @@ export function Sharing({ mock, mocks, toast, dlg }) {
   const [path, setPath] = useState(mock.publicPath || ''); const [system, setSystem] = useState(mock.system || ''); const [err, setErr] = useState('');
   const [info, setInfo] = useState(null); const [open, setOpen] = useState(false); const [label, setLabel] = useState('');
   useEffect(() => { setPath(mock.publicPath || ''); setSystem(mock.system || ''); setErr(''); }, [mock.id]); // eslint-disable-line
-  useEffect(() => { api('/public/info').then(setInfo).catch(() => {}); }, []);
+  const loadInfo = useCallback(() => api('/public/info').then(setInfo).catch(() => {}), []);
+  useEffect(() => { loadInfo(); window.addEventListener('postern-public', loadInfo); return () => window.removeEventListener('postern-public', loadInfo); }, [loadInfo, mock.id]);
   // Saves are queued and always merged into the latest saved copy, so two quick edits (e.g. System, then the
   // Share checkbox) can't overwrite each other with a stale snapshot.
   const latest = useRef(mock); const queue = useRef(Promise.resolve());
@@ -42,12 +44,13 @@ export function Sharing({ mock, mocks, toast, dlg }) {
         <input value={path} onChange={(e) => setPath(e.target.value)} onBlur={applyPath} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} placeholder="gltran/mock/orders" aria-label="Public path" style={{ width: 210 }} />
         <span className="muted">System</span>
         <input value={system} onChange={(e) => setSystem(e.target.value)} onBlur={applySystem} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} placeholder="Workday" aria-label="System" style={{ width: 120 }} maxLength={40} />
-        <label className="row" style={{ gap: 5 }} title="Let other computers on your network call this mock"><input type="checkbox" checked={mock.shared === true} onChange={(e) => put({ shared: e.target.checked })} />Share on LAN</label>
+        <label className="row" style={{ gap: 5 }} title="Allow other computers to call this mock (when the network mode below lets them in)"><input type="checkbox" checked={mock.shared === true} onChange={(e) => put({ shared: e.target.checked })} />Share this mock</label>
         <button className="btn sm" onClick={() => setOpen(!open)} aria-expanded={open}><Icon n="lock" s={12} />Keys ({keys.length + (mock.key ? 1 : 0)})</button>
         {lanUrl && <><code className="mono ellipsis grow" style={{ fontSize: 12, minWidth: 120 }} title={lanUrl}>{lanUrl}</code><button className="btn sm" onClick={() => copy(lanUrl, 'LAN address copied')}><Icon n="copy" s={12} />Copy</button><button className="btn sm" onClick={() => copy('mock://' + mock.publicPath, 'mock:// address copied')} title="Use this in a Postern request: it finds the mock for you">mock://</button></>}
       </div>
       {mock.shared && !mock.publicPath && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Shared, but it needs a public path to appear in the list other computers see.</div>}
-      {info && mock.shared && !info.shareOnLan && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Sharing is off for this computer. Switch it on in Settings → Mock sharing.</div>}
+      {info && <div className="row" style={{ gap: 10, marginTop: 6, flexWrap: 'wrap' }}><span className="muted" style={{ fontSize: 12 }}>Who can connect</span><ModeSwitch mode={info.mode} admin={info.isAdmin} compact />
+        <span className="muted" style={{ fontSize: 12 }}>{info.mode === 'local' ? (mock.shared ? 'Marked as shared, but only this computer can reach it right now.' : 'Only this computer can reach your mocks.') : mock.shared ? (mock.publicPath ? 'This mock is reachable as shown above.' : 'Add a public path so others can find it.') : 'Tick “Share this mock” to let others call it.'}</span></div>}
       {err && <div className="err-text" role="alert" style={{ fontSize: 12, marginTop: 4 }}>{err}</div>}
       {open && <div className="col" style={{ gap: 6, marginTop: 8 }}>
         <div className="muted" style={{ fontSize: 12 }}>Callers send a key as <code className="mono">X-Mock-Key</code>. The label appears in the log and in Usage. Keys are only checked when “Require key” is on.</div>

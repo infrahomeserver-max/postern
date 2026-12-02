@@ -52,7 +52,7 @@ function Logs({ mock, active }) {
             <div className="tree-item" onClick={() => setOpen(open === i ? null : i)} style={{ borderRadius: 0 }}>
               <span className="muted mono" style={{ fontSize: 11, width: 62 }}>{new Date(l.t).toLocaleTimeString([], { hour12: false })}</span>
               <span className={'method m-' + l.method}>{l.method}</span><span className="grow ellipsis mono" style={{ fontSize: 12 }}>{l.path}</span>
-              <span className={'chip ' + (l.matched ? (l.status < 400 ? 'ok' : 'warn') : 'err')} style={{ padding: '0 6px' }}>{l.status}</span><span className="muted ellipsis" style={{ fontSize: 11, maxWidth: 110 }} title={l.verified ? 'Key: ' + l.caller : l.caller ? 'Self-declared: ' + l.caller : l.ip}>{l.caller || l.ip}</span><span className="muted" style={{ fontSize: 11, width: 44, textAlign: 'right' }}>{l.ms} ms</span>
+              <span className={'chip ' + (l.matched ? (l.status < 400 ? 'ok' : 'warn') : 'err')} style={{ padding: '0 6px' }}>{l.status}</span><span className="muted ellipsis" style={{ fontSize: 11, maxWidth: 110 }} title={(l.verified ? 'Key: ' + l.caller : l.caller ? 'Self-declared: ' + l.caller : l.ip) + (l.ip && l.caller ? ' · ' + l.ip : '') + (l.mac ? ' · device ' + l.mac : '')}>{l.caller || l.ip}</span>{l.mac && <span className="muted mono" style={{ fontSize: 11 }} title="Device (MAC) address, best effort">{l.mac}</span>}<span className="muted" style={{ fontSize: 11, width: 44, textAlign: 'right' }}>{l.ms} ms</span>
             </div>
             {open === i && <div style={{ padding: '4px 12px 10px', background: 'var(--panel2)' }}>
               {!l.matched && <div className="chip err" style={{ marginBottom: 6 }}>No route matched</div>}

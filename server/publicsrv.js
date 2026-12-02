@@ -15,11 +15,11 @@ import { db, docs } from './db.js';
 import { httpError } from './auth.js';
 import { serveMock, rawBody, findByPath } from './mock.js';
 import * as usage from './usage.js';
-import { parseNets, inNets, clientIp, isLoopback, isPrivateIp, isLocalOrPrivate, cleanPublicPath } from './netutil.js';
+import { parseNets, inNets, clientIp, isLoopback, isPrivateIp, isLocalOrPrivate, cleanPublicPath, normIp, macFor } from './netutil.js';
 
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version; } catch { return ''; } })();
 const FILE = path.join(DATA_DIR, 'public.json');
-const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, peers: [] };
+const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, peers: [] };
 
 /* ---------------- settings (machine-level, one JSON file) ---------------- */
 function readFile() { try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { return { ...DEFAULTS }; } }
@@ -33,7 +33,7 @@ export function validateSettings(inp, cur = DEFAULTS) {
   const nets = parseNets(inp.allowedNets ?? cur.allowedNets); if (nets.error) throw httpError(400, nets.error);
   const trust = parseNets(inp.trustProxy ?? cur.trustProxy, { max: 10 }); if (trust.error) throw httpError(400, 'Trusted proxies: ' + trust.error);
   const out = { port, shareOnLan: inp.shareOnLan === undefined ? cur.shareOnLan : bool(inp.shareOnLan), allowedNets: nets.list, internetExposure: inp.internetExposure === undefined ? cur.internetExposure : bool(inp.internetExposure),
-    trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), peers: cur.peers };
+    trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), peers: cur.peers };
   if (out.internetExposure && !out.shareOnLan) throw httpError(400, 'Internet exposure needs Share on LAN to be on first');
   return out;
 }
@@ -50,6 +50,8 @@ let cfg = readFile();
 let compiled = compile(cfg);
 function compile(c) { return { allow: parseNets(c.allowedNets).bl, allowAny: !c.allowedNets.length, trusted: c.trustProxy.length ? parseNets(c.trustProxy).bl : null }; }
 export const getSettings = () => ({ ...cfg });
+export const modeOf = (c = cfg) => (!c.shareOnLan ? 'local' : c.internetExposure ? 'internet' : 'lan');
+const MODES = { local: { shareOnLan: false, internetExposure: false, announce: false }, lan: { shareOnLan: true, internetExposure: false }, internet: { shareOnLan: true, internetExposure: true } };
 
 /* ---------------- helpers ---------------- */
 const adminId = () => { const r = db.prepare('SELECT MIN(id) AS id FROM users').get(); return r?.id == null ? null : Number(r.id); };
@@ -94,6 +96,8 @@ function gate(req, res, next) {
   if (r.sec !== sec) { r.sec = sec; r.n = 0; } r.n++; ipRate.set(ip, r); if (ipRate.size > 20000) ipRate.clear();
   if (r.n > 300) return res.status(429).type('json').send('{"error":"Too many requests from this address"}');
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
+  // Device address only for callers on this network segment that connected to us directly (not via a proxy), and only if switched on.
+  if (cfg.recordMac && scope === 'lan' && ip === normIp(req.socket.remoteAddress)) return macFor(ip).then((m) => { req.mockMac = m; }, () => {}).finally(next);
   next();
 }
 const wellKnown = () => ({ app: 'postern', version: VERSION, name: machine(), port: cfg.port, mocks: sharedMocks() });
@@ -110,13 +114,13 @@ function buildApp() {
     res.set({ 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': 'no-store' }).type('html').send(
       `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Postern mocks on ${esc(machine())}</title><style>body{font:15px system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;color:#222}h1{font-size:20px}h2{font-size:16px;margin:1.4rem 0 .4rem}.r{padding:8px 0;border-top:1px solid #ddd}code{font-size:13px;word-break:break-all}.c{font-size:12px;background:#eee;border-radius:4px;padding:1px 6px;margin-left:4px}@media(prefers-color-scheme:dark){body{background:#151515;color:#ddd}.r{border-color:#333}.c{background:#333}}</style><h1>Postern mocks on ${esc(machine())}</h1>${body}`);
   });
-  app.all(['/mock/:id', '/mock/:id/*rest'], rawBody, (req, res) => serveMock(req, res, { id: req.params.id, rest: req.params.rest, ip: req.mockIp, scope: req.mockScope }));
+  app.all(['/mock/:id', '/mock/:id/*rest'], rawBody, (req, res) => serveMock(req, res, { id: req.params.id, rest: req.params.rest, ip: req.mockIp, scope: req.mockScope, mac: req.mockMac }));
   app.all('/*path', rawBody, (req, res) => {
     const segs = req.path.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     const hit = segs.length ? findByPath(segs) : null;
     if (!hit) return res.status(404).json({ error: 'Not found' });
     // Friendly addresses are only ever served for shared mocks (the classic /mock/<id> address stays open to the local machine).
-    return serveMock(req, res, { id: hit.id, rest: hit.rest, ip: req.mockIp, scope: req.mockScope === 'local' ? 'lan' : req.mockScope, quiet: true });
+    return serveMock(req, res, { id: hit.id, rest: hit.rest, ip: req.mockIp, scope: req.mockScope === 'local' ? 'lan' : req.mockScope, quiet: true, mac: req.mockMac });
   });
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => { const st = err.type === 'entity.too.large' ? 413 : err.status || 400; if (!res.headersSent) res.status(st).json({ error: st === 413 ? 'Payload too large' : 'Bad request' }); else res.destroy(); });
@@ -264,11 +268,17 @@ export function resolveMock(user, raw) {
 /* ---------------- HTTP API for the app (signed in) ---------------- */
 export const publicApi = Router();
 const mustAdmin = (req) => { if (req.user.id !== adminId()) throw httpError(403, 'Only the first account on this machine can change sharing settings'); };
-publicApi.get('/settings', (req, res) => res.json({ settings: getSettings(), status, isAdmin: req.user.id === adminId(), mdnsError, defaults: DEFAULTS, appPort: APP_PORT }));
-publicApi.put('/settings', async (req, res) => { mustAdmin(req); res.json({ ...(await applySettings(req.body)), isAdmin: true, mdnsError }); });
-publicApi.get('/info', (_req, res) => {
+publicApi.get('/settings', (req, res) => res.json({ mode: modeOf(), settings: getSettings(), status, isAdmin: req.user.id === adminId(), mdnsError, defaults: DEFAULTS, appPort: APP_PORT }));
+publicApi.put('/settings', async (req, res) => { mustAdmin(req); const r = await applySettings(req.body); res.json({ ...r, mode: modeOf(), isAdmin: true, mdnsError }); });
+/** One switch for who may connect: this computer only, the local network, or the internet. */
+publicApi.put('/mode', async (req, res) => {
+  mustAdmin(req); const m = req.body?.mode;
+  if (typeof m !== 'string' || !Object.hasOwn(MODES, m)) throw httpError(400, 'mode must be local, lan or internet');
+  const r = await applySettings(MODES[m]); res.json({ ...r, mode: modeOf(), isAdmin: true, mdnsError });
+});
+publicApi.get('/info', (req, res) => {
   const addrs = lanAddresses(); const host = machine();
-  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, version: VERSION });
+  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, version: VERSION });
 });
 publicApi.post('/test', async (_req, res) => {
   const targets = [{ label: 'This computer', ip: '127.0.0.1' }, ...lanAddresses().map(a => ({ label: a.iface, ip: a.ip }))];

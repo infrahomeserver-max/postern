@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { execFile } from 'node:child_process';
 // Small, dependency-free helpers for the public mock listener: address checks, allow-lists and input validation.
 import net from 'node:net';
 
@@ -79,3 +81,40 @@ export function cleanCaller(v) {
   return CALLER.test(s) ? s : null;
 }
 export const cleanLabel = (v) => { const s = cleanCaller(v); if (!s) throw new Error('Key label: 1-40 letters, numbers, spaces or . @ : + -'); return s; };
+
+/* ---- device (MAC) address of a caller on the same network segment: best effort, never for routed/internet callers ---- */
+const MAC_RE = /(?<![0-9a-f:-])([0-9a-f]{1,2}(?:[:-][0-9a-f]{1,2}){5})(?![0-9a-f:-])/i;
+export function normMac(m) {
+  const parts = String(m || '').toLowerCase().split(/[:-]/);
+  if (parts.length !== 6 || !parts.every((x) => /^[0-9a-f]{1,2}$/.test(x))) return null;
+  const mac = parts.map((x) => x.padStart(2, '0')).join(':');
+  return mac === '00:00:00:00:00:00' || mac === 'ff:ff:ff:ff:ff:ff' ? null : mac;
+}
+/** Linux /proc/net/arp: "IP address  HW type  Flags  HW address  Mask  Device" */
+export function parseProcArp(text, ip) {
+  for (const line of String(text || '').split('\n').slice(1)) {
+    const c = line.trim().split(/\s+/);
+    if (c[0] === ip && c.length >= 4 && (parseInt(c[2], 16) & 2)) return normMac(c[3]);
+  }
+  return null;
+}
+/** Output of `arp -n <ip>` (macOS/BSD: "at a:b:c:d:e:f on en0") or `arp -a <ip>` (Windows: "aa-bb-cc-dd-ee-ff dynamic"). */
+export function parseArpOutput(text, ip) {
+  const at = new RegExp('(?<![\\d.])' + String(ip).replace(/\./g, '\\.') + '(?![\\d])');
+  for (const line of String(text || '').split('\n')) {
+    const m0 = at.exec(line); if (!m0 || /incomplete|no entry/i.test(line)) continue;
+    const m = MAC_RE.exec(line.slice(m0.index + String(ip).length)); if (m) return normMac(m[1]);
+  }
+  return null;
+}
+const macCache = new Map();
+const V4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+/** MAC of a private IPv4 neighbour from the system's ARP table. Returns null when unknown. Cached for 5 minutes. */
+export function macFor(ip) {
+  const m = V4.exec(String(ip)); if (!m || m.slice(1).some((x) => Number(x) > 255) || !isPrivateIp(ip)) return Promise.resolve(null);
+  const hit = macCache.get(ip); if (hit && hit.until > Date.now()) return Promise.resolve(hit.mac);
+  const done = (mac) => { macCache.set(ip, { mac, until: Date.now() + (mac ? 300_000 : 30_000) }); if (macCache.size > 500) macCache.clear(); return mac; };
+  if (process.platform === 'linux') { try { return Promise.resolve(done(parseProcArp(fs.readFileSync('/proc/net/arp', 'utf8'), ip))); } catch { return Promise.resolve(done(null)); } }
+  const args = process.platform === 'win32' ? ['-a', ip] : ['-n', ip];
+  return new Promise((resolve) => execFile('arp', args, { timeout: 1500, windowsHide: true, maxBuffer: 16384 }, (err, out) => resolve(done(err ? null : parseArpOutput(out, ip)))));
+}

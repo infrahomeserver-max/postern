@@ -50,3 +50,26 @@ test('caller names and key labels are strictly limited', () => {
   assert.equal(cleanLabel('qa-team'), 'qa-team'); assert.throws(() => cleanLabel('<b>')); assert.throws(() => cleanLabel(''));
   assert.equal(cleanSystem('  Work<day>\n'), 'Workday'); assert.equal(cleanSystem('x'.repeat(100)).length, 40); assert.equal(cleanSystem(null), '');
 });
+
+import { normMac, parseProcArp, parseArpOutput, macFor } from '../server/netutil.js';
+test('normMac: accepts real device addresses only', () => {
+  assert.equal(normMac('AA:BB:CC:DD:EE:FF'), 'aa:bb:cc:dd:ee:ff'); assert.equal(normMac('aa-bb-cc-dd-ee-ff'), 'aa:bb:cc:dd:ee:ff'); assert.equal(normMac('a:b:c:d:e:f'), '0a:0b:0c:0d:0e:0f');
+  for (const bad of ['', null, undefined, 5, '00:00:00:00:00:00', 'ff:ff:ff:ff:ff:ff', 'aa:bb:cc:dd:ee', 'aa:bb:cc:dd:ee:ff:00', 'gg:bb:cc:dd:ee:ff', '<script>', 'aa:bb:cc:dd:ee:fff']) assert.equal(normMac(bad), null, String(bad));
+});
+test('parseProcArp (Linux): finds the complete entry for the exact address', () => {
+  const t = 'IP address       HW type     Flags       HW address            Mask     Device\n192.168.4.246    0x1         0x2         3c:22:fb:11:22:33     *        wlo1\n192.168.4.24     0x1         0x2         aa:aa:aa:aa:aa:aa     *        wlo1\n192.168.4.77     0x1         0x0         00:00:00:00:00:00     *        wlo1\n192.168.4.88     0x1         0x0         de:ad:be:ef:00:01     *        wlo1\n';
+  assert.equal(parseProcArp(t, '192.168.4.246'), '3c:22:fb:11:22:33'); assert.equal(parseProcArp(t, '192.168.4.24'), 'aa:aa:aa:aa:aa:aa', 'no prefix confusion');
+  assert.equal(parseProcArp(t, '192.168.4.77'), null, 'incomplete'); assert.equal(parseProcArp(t, '192.168.4.88'), null, 'flag not complete'); assert.equal(parseProcArp(t, '192.168.4.9'), null); assert.equal(parseProcArp('', '1.2.3.4'), null); assert.equal(parseProcArp(null, '1.2.3.4'), null);
+});
+test('parseArpOutput (macOS and Windows formats)', () => {
+  assert.equal(parseArpOutput('? (192.168.4.5) at a:b:c:d:e:f on en0 ifscope [ethernet]', '192.168.4.5'), '0a:0b:0c:0d:0e:0f');
+  assert.equal(parseArpOutput('? (192.168.4.5) at 3c:22:fb:11:22:33 on en0 ifscope [ethernet]\n', '192.168.4.5'), '3c:22:fb:11:22:33');
+  assert.equal(parseArpOutput('\nInterface: 192.168.4.2 --- 0x7\n  Internet Address      Physical Address      Type\n  192.168.4.5           3c-22-fb-11-22-33     dynamic\n', '192.168.4.5'), '3c:22:fb:11:22:33');
+  assert.equal(parseArpOutput('? (192.168.4.5) at (incomplete) on en0 ifscope [ethernet]', '192.168.4.5'), null); assert.equal(parseArpOutput('192.168.4.5 (192.168.4.5) -- no entry', '192.168.4.5'), null);
+  assert.equal(parseArpOutput('? (192.168.4.50) at 3c:22:fb:11:22:33 on en0', '192.168.4.5'), null, 'a longer address is not a match');
+  assert.equal(parseArpOutput('? (192.168.4.5) at 11:22:33:44:55:66 on en0\n? (192.168.4.50) at aa:bb:cc:dd:ee:ff on en0', '192.168.4.50'), 'aa:bb:cc:dd:ee:ff'); assert.equal(parseArpOutput('? (10.192.168.4.5) at 11:22:33:44:55:66 on en0', '192.168.4.5'), null);
+});
+test('macFor refuses anything that is not a private IPv4 address, and never runs a command for them', async () => {
+  for (const bad of ['8.8.8.8', '127.0.0.1', '::1', 'fe80::1', '192.168.1.1; rm -rf /', '$(id)', '192.168.1', '192.168.1.256', '', null, undefined, '10.0.0.1 -x']) assert.equal(await macFor(bad), null, String(bad));
+  assert.equal(await macFor('10.255.255.254'), null, 'unknown neighbour gives null, not an error');
+});
