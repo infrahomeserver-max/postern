@@ -5,6 +5,7 @@ import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
 import { pickFile } from '../../api.js';
 import { useDialogs } from '../../dialogs.jsx';
 import Samples from './Samples.jsx';
+import { Sharing, OnNetwork } from './Sharing.jsx';
 import { FORMATS } from './formats.js';
 import { anonymize } from './anonymize.js';
 
@@ -51,7 +52,7 @@ function Logs({ mock, active }) {
             <div className="tree-item" onClick={() => setOpen(open === i ? null : i)} style={{ borderRadius: 0 }}>
               <span className="muted mono" style={{ fontSize: 11, width: 62 }}>{new Date(l.t).toLocaleTimeString([], { hour12: false })}</span>
               <span className={'method m-' + l.method}>{l.method}</span><span className="grow ellipsis mono" style={{ fontSize: 12 }}>{l.path}</span>
-              <span className={'chip ' + (l.matched ? (l.status < 400 ? 'ok' : 'warn') : 'err')} style={{ padding: '0 6px' }}>{l.status}</span><span className="muted" style={{ fontSize: 11, width: 44, textAlign: 'right' }}>{l.ms} ms</span>
+              <span className={'chip ' + (l.matched ? (l.status < 400 ? 'ok' : 'warn') : 'err')} style={{ padding: '0 6px' }}>{l.status}</span><span className="muted ellipsis" style={{ fontSize: 11, maxWidth: 110 }} title={l.verified ? 'Key: ' + l.caller : l.caller ? 'Self-declared: ' + l.caller : l.ip}>{l.caller || l.ip}</span><span className="muted" style={{ fontSize: 11, width: 44, textAlign: 'right' }}>{l.ms} ms</span>
             </div>
             {open === i && <div style={{ padding: '4px 12px 10px', background: 'var(--panel2)' }}>
               {!l.matched && <div className="chip err" style={{ marginBottom: 6 }}>No route matched</div>}
@@ -230,6 +231,7 @@ export default function MockModule({ active }) {
               <span className="dot" style={{ background: m.enabled === false ? 'var(--muted)' : 'var(--ok)' }} />
               <div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">{m.name}</div><div className="muted" style={{ fontSize: 11 }}>{m.routes?.length || 0} routes</div></div></div>))}
           <div className={'tree-item' + (sel === '__samples' ? ' active' : '')} onClick={() => setSel('__samples')} style={{ padding: '8px 8px', marginTop: 6 }}><Icon n="box" s={14} c="var(--accent2)" /><div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">Workday-Mock ERP</div><div className="muted" style={{ fontSize: 11 }}>dummy data · REST + SOAP</div></div></div>
+          <div className={'tree-item' + (sel === '__network' ? ' active' : '')} onClick={() => setSel('__network')} style={{ padding: '8px 8px', marginTop: 6 }}><Icon n="globe" s={14} c="var(--accent2)" /><div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">On the network</div><div className="muted" style={{ fontSize: 11 }}>shared mocks · all machines</div></div></div>
           {mocks.items?.length === 0 && <div className="empty"><div><Icon n="server" s={28} c="var(--muted)" /><p>Fake an API while the real one is being built.</p></div></div>}
         </div>
         <div style={{ padding: 10, borderTop: '1px solid var(--line)' }}><div className="col" style={{ gap: 6 }}><button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setPick(true)}><Icon n="box" s={13} />From a collection…</button>
@@ -237,7 +239,7 @@ export default function MockModule({ active }) {
           <button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setSmp(true)} title="Fake data with the structure of a real JSON/XML response"><Icon n="shield" s={13} />From a sample (anonymised)…</button></div></div>
       </aside><SideResizer p={panel} /></>}
 
-      {sel === '__samples' ? <Samples /> : !mock ? <div className="empty grow"><div><Icon n="server" s={34} c="var(--muted)" /><h3>Mock servers</h3><p className="muted" style={{ maxWidth: 420 }}>Create a mock to get a public URL that answers with the responses you define — with path parameters, templating, delays and a live request log.</p>
+      {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <div className="empty grow"><div><Icon n="server" s={34} c="var(--muted)" /><h3>Mock servers</h3><p className="muted" style={{ maxWidth: 420 }}>Create a mock to get a public URL that answers with the responses you define — with path parameters, templating, delays and a live request log.</p>
         <button className="btn primary" onClick={() => setPick(true)}>Create from a collection</button> <button className="btn" onClick={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }}>Blank mock</button></div></div> : (
         <div className="col grow" style={{ minWidth: 0 }}>
           <div className="row" style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)', gap: 10, flexWrap: 'wrap' }}>
@@ -255,6 +257,7 @@ export default function MockModule({ active }) {
             <button className="btn sm" onClick={() => copy(url, 'URL copied')}><Icon n="copy" s={12} />Copy URL</button>
             <button className="btn sm" onClick={() => copy(`curl ${mock.requireKey ? `-H 'X-Mock-Key: ${mock.key}' ` : ''}'${url}${(ordered.find(r => r.enabled !== false && (r.method === 'GET' || r.method === 'ANY'))?.path || '/').replace(/:(\w+)/g, '1').replace('*', 'x')}'`, 'cURL copied')}>cURL</button>
           </div>
+          <Sharing mock={mock} mocks={mocks} toast={toast} dlg={dlg} />
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
             <div className="col" style={{ width: 300, borderRight: '1px solid var(--line)', minHeight: 0 }}>
               <div className="row" style={{ padding: '8px 10px' }}><b className="grow">Routes</b><button className="btn sm" onClick={addRoute}><Icon n="plus" s={12} />Add route</button></div>
@@ -276,7 +279,7 @@ export default function MockModule({ active }) {
           </div>
         </div>)}
       {wsdl && <FromWsdl onClose={() => setWsdl(false)} onCreate={async (m, ep) => { setWsdl(false); const x = await create(`${m.title} (SOAP mock)`, routesFromWsdl(ep)); toast(`Created ${x.routes.length} SOAP routes — POST to the mock URL`, 'success'); }} />}
-      {smp && <FromSample hasMock={!!mock && sel !== '__samples'} onClose={() => setSmp(false)} onCreate={async (o) => {
+      {smp && <FromSample hasMock={!!mock && sel !== '__samples' && sel !== '__network'} onClose={() => setSmp(false)} onCreate={async (o) => {
         setSmp(false);
         const xml = o.kind === 'xml';
         const r = { id: rid(), enabled: true, method: o.method, path: o.path.startsWith('/') ? o.path : '/' + o.path, name: 'From sample', status: o.status || 200, headers: [{ key: 'Content-Type', value: xml ? 'text/xml; charset=utf-8' : 'application/json', enabled: true }], body: o.body, delay: 0 };

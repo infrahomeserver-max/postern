@@ -1,6 +1,6 @@
 {
   "name": "postern",
-  "version": "0.0.4",
+  "version": "0.1.0",
   "description": "Self-hosted API tester + SFTP client",
   "private": true,
   "type": "module",
@@ -17,6 +17,7 @@
     "dist": "electron-builder"
   },
   "dependencies": {
+    "bonjour-service": "^1.4.4",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "express": "^5.3.0",

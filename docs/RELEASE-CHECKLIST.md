@@ -29,8 +29,20 @@ Run through this before announcing a release. The Linux desktop build is tested 
 - [ ] Run the installer `.exe` (SmartScreen: More info → Run anyway). Start menu entry appears; the app opens to sign-in.
 - [ ] Same checks as macOS (sign-up, menu bar, request, Workday-Mock ERP, quit leaves no `postern.exe`/`node.exe`). Help → Check for updates should open the download page (no self-update on Windows/macOS yet).
 - [ ] The portable build runs from a folder without installing and leaves its data next to the profile folder only.
-- [ ] Windows Defender Firewall must not prompt for inbound access (the engine listens on 127.0.0.1 only).
+- [ ] Windows Defender Firewall must not prompt for inbound access (the engine listens on 127.0.0.1 only; the mock port only opens to the network after you turn on Share on LAN, and then Windows may ask once).
 - [ ] Uninstall from Apps & features; data is kept unless you remove it yourself.
+
+## Mock sharing across two machines (0.1.0 and later; needs two computers on one network)
+Machine A and machine B, both on the same Wi-Fi or switch, each with its own Postern account.
+- [ ] A: Settings → Mock sharing shows "Listening on this computer only, port 18080". From B, `http://<A>:18080/` does not connect.
+- [ ] A: create a mock with public path `gltran/mock/orders`, tick Share on LAN, turn on Share on LAN in Settings and Save. Test my address is green for the LAN address.
+- [ ] B: open `http://<A>:18080/` in a browser: the listing shows the mock. `curl http://<A>:18080/gltran/mock/orders/<route>` returns the mock response. A's mock log shows B's address.
+- [ ] A: add a key labelled `b-team`, tick "require key". From B without the key: 401. With `-H "X-Mock-Key: ..."`: 200 and A's log shows `b-team`.
+- [ ] B: add A by address (Settings → Mock sharing → Other Posterns). Mocks → On the network lists A's mock. A request to `mock://gltran/mock/orders/<route>` works and A's log shows B's username.
+- [ ] Turn on Announce on A and "Find other Posterns" on B: A appears within about 30 seconds, without typing an address. (macOS and Windows: allow the firewall prompt. Skip on a network that blocks multicast and note it.)
+- [ ] A: turn Share on LAN off. B can no longer connect; A's own `http://127.0.0.1:18080/...` still works.
+- [ ] A: set the mock port to one that is in use: Save shows "port in use" and the old port keeps working.
+- [ ] Settings → Usage on A shows B's calls under Incoming; on B the calls to A under Outgoing.
 
 ## Record the result
 Note the OS version and build number you tested in the release notes ("tested on macOS 15 arm64, Windows 11 23H2").

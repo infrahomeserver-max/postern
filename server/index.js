@@ -10,7 +10,9 @@ import { authRouter, requireAuth, csrfGuard } from './auth.js';
 import { docsRouter } from './docs.js';
 import { httpRouter } from './http.js';
 import { sftpRouter, sitesRouter, localRouter } from './sftp.js';
-import { mockRouter, mockApi } from './mock.js';
+import { mockRouter, mockApi, rebuildIndex } from './mock.js';
+import { publicApi, usageApi, startPublic, stopPublic } from './publicsrv.js';
+import * as usage from './usage.js';
 import { workdayRouter } from './samples/workday.js';
 
 const app = express();
@@ -63,6 +65,8 @@ api.use('/sites', requireAuth, sitesRouter);
 api.use('/sftp', requireAuth, sftpRouter);
 api.use('/local', requireAuth, localRouter);
 api.use('/mocks', requireAuth, mockApi);
+api.use('/public', requireAuth, publicApi);
+api.use('/usage', requireAuth, usageApi);
 api.use((_req, _res, next) => next(Object.assign(new Error('Not found'), { status: 404 })));
 app.use('/api', api);
 
@@ -87,9 +91,11 @@ app.use((err, req, res, _next) => {
   res.status(status).json({ error: status === 500 ? 'Internal server error' : err.message, code: err.code });
 });
 
+rebuildIndex();
 const host = process.env.HOST || '127.0.0.1';
 const server = app.listen(PORT, host, () => console.log(`Postern listening on http://${host}:${server.address().port}`));
-const shutdown = () => { server.close(() => process.exit(0)); server.closeAllConnections?.(); setTimeout(() => process.exit(0), 1500).unref(); };
+const shutdown = () => { try { usage.flush(); } catch { /* ignore */ } stopPublic().catch(() => {}); server.close(() => process.exit(0)); server.closeAllConnections?.(); setTimeout(() => process.exit(0), 1500).unref(); };
+startPublic().catch((e) => console.error('mock listener:', e.message));
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 // Desktop fallback (no app window to wait on): exit once the page has stopped pinging for DEVHUB_IDLE_EXIT seconds.
 const idle = Number(process.env.DEVHUB_IDLE_EXIT || 0);

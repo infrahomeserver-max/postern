@@ -2,8 +2,10 @@
 //   <origin>/mock/<mockId>/<path>
 import express, { Router } from 'express';
 import crypto from 'node:crypto';
-import { docs } from './db.js';
+import { docs, db } from './db.js';
 import { httpError } from './auth.js';
+import { cleanPublicPath, cleanSystem, cleanLabel, cleanCaller } from './netutil.js';
+import * as usage from './usage.js';
 
 const LOG_MAX = 100;
 const logs = new Map();      // mockId -> [entries]
@@ -17,6 +19,49 @@ function lookup(id) {
   cache.set(id, { at: Date.now(), hit });
   if (cache.size > 2000) cache.clear();
   return hit;
+}
+
+
+/* ---- public paths: an optional friendly address per mock, e.g. gltran/mock/orders (instance-wide unique) ---- */
+const pathIndex = new Map(); // publicPath -> { uid, id }
+export function refreshIndex(uid) {
+  for (const [k, v] of pathIndex) if (v.uid === uid) pathIndex.delete(k);
+  for (const m of docs.list(uid, 'mock')) { if (m.publicPath) pathIndex.set(m.publicPath, { uid, id: m.id }); }
+}
+export function rebuildIndex() { pathIndex.clear(); for (const u of db.prepare('SELECT id FROM users').all()) refreshIndex(Number(u.id)); }
+export const pathOwner = (p) => pathIndex.get(p) || null;
+/** Longest-prefix match of the request path against public paths. Returns { uid, id, rest[] } or null. */
+export function findByPath(segments) {
+  const lower = segments.map(x => x.toLowerCase());
+  for (let k = Math.min(lower.length, 6); k >= 1; k--) {
+    const hit = pathIndex.get(lower.slice(0, k).join('/'));
+    if (hit) return { ...hit, rest: segments.slice(k) };
+  }
+  return null;
+}
+/** Validate and normalise the sharing-related fields of a mock document. Throws httpError(400/409). */
+export function checkMockDoc(data, uid, id, { onConflict = 'fail' } = {}) {
+  const out = { ...data };
+  try {
+    out.publicPath = cleanPublicPath(data.publicPath);
+    out.system = cleanSystem(data.system);
+    if (data.keys !== undefined) {
+      if (!Array.isArray(data.keys) || data.keys.length > 20) throw new Error('At most 20 keys per mock');
+      const seen = new Set();
+      out.keys = data.keys.map((k) => {
+        const label = cleanLabel(k?.label); if (seen.has(label.toLowerCase())) throw new Error('Key labels must be unique');
+        seen.add(label.toLowerCase());
+        if (typeof k.key !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(k.key)) throw new Error('Keys must be 16-128 characters (letters, numbers, - _)');
+        return { label, key: k.key };
+      });
+    }
+  } catch (e) { throw httpError(400, e.message); }
+  out.shared = data.shared === true;
+  if (out.publicPath) {
+    const o = pathIndex.get(out.publicPath);
+    if (o && !(o.uid === uid && o.id === id)) { if (onConflict === 'drop') out.publicPath = ''; else throw httpError(409, 'That public path is already used by another mock'); }
+  }
+  return out;
 }
 
 /* ---- route matching: /users/:id, /files/*, exact paths; method ANY matches everything ---- */
@@ -94,16 +139,34 @@ function record(id, e) {
 }
 
 /* ---------------- public endpoint ---------------- */
+export const rawBody = express.raw({ type: () => true, limit: '1mb' });
 export const mockRouter = Router();
-mockRouter.use(express.raw({ type: () => true, limit: '1mb' }));
+mockRouter.use(rawBody);
 
-mockRouter.all(['/:id', '/:id/*rest'], async (req, res) => {
-  const t0 = Date.now(); const id = req.params.id;
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest();
+const keyList = (mock) => {
+  const l = [];
+  if (Array.isArray(mock.keys)) for (const k of mock.keys) if (k && typeof k.key === 'string' && k.key) l.push({ label: String(k.label || 'key'), key: k.key });
+  if (typeof mock.key === 'string' && mock.key) l.push({ label: 'default', key: mock.key });
+  return l;
+};
+const keyFails = new Map(); // ip -> { n, until }: slows down key guessing from one address
+const failedKey = (ip) => { const f = keyFails.get(ip); const n = (f && f.until > Date.now() ? f.n : 0) + 1; keyFails.set(ip, { n, until: Date.now() + 60_000 }); if (keyFails.size > 5000) keyFails.clear(); };
+const lockedOut = (ip) => { const f = keyFails.get(ip); return !!f && f.n >= 20 && f.until > Date.now(); };
+const maskPath = (p) => p.replace(/([?&]mockKey=)[^&]*/gi, '$1••••');
+const gone = (res, quiet) => res.status(404).json({ error: quiet ? 'Not found' : 'Mock server not found or disabled' }); // quiet: identical to an unknown address, so shared/unshared can't be told apart
+
+/** Serve one request for a mock. scope: 'app' (the main app port, as before), 'local', 'lan' or 'internet' (public listener). */
+export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet = false }) {
+  const t0 = Date.now();
   // Responses are user-authored content served from our origin: neutralise anything active.
   res.set({ 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
   const found = lookup(id);
   const mock = found?.doc;
-  if (!mock || mock.enabled === false) return res.status(404).json({ error: 'Mock server not found or disabled' });
+  if (!mock || mock.enabled === false) return gone(res, quiet);
+  // Remote callers only ever see mocks that were explicitly shared; anything else looks exactly like "not found".
+  if ((scope === 'lan' || scope === 'internet') && mock.shared !== true) return gone(res, quiet);
+  if (scope === 'internet' && !mock.requireKey) return gone(res, quiet);
 
   const sec = Math.floor(t0 / 1000); const r = rate.get(id) || { sec, n: 0 };
   if (r.sec !== sec) { r.sec = sec; r.n = 0; } r.n++; rate.set(id, r);
@@ -114,13 +177,18 @@ mockRouter.all(['/:id', '/:id/*rest'], async (req, res) => {
       'Access-Control-Allow-Headers': req.get('access-control-request-headers') || '*', 'Access-Control-Max-Age': '600' });
     if (req.method === 'OPTIONS') return res.status(204).end();
   }
-  if (mock.requireKey && mock.key) {
-    const given = req.get('x-mock-key') || req.query.mockKey || '';
-    const a = Buffer.from(String(given)), b = Buffer.from(String(mock.key));
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Missing or invalid X-Mock-Key' });
-  }
+  const inBytes = Buffer.isBuffer(req.body) ? req.body.length : 0;
+  const deny = (status, error) => { usage.recordIn(found.uid, { mockId: id, caller: null, bytesIn: inBytes, bytesOut: 40, status }); return res.status(status).json({ error }); };
+  let caller = null, verified = false;
+  if (mock.requireKey) {
+    if (lockedOut(ip + '|' + id)) return deny(429, 'Too many wrong keys from this address. Try again in a minute.');
+    const keys = keyList(mock); const given = sha(req.get('x-mock-key') || req.query.mockKey || '');
+    let hit = null; for (const k of keys) if (crypto.timingSafeEqual(given, sha(k.key)) && !hit) hit = k; // check every key: no early exit
+    if (!hit) { failedKey(ip + '|' + id); return deny(401, keys.length ? 'Missing or invalid X-Mock-Key' : 'This mock requires a key but none is set'); }
+    caller = hit.label; verified = true;
+  } else caller = cleanCaller(req.get('x-mock-caller') || '');
 
-  const sub = '/' + (req.params.rest ? [].concat(req.params.rest).join('/') : '');
+  const sub = '/' + (rest ? [].concat(rest).join('/') : '');
   const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
   let body = rawBody;
   if (/json/i.test(req.get('content-type') || '')) { try { body = JSON.parse(rawBody); } catch { /* keep string */ } }
@@ -159,16 +227,33 @@ mockRouter.all(['/:id', '/:id/*rest'], async (req, res) => {
   if (!hasCt) res.type(mode === 'json' ? 'application/json; charset=utf-8' : mode === 'xml' ? 'text/xml; charset=utf-8' : 'text/plain; charset=utf-8');
   const out = render(bodyText, ctx, mode).slice(0, 1_000_000);
   res.status(status).send(req.method === 'HEAD' ? undefined : out);
+  const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
 
   const hdr = {}; for (const [k, v] of Object.entries(req.headers)) hdr[k] = SENSITIVE.has(k) ? '••••' : String(v).slice(0, 300);
-  record(id, { t: t0, method: req.method, path: sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : ''), status, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: hdr, body: rawBody.slice(0, 2000), ip: req.ip });
-});
+  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: hdr, body: rawBody.slice(0, 2000), ip, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
+  record(id, entry);
+  usage.recordIn(found.uid, { mockId: id, caller: caller || ip, bytesIn: inBytes, bytesOut: outBytes, status });
+}
+
+mockRouter.all(['/:id', '/:id/*rest'], (req, res) => serveMock(req, res, { id: req.params.id, rest: req.params.rest, ip: req.ip, scope: 'app' }));
 
 /* ---------------- owner API (authenticated) ---------------- */
 export const mockApi = Router();
 const owned = (req) => { const m = docs.get(req.user.id, 'mock', req.params.id); if (!m) throw httpError(404, 'Mock not found'); return m; };
 mockApi.get('/:id/logs', (req, res) => { owned(req); res.json(logs.get(req.params.id) || []); });
 mockApi.delete('/:id/logs', (req, res) => { owned(req); logs.delete(req.params.id); res.json({ ok: true }); });
+mockApi.post('/:id/keys', (req, res) => {
+  const m = owned(req); let label; try { label = cleanLabel(req.body?.label); } catch (e) { throw httpError(400, e.message); }
+  const keys = Array.isArray(m.keys) ? m.keys : [];
+  if (keys.length >= 20) throw httpError(400, 'At most 20 keys per mock');
+  if (keys.some(k => k.label.toLowerCase() === label.toLowerCase())) throw httpError(409, 'A key with that label already exists');
+  const key = crypto.randomBytes(18).toString('base64url'); const { _updated, id, ...rest } = m;
+  docs.put(req.user.id, 'mock', id, { ...rest, keys: [...keys, { label, key }] }); cache.delete(id); res.json({ label, key });
+});
+mockApi.delete('/:id/keys/:label', (req, res) => {
+  const m = owned(req); const keys = (Array.isArray(m.keys) ? m.keys : []).filter(k => k.label !== req.params.label); const { _updated, id, ...rest } = m;
+  docs.put(req.user.id, 'mock', id, { ...rest, keys }); cache.delete(id); res.json({ ok: true });
+});
 mockApi.post('/:id/rotate-key', (req, res) => {
   const m = owned(req); const { _updated, id, ...rest } = m; const key = crypto.randomBytes(18).toString('base64url');
   docs.put(req.user.id, 'mock', id, { ...rest, key }); cache.delete(id); res.json({ key });

@@ -70,6 +70,19 @@ Never put real data into the sample; it is for testing extractors and integratio
 
 **How mocks run.** A mock is a set of routes stored in your database and answered by the same running app; nothing extra runs and an idle mock uses no resources. Mocks work only while Postern is open (desktop: they stop when the app closes). Their URLs need no sign-in and are protected only by the random id in the URL (optionally add a key with *Require key*), so do not share a mock URL you would not share publicly.
 
+### Sharing mocks on your network (0.1.0)
+Mocks have two kinds of address. The classic one, `http://127.0.0.1:<app port>/mock/<id>`, only works on this computer and changes when the app port does. The shared one uses the **mock port** (Settings → Mock sharing, default 18080), which stays put.
+
+1. **Pick a public path and system** in the mock editor (for example `gltran/mock/orders`, system `Workday`) and tick **Share on LAN**.
+2. **Turn on sharing** in Settings → Mock sharing → *Share on LAN* and Save. Optionally list the networks you allow (one per line, such as `192.168.1.0/24`). Other computers can then call `http://<this-machine>:18080/gltran/mock/orders/...`. **Test my address** checks each address of this computer. If other computers cannot connect, the firewall is the usual cause (Ubuntu: `sudo ufw allow 18080/tcp`; Windows asks the first time; macOS under System Settings → Network → Firewall).
+3. **Keys.** Open *Keys* on the mock to add one key per person or team; send it as the `X-Mock-Key` header (or `?mockKey=`). The log then shows the label of whoever called. Without keys a caller can say who they are with the `X-Mock-Caller` header, but that is only a label.
+4. **From Postern:** use `mock://gltran/mock/orders/journals` as the URL. Postern looks on this machine first, then on the other Posterns it knows. If two machines have the same path, use `mock://priya-mac@gltran/mock/orders/journals`.
+5. **Finding others.** Settings → Mock sharing → *Other Posterns*: add an address such as `http://192.168.1.20:18080`, or turn on *Announce* and *Find other Posterns automatically* (needs multicast; many Wi-Fi guest networks block it). Mocks → *On the network* lists everything they share, and the root of the mock port shows a listing page for browsers.
+6. **Internet access** is off by default and is a different level of risk: when on, only mocks that require a key answer public addresses, and you still have to forward the port on your router yourself. Put a reverse proxy with HTTPS in front if you do this and list it under *Trusted proxies*.
+7. **Usage** (Settings → Usage) shows incoming calls per mock and caller, and the calls Postern itself made per host, with sizes. Only counts are kept.
+
+Only the first account created on a machine can change these machine-wide settings.
+
 ## 6. SFTP Client
 **Connect.** Use *Quick connect* (host, port, user, secret) or save a **Site** in the Site Manager (double-click a site to connect). Authentication types:
 - **Password**

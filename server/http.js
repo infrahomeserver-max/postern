@@ -8,6 +8,8 @@ import { httpError } from './auth.js';
 import { BLOCK_PRIVATE } from './config.js';
 import { sign as oauth1Sign, authorizationHeader } from './oauth1.js';
 import { parseChallenge, digestHeader, awsSign, jwtSign } from './authsig.js';
+import { resolveMock } from './publicsrv.js';
+import * as usage from './usage.js';
 
 // Connect-time DNS with a short, *validated* cache: every address is checked against the private-range blocklist
 // (when DEVHUB_BLOCK_PRIVATE=1) before it is cached, so caching can't be used to skip the check.
@@ -45,11 +47,18 @@ function isPrivate(ip) {
   return blocked.check(ip, 'ipv6');
 }
 
+const sentBytes = (p) => typeof p === 'string' ? Buffer.byteLength(p) : Buffer.isBuffer(p) ? p.length : 0;
+
 export const httpRouter = Router();
 
 httpRouter.post('/send', async (req, res) => {
   const net0 = getNet(req.user.id); // Settings → Network supplies every default a request leaves unset
-  const { method = 'GET', url, headers = [], body = { mode: 'none' }, oauth1, sig } = req.body || {};
+  let { method = 'GET', url, headers = [], body = { mode: 'none' }, oauth1, sig } = req.body || {};
+  if (typeof url === 'string' && /^mock:\/\//i.test(url.trim())) { // mock://<public path> -> the real address of a mock on this machine or a peer
+    url = resolveMock(req.user, url).url;
+    if (!Array.isArray(headers)) headers = [];
+    if (!headers.some(x => String(x?.[0]).toLowerCase() === 'x-mock-caller')) headers = [...headers, ['X-Mock-Caller', req.user.username]];
+  }
   const timeoutMs = req.body?.timeoutMs ?? net0.timeoutMs, followRedirects = req.body?.followRedirects ?? net0.followRedirects, verifySsl = req.body?.verifySsl ?? net0.verifySsl;
   const maxBytes = net0.maxResponseMB * 1024 * 1024;
   let u;
@@ -132,6 +141,7 @@ httpRouter.post('/send', async (req, res) => {
       }
     }
     const buf = Buffer.concat(chunks);
+    usage.recordOut(req.user.id, { host: u.host, bytesSent: sentBytes(payload), bytesRecv: size, ok: r.status < 400 });
     const ct = r.headers.get('content-type') || '';
     const looksText = TEXT_RE.test(ct) || (!ct && !buf.subarray(0, 2048).includes(0));
     const rh = [...r.headers].filter(([k]) => k !== 'set-cookie');
@@ -152,6 +162,7 @@ httpRouter.post('/send', async (req, res) => {
       : code === 'ENOTFOUND' ? `Could not resolve host ${u.hostname}`
       : /certificate|self.signed|SSL/i.test(String(e.cause?.message || code)) ? `TLS error: ${e.cause?.message || code}. Disable "Verify SSL" to continue.`
       : (e.cause?.message || e.message);
+    usage.recordOut(req.user.id, { host: u.host, bytesSent: sentBytes(payload), bytesRecv: 0, ok: false });
     throw httpError(502, msg);
   } finally { clearTimeout(timer); }
 });

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.0 - 2026-12-02
+Mock servers you can share across a network, with a stable address and a record of who called.
+- **Fixed mock port** (default 18080, Settings → Mock sharing). A second listener serves only mocks, so mock addresses no longer change when the app window picks a different port. It listens on this computer only until you turn on **Share on LAN**.
+- **Friendly addresses.** Each mock can have a public path such as `gltran/mock/orders` (lower-case, up to 6 segments, unique across accounts on the machine) and a system label. Only mocks marked Share on LAN are reachable from other computers; a private mock and an unknown path give the same 404.
+- **LAN gate.** Other computers are accepted only from private addresses (192.168.x.x, 10.x.x.x, 172.16-31.x.x), optionally narrowed to an allow-list. Public addresses are refused unless you switch on internet access, and then only for mocks that require a key. A reverse proxy is honoured only if you list it as a trusted proxy. A flood from one address is rate-limited.
+- **Labelled keys.** A mock can have several keys, one per person or team (Keys button in the mock editor). Keys are compared in constant time, never written to the log, and 20 wrong guesses lock that address out of that mock for a minute. A mock that requires a key but has none now refuses everyone instead of letting everyone in.
+- **Who called.** The log shows the key label (verified) or the `X-Mock-Caller` header (self-declared, sanitised) and the address. Requests sent to a `mock://` address add `X-Mock-Caller` with your username.
+- **Other Posterns.** Add a machine by address, or switch on the optional announce/discover option (mDNS, off by default). Mocks → On the network lists what others share; `/.well-known/postern` and the listing page at the mock port's root show the same.
+- **`mock://` addresses** in the request sender: `mock://gltran/mock/orders/journals` finds the mock on this machine first, then on known peers. If two machines share the same path, Postern asks you to be specific: `mock://priya-mac@gltran/mock/orders/journals`.
+- **Settings → Usage.** Incoming calls per mock and caller, and outgoing calls per host, with request and response sizes, errors and blocked attempts. Only counts are stored (never paths, queries or bodies); 90 days kept; can be switched off or cleared.
+- **Settings → Mock sharing** with a "My network" card (machine name, addresses, Test my address), the sharing options and the peer list.
+- Security: new automated tests for the listener gate, key handling, caller sanitising, peer answers, path handling and size limits.
+- Not in this release: per-user variants of one mock, saved per-caller pins, SFTP traffic in Usage, per-mock hostnames/DNS, and a port-80 shortcut (port 80 is accepted but untested).
+
 ## 0.0.4 - 2026-11-29
 - Fixed the show/hide eye sitting a few pixels low in the sign-in boxes (the input's bottom margin shifted its centre).
 - Help menu trimmed to Keyboard shortcuts, User manual, Check for updates and About. Release notes remain a button in the update dialog; the About box still has Copy details.
