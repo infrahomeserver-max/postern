@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../api.js';
+import { copyWithToast } from '../clip.js';
 import { Icon, useToast, Modal } from '../ui.jsx';
 
 const Block = ({ title, children, hint }) => (
@@ -30,13 +31,13 @@ export const MODES = [
 /** One switch for who may connect. Applies at once; the internet asks how long, and switches itself off again. */
 const DURATIONS = [[1, '1 hour (recommended)'], [8, '8 hours'], [0, 'Until I switch it off, also after a restart']];
 export function ModeSwitch({ mode, admin, until, onDone, compact = false }) {
-  const toast = useToast(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [ask, setAsk] = useState(false); const [hours, setHours] = useState(1);
-  const apply = async (m, h) => {
+  const toast = useToast(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [ask, setAsk] = useState(false); const [hours, setHours] = useState(1); const [needHost, setNeedHost] = useState(false); const [look, setLook] = useState(true);
+  const apply = async (m, h, detect = false) => {
     setBusy(true); setErr('');
-    try { await api('/public/mode', { method: 'PUT', body: m === 'internet' ? { mode: m, hours: h } : { mode: m } }); window.dispatchEvent(new Event('postern-public')); toast(`Mock server: ${MODES.find((x) => x[0] === m)[1]}`, 'success'); onDone?.(); }
+    try { await api('/public/mode', { method: 'PUT', body: m === 'internet' ? { mode: m, hours: h, detectAddress: detect } : { mode: m } }); window.dispatchEvent(new Event('postern-public')); toast(`Mock server: ${MODES.find((x) => x[0] === m)[1]}`, 'success'); onDone?.(); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
-  const pick = (m) => { if (m === mode || busy) return; setErr(''); if (m === 'internet') { setHours(1); setAsk(true); } else apply(m); };
+  const pick = (m) => { if (m === mode || busy) return; setErr(''); if (m === 'internet') { setHours(1); setLook(true); api('/public/info').then((i) => setNeedHost(!i.publicHost)).catch(() => setNeedHost(false)); setAsk(true); } else apply(m); };
   const cur = MODES.find((x) => x[0] === mode) || MODES[0];
   const when = mode === 'internet' ? (until ? ` Switches off at ${new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ' Stays on until you switch it off.') : '';
   return (
@@ -44,10 +45,11 @@ export function ModeSwitch({ mode, admin, until, onDone, compact = false }) {
       <span className="seg" role="group" aria-label="Network mode">{MODES.map(([v, l]) => <button key={v} type="button" className={mode === v ? 'on' : ''} aria-pressed={mode === v} disabled={!admin || busy} onClick={() => pick(v)} style={compact ? { padding: '2px 8px', fontSize: 12 } : undefined}>{l}</button>)}</span>
       {!compact && <span className="muted" style={{ fontSize: 12 }}>{cur[2]}{when}{!admin && ' Only the first account on this machine can change this.'}</span>}
       {err && <span className="err-text" role="alert" style={{ fontSize: 12 }}>{err}</span>}
-      {ask && <Modal title="Allow access from the internet?" onClose={() => setAsk(false)} footer={<><button className="btn" onClick={() => setAsk(false)}>Cancel</button><button className="btn danger" autoFocus onClick={() => { setAsk(false); apply('internet', hours); }}>Allow internet access</button></>}>
+      {ask && <Modal title="Allow access from the internet?" onClose={() => setAsk(false)} footer={<><button className="btn" onClick={() => setAsk(false)}>Cancel</button><button className="btn danger" autoFocus onClick={() => { setAsk(false); apply('internet', hours, needHost && look); }}>Allow internet access</button></>}>
         <p>Only mocks that <b>require a key</b> will answer public addresses, and only if your router forwards the port. Traffic is not encrypted unless you put HTTPS in front.</p>
         <label style={{ display: 'block', margin: '10px 0 4px' }} htmlFor="inet-hours">How long?</label>
         <select id="inet-hours" className="input" value={hours} onChange={(e) => setHours(Number(e.target.value))}>{DURATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        {needHost && <label className="row" style={{ gap: 6, margin: '8px 0', alignItems: 'flex-start' }}><input type="checkbox" checked={look} onChange={(e) => setLook(e.target.checked)} /><span>Look up my public IP address once, so Postern can show the link to share. <span className="muted">It asks api.ipify.org, which sees your address; nothing else is sent.</span></span></label>}
         <p className="muted" style={{ fontSize: 12 }}>A red bar stays at the top of Postern while it is on.</p></Modal>}
     </div>
   );
@@ -86,9 +88,10 @@ const formOf = (c) => ({ port: String(c.port), nets: c.allowedNets.join('\n'), t
 export default function PublicServer() {
   const toast = useToast();
   const [st, setSt] = useState(null); const [info, setInfo] = useState(null); const [f, setF] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [test, setTest] = useState(null);
+  const [ph, setPh] = useState(''); const [pp, setPp] = useState(''); const [detecting, setDetecting] = useState(false); const [pubMsg, setPubMsg] = useState(null);
   const load = useCallback(async () => {
     const [s, i] = await Promise.all([api('/public/settings'), api('/public/info')]);
-    setSt(s); setInfo(i); setF(formOf(s.settings));
+    setSt(s); setInfo(i); setF(formOf(s.settings)); setPh(i.publicHost || ''); setPp(i.publicPort ? String(i.publicPort) : '');
   }, []);
   useEffect(() => { load().catch((e) => setErr(e.message)); }, [load]);
   if (!st || !f || !info) return <p className="muted">{err || 'Loading…'}</p>;
@@ -100,7 +103,21 @@ export default function PublicServer() {
     try { const r = await api('/public/settings', { method: 'PUT', body: { port: Number(f.port), allowedNets: lines(f.nets), trustProxy: lines(f.trust), announce: f.announce, discover: f.discover, recordMac: f.recordMac } }); toast('Saved. The mock server is now on port ' + r.settings.port, 'success'); await load(); setTest(null); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
-  const copy = (t) => navigator.clipboard?.writeText(t).then(() => toast('Copied', 'success'));
+  const copy = (t, m) => copyWithToast(t, toast, m);
+  const savePub = async (host = ph, port = pp) => {
+    setPubMsg(null);
+    if (host === info.publicHost && String(Number(port) || '') === String(info.publicPort || '')) return;
+    try { await api('/public/settings', { method: 'PUT', body: { publicHost: host.trim(), publicPort: port === '' ? 0 : Number(port) } }); window.dispatchEvent(new Event('postern-public')); await load(); }
+    catch (e) { setPubMsg({ err: true, text: e.message }); }
+  };
+  const detect = async () => {
+    setDetecting(true); setPubMsg(null);
+    try {
+      const r = await api('/public/detect-ip', { method: 'POST' });
+      if (!r.usable) { setPubMsg({ err: true, text: `The lookup returned ${r.ip}, which is not a public address. Type the address yourself.` }); return; }
+      setPh(r.ip); await savePub(r.ip, pp); setPubMsg({ text: `Found ${r.ip} (via ${r.source}). Edit it if your router or domain differs.` });
+    } catch (e) { setPubMsg({ err: true, text: e.message }); } finally { setDetecting(false); }
+  };
   const names = [info.mdnsName && `http://${info.mdnsName}:${info.port}`, ...info.addresses.map((a) => `http://${a.ip}:${info.port}`)].filter(Boolean);
   const runTest = async () => { setTest('running'); try { setTest((await api('/public/test', { method: 'POST' })).results); } catch (e) { setTest(e.message); } };
   return <>
@@ -112,6 +129,18 @@ export default function PublicServer() {
         <label>Addresses</label><div className="col" style={{ gap: 4 }}>{info.addresses.length ? info.addresses.map((a) => <span key={a.ip}><code className="mono">{a.ip}</code> <span className="muted">{a.iface}{a.private ? '' : ' · public address'}</span></span>) : <span className="muted">No network connection found</span>}</div>
         <label>Base address</label><div className="col" style={{ gap: 4 }}>{names.map((n) => <span key={n} className="row" style={{ gap: 6 }}><code className="mono">{n}</code><button className="btn sm ghost" onClick={() => copy(n)} aria-label={'Copy ' + n}><Icon n="copy" s={12} /></button></span>)}
           {lan && <span className="muted">List of shared mocks: <code className="mono">{names[0]}/</code></span>}</div>
+        <label htmlFor="pub-host">Internet address</label>
+        <div className="col" style={{ gap: 4 }}>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <input id="pub-host" value={ph} onChange={(e) => setPh(e.target.value)} onBlur={() => savePub()} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} disabled={!admin} placeholder="public IP or name, e.g. 203.0.113.7" aria-label="Public address" className="mono" style={{ width: 230 }} />
+            <span className="muted">:</span>
+            <input id="pub-port" value={pp} onChange={(e) => setPp(e.target.value.replace(/\D/g, '').slice(0, 5))} onBlur={() => savePub()} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} disabled={!admin} placeholder={String(info.port)} aria-label="Public port" className="mono" style={{ width: 80 }} />
+            <button className="btn" onClick={detect} disabled={!admin || detecting}>{detecting ? 'Looking…' : 'Detect'}</button>
+          </div>
+          {info.publicBase ? <span className="row" style={{ gap: 6 }}><code className="mono">{info.publicBase}</code><button className="btn sm ghost" onClick={() => copy(info.publicBase, 'Internet address copied')} aria-label={'Copy ' + info.publicBase}><Icon n="copy" s={12} /></button></span> : <span className="muted">Not set. Detect asks api.ipify.org once for the address the internet sees.</span>}
+          <span className="muted">The address people outside your network use. The port is the one your router forwards to this computer's {info.port}; leave it empty if both are the same. Only mocks that require a key answer there, and only while Internet is switched on.</span>
+          {pubMsg && <span className={pubMsg.err ? 'err-text' : 'muted'} role={pubMsg.err ? 'alert' : 'status'}>{pubMsg.text}</span>}
+        </div>
         <label>Shared mocks</label><span>{info.sharedCount} <span className="muted">(a mock is listed when it is shared and has a public path)</span></span>
         <span /><div className="row" style={{ gap: 8 }}><button className="btn" onClick={runTest} disabled={test === 'running'}>Test my address</button></div>
         {Array.isArray(test) && <><span /><div className="col" style={{ gap: 4 }} role="status">{test.map((t) => <span key={t.ip}><span style={{ color: t.ok ? 'var(--ok)' : 'var(--err, #e5484d)' }}>{t.ok ? '✓' : '✗'}</span> <code className="mono">{t.ip}</code> <span className="muted">{t.label}</span> {t.ok ? `${t.ms} ms` : <span className="err-text">{t.error}</span>}</span>)}

@@ -396,6 +396,16 @@ Before you use it:
 4. Forward only the mock port. Never the app port.
 5. Watch **Settings → Usage** for blocked attempts and unexpected callers.
 
+### The address to share
+
+Postern shows the internet address next to the LAN one, so you can copy it and send it to someone:
+
+- **Settings → Mock sharing → Internet address** holds the public address and port. **Detect** asks one public lookup service (`api.ipify.org`) for the address the internet sees and fills the box in. It only happens when you click Detect, or when you tick "Look up my public IP address once" in the dialog that appears when you switch to Internet and nothing is set yet. Nothing is looked up otherwise, and a lookup that fails never blocks anything.
+- You can always type your own: a fixed IP, or a name from a dynamic-DNS service. Do not put `http://` or the port in the address box. The **port** box is the port your router forwards to this computer's mock port; leave it empty when both are the same. Port 80 is left out of the address.
+- The address you enter is only shown to you. Postern never publishes it in the mock listing.
+- With Internet on, each shared mock with a public path shows **Internet address** in its editor, with a **Copy** button. **Copy share note** puts a short message on the clipboard: the mock's name, its internet and LAN addresses, how to send the key (`X-Mock-Key`) and the `mock://` form. The key itself is never included: send it separately.
+- A detected address is the one your **router or provider** has right now. If your provider shares one address between many customers (carrier-grade NAT, often an address starting `100.64`–`100.127` on the router's own status page), or the address changes, a port forward cannot work from outside: use a tunnel, or a dynamic-DNS name. If the address changes often, re-run Detect.
+
 ---
 
 ## 13. Settings reference
@@ -407,6 +417,7 @@ Before you use it:
 | **Who can connect** | This computer only / Local network / Internet. Applies at once. |
 | **Status** | Whether the listener runs and on which port. "Not running: port in use" means another program has the port. |
 | **Mock port** | Default 18080. Allowed: 80 or 1024-65535, and not the app's own port. Applies on **Save**. If the new port cannot be used, the old one keeps running. |
+| **Internet address** | Public address and port to show when you share a link (see [section 12](#12-internet-access-safely)). **Detect** fills it in on request; you can edit it. Saved when you leave the box. |
 | **Allowed networks** | One address range per line (for example `192.168.1.0/24`). Empty means any private network in Local network mode. Very wide ranges such as `0.0.0.0/0` are refused. |
 | **Announce on the network** | Let other Posterns find this machine (mDNS). Off by default. |
 | **Find other Posterns automatically** | List machines that announce themselves. Off by default. |

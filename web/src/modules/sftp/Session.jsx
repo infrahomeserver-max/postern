@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { setJob } from '../../status.js';
 import { api, uid, fmtBytes, pickFile } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
+import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
 import Pane, { join } from './Pane.jsx';
 import { usePrefs, ACTIONS, extOf } from './prefs.js';
@@ -122,7 +123,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       case 'edit': return setEditing(join(dir, items[0].name));
       case 'preview': return window.open(`/api/sftp/${sid}/view?path=${encodeURIComponent(join(dir, items[0].name))}`, '_blank', 'noopener');
       case 'dblclick': return runFile('remote', items[0], actionFor(items[0].name));
-      case 'copyPath': navigator.clipboard?.writeText(join(dir, items[0].name)); return toast('Path copied', 'success');
+      case 'copyPath': copyWithToast(join(dir, items[0].name), toast, 'Path copied'); return;
       case 'uploadPick': { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => [...i.files].forEach(f => uploadBrowser(f, dir)); i.click(); return; }
       case 'download':
         for (const it of items) {

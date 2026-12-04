@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Icon, Tabs, highlightJson, Spinner, useToast } from '../../ui.jsx';
 import { fmtBytes, download } from '../../api.js';
+import { copyWithToast } from '../../clip.js';
 import { prettyXml } from './xml.js';
 
 const HL_LIMIT = 300 * 1024, SHOW_LIMIT = 512 * 1024, PRETTY_LIMIT = 512 * 1024;
@@ -22,7 +23,7 @@ function BodyView({ resp }) {
   const cut = !full && shown.length > SHOW_LIMIT;
   const text = cut ? shown.slice(0, SHOW_LIMIT) : shown;
   const html = useMemo(() => mode === 'pretty' && isJson && text.length < HL_LIMIT ? highlightJson(text) : null, [text, mode, isJson]);
-  const copy = () => navigator.clipboard?.writeText(resp.bodyText || '').then(() => toast('Copied', 'success'));
+  const copy = () => copyWithToast(resp.bodyText || '', toast);
   const save = () => {
     const ext = isJson ? 'json' : isHtml ? 'html' : isXml || /xml/.test(ct) ? 'xml' : 'txt';
     if (resp.isText) download('response.' + ext, resp.bodyText, ct || 'text/plain');

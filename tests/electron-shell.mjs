@@ -14,7 +14,7 @@ const upSrv = http.createServer((q, r) => {
   r.statusCode = 404; r.end('no');
 }).listen(9444, '127.0.0.1');
 const DLOG = path.join(os.tmpdir(), 'postern-shell-dialogs.log'), DRY = path.join(os.tmpdir(), 'postern-shell-dryrun.txt'); fs.rmSync(DLOG, { force: true }); fs.rmSync(DRY, { force: true });
-const el = spawn(process.env.EL_BIN || path.join(ROOT, 'node_modules/electron/dist/electron'), [...(process.env.EL_BIN ? [] : [ROOT]), '--no-sandbox', '--remote-debugging-port=9333'], { env: { ...process.env, POSTERN_DATA: DATA, POSTERN_MENU_DUMP: path.join(DATA, 'menu.json'), POSTERN_UPDATE_BASE: 'http://127.0.0.1:9444', POSTERN_TEST_DIALOG: DLOG, POSTERN_TEST_ANSWER: '0', POSTERN_UPDATE_DRYRUN: DRY, POSTERN_TEST_SELF: '1', POSTERN_NO_UPDATE_CHECK: '1' }, stdio: 'ignore' });
+const el = spawn(process.env.EL_BIN || path.join(ROOT, 'node_modules/electron/dist/electron'), [...(process.env.EL_BIN ? [] : [ROOT]), '--no-sandbox', '--remote-debugging-port=9333'], { env: { ...process.env, POSTERN_DATA: DATA, POSTERN_MENU_DUMP: path.join(DATA, 'menu.json'), POSTERN_UPDATE_BASE: 'http://127.0.0.1:9444', POSTERN_TEST_DIALOG: DLOG, POSTERN_TEST_ANSWER: '0', POSTERN_UPDATE_DRYRUN: DRY, POSTERN_TEST_SELF: '1', POSTERN_NO_UPDATE_CHECK: '1' }, stdio: process.env.EL_DEBUG ? ['ignore', 'inherit', 'inherit'] : 'ignore' });
 const jget = (u) => new Promise((res, rej) => http.get(u, (x) => { let b = ''; x.on('data', d => b += d); x.on('end', () => { try { res(JSON.parse(b)); } catch (e) { rej(e); } }); }).on('error', rej));
 let targets = []; for (let i = 0; i < 60; i++) { try { targets = (await jget('http://127.0.0.1:9333/json')).filter(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1')); if (targets.length) break; } catch {} await sleep(300); }
 const ws = new WebSocket(targets[0].webSocketDebuggerUrl); await new Promise(r => ws.addEventListener('open', r));
@@ -22,7 +22,7 @@ let id = 0; const pend = new Map(); ws.addEventListener('message', (m) => { cons
 const ctxs = []; ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.method === 'Runtime.executionContextCreated') ctxs.push(d.params.context); if (d.method === 'Runtime.executionContextsCleared') ctxs.length = 0; });
 const cdp = (method, params = {}) => new Promise((res) => { const i = ++id; pend.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
 const mainCtx = () => (ctxs.filter(c => c.origin && c.origin.startsWith('http://127.0.0.1') && c.auxData?.isDefault).pop() || {}).id;
-const ev = async (expr) => { const r = await cdp('Runtime.evaluate', { contextId: mainCtx(), expression: expr, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 200)); return r.result?.result?.value; };
+const ev = async (expr, userGesture = false) => { const r = await cdp('Runtime.evaluate', { contextId: mainCtx(), expression: expr, awaitPromise: true, returnByValue: true, userGesture }); if (r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 200)); return r.result?.result?.value; };
 const pages = async () => (await jget('http://127.0.0.1:9333/json')).filter(t => t.type === 'page');
 await sleep(1500);
 const origin = new URL(targets[0].url).origin; const port = Number(new URL(origin).port);
@@ -38,6 +38,9 @@ await ev(`window.open('https://example.com/'); 1`); await sleep(1000);
 check('window.open does not create a new app window', (await pages()).length === 1, (await pages()).map(p => p.url));
 const perm = await ev(`(async()=>({geo: await new Promise(r=>navigator.geolocation.getCurrentPosition(()=>r('granted'),()=>r('denied'))), notif: await Notification.requestPermission()}))()`);
 check('geolocation/notifications denied', perm.geo === 'denied' && perm.notif !== 'granted', perm);
+await cdp('Emulation.setFocusEmulationEnabled', { enabled: true }); await cdp('Page.bringToFront');
+const clipw = await ev(`(async()=>({write: await navigator.clipboard.writeText('postern-copy-test').then(()=>'ok', e=>'denied ' + e.name), read: await navigator.clipboard.readText().then(()=>'allowed', ()=>'denied')}))()`, true);
+check('clipboard: pages may copy text out (Copy buttons work) but can never read the clipboard', clipw?.write === 'ok' && clipw?.read === 'denied', clipw);
 const raw = (path, { method = 'GET', headers = {}, body } = {}) => new Promise((res) => { const r = http.request({ host: '127.0.0.1', port, path, method, headers }, (x) => { let b = ''; x.on('data', d => b += d); x.on('end', () => res({ s: x.statusCode, b })); }); r.on('error', e => res({ s: 0, b: String(e) })); if (body) r.write(body); r.end(); });
 check('UI without token → 403', (await raw('/')).s === 403);
 check('API without token → 403', (await raw('/api/docs/settings')).s === 403);

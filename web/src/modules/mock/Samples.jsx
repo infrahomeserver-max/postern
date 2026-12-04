@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useDocs, docsChanged } from '../../api.js';
+import { copyWithToast } from '../../clip.js';
 import { Icon, useToast, Spinner } from '../../ui.jsx';
 
 const ROOT = `${location.origin}/sample/workday`;
@@ -14,7 +15,7 @@ const ENDPOINTS = [
 export default function Samples() {
   const toast = useToast(); const cols = useDocs('collection'); const envs = useDocs('environment');
   const [busy, setBusy] = useState(false);
-  const copy = (t) => navigator.clipboard?.writeText(t).then(() => toast('Copied', 'success'));
+  const copy = (t) => copyWithToast(t, toast);
   const setup = async () => {
     setBusy(true);
     try {
