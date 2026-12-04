@@ -49,7 +49,7 @@ export function Sharing({ mock, mocks, toast, dlg }) {
         {lanUrl && <><code className="mono ellipsis grow" style={{ fontSize: 12, minWidth: 120 }} title={lanUrl}>{lanUrl}</code><button className="btn sm" onClick={() => copy(lanUrl, 'LAN address copied')}><Icon n="copy" s={12} />Copy</button><button className="btn sm" onClick={() => copy('mock://' + mock.publicPath, 'mock:// address copied')} title="Use this in a Postern request: it finds the mock for you">mock://</button></>}
       </div>
       {mock.shared && !mock.publicPath && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Shared, but it needs a public path to appear in the list other computers see.</div>}
-      {info && <div className="row" style={{ gap: 10, marginTop: 6, flexWrap: 'wrap' }}><span className="muted" style={{ fontSize: 12 }}>Who can connect</span><ModeSwitch mode={info.mode} admin={info.isAdmin} compact />
+      {info && <div className="row" style={{ gap: 10, marginTop: 6, flexWrap: 'wrap' }}><span className="muted" style={{ fontSize: 12 }}>Who can connect</span><ModeSwitch mode={info.mode} admin={info.isAdmin} until={info.internetUntil} compact />
         <span className="muted" style={{ fontSize: 12 }}>{info.mode === 'local' ? (mock.shared ? 'Marked as shared, but only this computer can reach it right now.' : 'Only this computer can reach your mocks.') : mock.shared ? (mock.publicPath ? 'This mock is reachable as shown above.' : 'Add a public path so others can find it.') : 'Tick “Share this mock” to let others call it.'}</span></div>}
       {err && <div className="err-text" role="alert" style={{ fontSize: 12, marginTop: 4 }}>{err}</div>}
       {open && <div className="col" style={{ gap: 6, marginTop: 8 }}>

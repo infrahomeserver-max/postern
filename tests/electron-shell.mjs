@@ -51,7 +51,10 @@ const dump = () => JSON.parse(fs.readFileSync(path.join(DATA, 'menu.json'), 'utf
 let d0 = dump();
 const visF = () => fs.readFileSync(path.join(DATA, 'menu.json.vis'), 'utf8');
 check('menu: no menu bar at all on the sign-in page', d0.length === 0 && visF() === 'false', [d0.length, visF()]);
-const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, ports, updates, shell prefs)', sh === 'checkUpdates,getPort,getShellPrefs,onCommand,setAuth,setPort,setShellPrefs', sh);
+const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'checkUpdates,getPort,getShellPrefs,notify,onCommand,setAuth,setPort,setShellPrefs', sh);
+
+const nres = await ev(`(() => { try { const n = window.posternShell.notify; for (let i = 0; i < 12; i++) n('Postern: test ' + i, 'x'.repeat(500) + '\\u0000'); n(5, null); n({}, []); n(undefined); return 'ok'; } catch (e) { return 'threw ' + e.message; } })()`);
+check('notification bridge takes text only, shortens it and ignores junk and floods without crashing', nres === 'ok' && (await ev('document.readyState')) === 'complete', nres);
 const gp = await ev(`window.posternShell.getPort()`); check('getPort reports the running port', gp && gp.port === port && gp.fixed === null, gp);
 const bad = await ev(`Promise.all([80, 70000, 1234.5].map(n => window.posternShell.setPort(n)))`); check('setPort rejects invalid ports', bad.every(r => r && r.error), bad);
 await ev(`fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'devhub'},body:JSON.stringify({username:'elec',password:'correct-horse-9'})}).then(r=>r.status)`);

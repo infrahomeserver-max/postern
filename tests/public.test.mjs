@@ -381,3 +381,60 @@ test('device address option: off by default, validated, never invented for proxi
   assert.ok(logs.every((l) => l.mac === null), 'through a proxy, or from this computer, no device address is recorded: ' + JSON.stringify(logs.map((l) => l.mac)));
   assert.ok(!JSON.stringify(logs).match(/"mac":"[0-9a-f:]{17}"/));
 });
+
+/* ---------------- 0.1.2: internet is time-limited; live activity for the status indicator ---------------- */
+const fast = { POSTERN_INTERNET_UNIT_MS: '400' };   // one "hour" is 400 ms in these tests
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+test('internet access: hours validated, defaults to 1, expires by itself, other modes disarm it', async () => {
+  const s = await start({ env: fast }); const a = await new Client(s.base).register('inetadmin');
+  const mode = (b) => a.req('PUT', '/public/mode', b);
+  for (const h of [2, -1, 24, '1', 1.5, 'x', [1], {}]) assert.equal((await mode({ mode: 'internet', hours: h })).status, 400, 'hours ' + JSON.stringify(h));
+  assert.equal((await a.req('GET', '/public/settings')).json.mode, 'local', 'a refused request changes nothing');
+  assert.equal((await a.req('PUT', '/public/settings', { internetExposure: true, hours: 3 })).status, 400);
+  let r = await mode({ mode: 'internet' }); assert.equal(r.status, 200); assert.equal(r.json.mode, 'internet'); const until = r.json.internetUntil; assert.ok(until > Date.now() && until <= Date.now() + 400 + 50, 'default is one unit: ' + (until - Date.now()));
+  assert.equal((await a.req('GET', '/public/info')).json.internetUntil, until);
+  await sleep(900); r = await a.req('GET', '/public/settings'); assert.equal(r.json.mode, 'lan', 'switched itself off, back to local network'); assert.equal(r.json.internetUntil, null); assert.equal(r.json.settings.internetKeep, false);
+  const act = (await a.req('GET', '/public/activity')).json; assert.ok(act.expiredAt > 0 && Date.now() - act.expiredAt < 5000, 'the expiry is reported so the app can tell the user');
+  r = await mode({ mode: 'internet', hours: 8 }); assert.ok(r.json.internetUntil - Date.now() > 8 * 400 - 100); assert.equal((await mode({ mode: 'lan' })).json.internetUntil, null, 'switching away cancels the timer');
+  await sleep(500); assert.equal((await a.req('GET', '/public/settings')).json.mode, 'lan');
+  r = await mode({ mode: 'internet', hours: 1 }); const u1 = r.json.internetUntil; await sleep(150); r = await mode({ mode: 'internet', hours: 8 }); assert.equal(r.json.internetUntil, u1, 'asking again while it is on does not extend the time');
+  r = await a.req('PUT', '/public/settings', { internetExposure: false }); assert.equal(r.json.internetUntil, null); assert.equal(r.json.mode, 'lan');
+  r = await a.req('PUT', '/public/settings', { internetExposure: true }); assert.equal(r.status, 200); assert.ok(r.json.internetUntil, 'the older settings call also gets the 1 hour default');
+});
+
+test('internet access does not survive a restart unless it was kept', async () => {
+  const s = await start({ env: fast }); const a = await new Client(s.base).register('keepinet'); const port = (await a.req('GET', '/public/settings')).json.status.port;
+  assert.equal((await a.req('PUT', '/public/mode', { mode: 'internet', hours: 8 })).status, 200); await s.stop();
+  const s2 = await start({ data: s.data, app: s.app, mock: port, env: fast }); const a2 = new Client(s2.base); await a2.req('POST', '/auth/login', { username: 'keepinet', password: 'S3cure-passw0rd!' });
+  let r = (await a2.req('GET', '/public/settings')).json; assert.equal(r.mode, 'lan', 'back to the local network, not the internet'); assert.equal(r.settings.shareOnLan, true, 'the local network part is kept'); assert.match(s2.log(), /Internet access was switched off at startup/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.data, 'public.json'), 'utf8')).internetExposure, false, 'and that is saved, not just in memory');
+  assert.equal((await a2.req('PUT', '/public/mode', { mode: 'internet', hours: 0 })).json.internetUntil, null, 'kept: no end time'); assert.equal((await a2.req('GET', '/public/settings')).json.settings.internetKeep, true);
+  await sleep(700); assert.equal((await a2.req('GET', '/public/settings')).json.mode, 'internet', 'no timer when kept'); await s2.stop();
+  const s3 = await start({ data: s.data, app: s.app, mock: port, env: fast }); const a3 = new Client(s3.base); await a3.req('POST', '/auth/login', { username: 'keepinet', password: 'S3cure-passw0rd!' });
+  assert.equal((await a3.req('GET', '/public/settings')).json.mode, 'internet', 'kept across the restart'); assert.ok(!/switched off at startup/.test(s3.log()));
+  assert.equal((await a3.req('PUT', '/public/mode', { mode: 'local' })).json.settings.internetKeep, false, 'switching away clears the keep flag');
+});
+
+test('activity feed: counts for the indicator, privacy between accounts, nothing without a session', async () => {
+  const s = await start({ env: fast }); const a = await new Client(s.base).register('actadmin'); const b = await new Client(s.base).register('actuser');
+  const anon = new Client(s.base); assert.equal((await anon.req('GET', '/public/activity')).status, 401);
+  let act = (await a.req('GET', '/public/activity')).json; assert.equal(act.mode, 'local'); assert.equal(act.listening, true); assert.equal(act.exposed, 0); assert.equal(act.recent.calls, 0); assert.equal(act.recent.last, null); assert.equal(act.isAdmin, true); assert.equal((await b.req('GET', '/public/activity')).json.isAdmin, false);
+  const mk = async (c, path, o) => { const id = rid(); assert.equal((await c.req('PUT', '/docs/mock/' + id, mockDoc({ publicPath: path, shared: true, ...o }))).status, 200); return id; };
+  const keyed = await mk(a, 'act/keyed', { requireKey: true }); await a.req('POST', `/mocks/${keyed}/keys`, { label: 'carol' }); const k = (await a.req('POST', `/mocks/${keyed}/keys`, { label: 'dave' })).json.key;
+  await mk(a, 'act/open', {}); await mk(a, 'act/private', { shared: false }); await mk(a, 'act/off', { enabled: false }); const bid = await mk(b, 'act/bobs', {});
+  await a.req('PUT', '/public/settings', { shareOnLan: true, trustProxy: ['127.0.0.1'] }); const mb = `http://127.0.0.1:${(await a.req('GET', '/public/settings')).json.status.port}`;
+  act = (await a.req('GET', '/public/activity')).json; assert.equal(act.mode, 'lan'); assert.equal(act.shared, 2, 'mine: keyed + open; private and disabled do not count; bob\'s are his');
+  assert.equal((await b.req('GET', '/public/activity')).json.shared, 1, "each account counts its own mocks");
+  await a.req('PUT', '/public/mode', { mode: 'internet' }); act = (await a.req('GET', '/public/activity')).json; assert.equal(act.mode, 'internet'); assert.equal(act.exposed, 1, 'only the keyed mock answers the internet'); assert.equal(act.unkeyed, 1); assert.ok(act.internetUntil > 0);
+  await a.req('PUT', '/public/mode', { mode: 'lan' }); assert.equal((await a.req('GET', '/public/activity')).json.exposed, 2); assert.equal((await a.req('GET', '/public/activity')).json.unkeyed, 0);
+  await get(mb + '/act/open/journals');                                  // from this computer: not counted
+  assert.equal((await a.req('GET', '/public/activity')).json.recent.calls, 0, 'calls from this computer are not "other computers"');
+  await get(mb + '/act/open/journals', { 'x-forwarded-for': '192.168.7.7' }); await get(mb + '/act/keyed/journals', { 'x-forwarded-for': '192.168.7.8', 'x-mock-key': k }); await get(mb + '/act/bobs/journals', { 'x-forwarded-for': '192.168.7.9' });
+  await get(mb + '/act/open/journals', { 'x-forwarded-for': '8.8.8.8' });  // refused: public address
+  act = (await a.req('GET', '/public/activity')).json; assert.equal(act.recent.calls, 3, 'admin sees every account'); assert.equal(act.recent.callers, 3); assert.equal(act.recent.blocked, 1); assert.deepEqual(act.callers.sort(), ['192.168.7.7', '192.168.7.9', 'dave'].sort()); assert.equal(act.recent.last.scope, 'lan');
+  const bact = (await b.req('GET', '/public/activity')).json; assert.equal(bact.recent.calls, 1, 'bob only sees calls to his own mock'); assert.deepEqual(bact.callers, ['192.168.7.9']); assert.equal(bact.recent.blocked, 0, 'refusals are the admin\'s business');
+  assert.ok(!JSON.stringify(bact).includes('dave') && !JSON.stringify(bact).includes('carol'), 'no names from other accounts');
+  assert.ok(!JSON.stringify(act).match(/mockKey|"key"/), 'no keys in the feed'); assert.ok(!JSON.stringify(act).includes(k));
+  await a.req('PUT', '/public/settings', { shareOnLan: false, trustProxy: [] });
+  const up = await fetch(S.base + '/api/public/activity', { method: 'GET', headers: { cookie: a.cookie } }); assert.equal(up.status, 401, 'a cookie from another server is not a session here');
+});

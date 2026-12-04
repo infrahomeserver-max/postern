@@ -81,7 +81,7 @@ Mocks have two kinds of address. The classic one, `http://127.0.0.1:<app port>/m
 6. **Internet access** is off by default and is a different level of risk: when on, only mocks that require a key answer public addresses, and you still have to forward the port on your router yourself. Put a reverse proxy with HTTPS in front if you do this and list it under *Trusted proxies*.
 7. **Usage** (Settings → Usage) shows incoming calls per mock and caller, and the calls Postern itself made per host, with sizes. Only counts are kept.
 
-Only the first account created on a machine can change these machine-wide settings. The full guide, including how to create a mock, is in [MOCK-SHARING.md](MOCK-SHARING.md).
+Only the first account created on a machine can change these machine-wide settings. The status bar chip, the red bar and the mock markers show what is reachable at any time, and internet access switches itself off after the time you choose. The full guide, including how to create a mock, is in [MOCK-SHARING.md](MOCK-SHARING.md).
 
 ## 6. SFTP Client
 **Connect.** Use *Quick connect* (host, port, user, secret) or save a **Site** in the Site Manager (double-click a site to connect). Authentication types:

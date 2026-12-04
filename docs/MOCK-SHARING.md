@@ -167,7 +167,28 @@ Open **Settings → Mock sharing**. The first row, **Who can connect**, has thre
 
 Switching to **This computer only** closes the network side at once. Nothing is reachable from outside until you switch again. This is the default on a fresh install, and Postern remembers your last choice after a restart.
 
-Choosing **Internet** shows a confirmation, because it is the riskier choice. Cancel keeps the current mode.
+Choosing **Internet** asks how long you want it on, because it is the riskier choice:
+
+- **1 hour** (the default), **8 hours**, or **until I switch it off**.
+- It then **switches itself off** and the mode goes back to Local network.
+- It does **not survive a restart**, unless you chose "until I switch it off". After a normal restart Postern comes back in Local network.
+- Cancel keeps the current mode. Asking again while it is on does not extend the time.
+
+### How you can tell what is on
+
+You do not have to open Settings to know who can reach your mocks:
+
+| Where | What it shows |
+|---|---|
+| **Status bar chip** (bottom right, every screen) | grey **Mocks: this computer only**, blue **LAN · 2 shared**, red **INTERNET · 1 exposed**, or red **Mock port not running**. When other computers call, it adds the count, such as **· 3 calls**. Hover for the port, the last caller and when internet access ends. Click to open Settings → Mock sharing. |
+| **Red bar** across the top | Shown the whole time internet access is on, with the end time and a Manage button. |
+| **Dot on the Mocks icon** | Blue for the local network, red for the internet. |
+| **Window title** | Ends with "· LAN" or "· INTERNET" when sharing is on. |
+| **Marker next to each mock** | `private`, `shared · off` (marked shared but the mode is This computer only), `no path` (shared without a public path), `LAN`, `LAN · no key` (in Internet mode a mock without a key stays local), or `internet`. |
+
+Counts cover the last 5 minutes and only calls from **other** computers. Calls from this computer are not counted. Each account sees counts and caller names for its own mocks only; the first account also sees refused attempts.
+
+**Alerts** (Settings → Mock sharing, per computer): a desktop notification when internet access starts or ends, on by default, and an optional "new caller" notice for a caller you have not seen since you opened Postern.
 
 Sharing has two levels, and both must be on:
 
@@ -361,7 +382,7 @@ Linux is tested. macOS and Windows use the system's `arp` command and have not b
 
 Before you use it:
 
-1. Keep it off unless you really need it, and switch back to **Local network** when you are done.
+1. Keep it off unless you really need it. It switches itself off after the time you choose (1 hour by default) and does not survive a restart unless you ask it to. Switch back to **Local network** yourself when you are done.
 2. Give every internet-facing mock a **key per partner** and tick **Require key**. Use **Allowed networks** (one address range per line) to limit which addresses may connect.
 3. **Use HTTPS.** The mock listener speaks plain HTTP, so keys would travel readable. Put a reverse proxy with a certificate in front of it and forward the router port to the proxy, not to Postern. Example with Caddy:
 
@@ -390,6 +411,7 @@ Before you use it:
 | **Announce on the network** | Let other Posterns find this machine (mDNS). Off by default. |
 | **Find other Posterns automatically** | List machines that announce themselves. Off by default. |
 | **Record device address (MAC)** | See [section 11](#11-optional-device-mac-address). Off by default. |
+| **Alerts** | Desktop notification when internet access starts or ends (on by default), and an optional notice for a new caller. These are stored on this computer only. |
 | **Trusted proxies** | Addresses of reverse proxies in front of Postern. Empty means none. |
 | **Other Posterns** | Machines added by address. |
 
@@ -408,6 +430,8 @@ You can set the default port for a launch with the environment variable `POSTERN
 | `curl: (7) Failed to connect` from another computer | The mode is **This computer only**, or a firewall blocks the port. Switch to **Local network**. On Ubuntu: `sudo ufw allow 18080/tcp`. Windows asks the first time. On macOS check System Settings → Network → Firewall. |
 | `403 Not allowed from this address` | The caller is outside **Allowed networks**, or has a public address while the mode is not **Internet**. |
 | `401` | The mock requires a key and none, or a wrong one, was sent. Use `X-Mock-Key`. |
+| The chip says **Mock port not running** | The listener could not start, usually because the port is in use. Hover the chip, or open Settings → Mock sharing, for the reason. |
+| Internet access turned itself off | That is the time limit. Choose a longer time, or "until I switch it off", when you turn it on. |
 | `429` | Too many wrong keys from that address (wait a minute), or more than 300 requests per second from one address. |
 | `413` | The request body is larger than 1 MB. |
 | `http://name.local:18080` does not work on the other machine | `.local` names need mDNS on their system. Use the numeric address instead. |

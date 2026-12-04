@@ -1,6 +1,6 @@
 'use strict';
 // Postern desktop shell. The window is a locked-down Chromium that can only talk to the bundled local server.
-const { app, BrowserWindow, Menu, shell, session, dialog, powerMonitor, ipcMain, net: enet } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, dialog, powerMonitor, ipcMain, Notification, net: enet } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const net = require('node:net');
@@ -259,6 +259,13 @@ app.whenReady().then(async () => {
     if ('autoLockMin' in p) { const m = Number(p.autoLockMin); if (![0, 5, 15, 30, 60].includes(m)) return { error: 'Bad value' }; setAutoLock(m); }
     if ('autoUpdate' in p) writeConf({ ...readConf(), autoUpdate: p.autoUpdate === true });
     return { ok: true };
+  });
+  // Desktop notifications for the mock sharing indicator. Text only, from our own window, a few per minute.
+  const notified = [];
+  ipcMain.on('postern:notify', (e, title, body) => {
+    if (!win || e.sender !== win.webContents || !signedIn || typeof title !== 'string' || typeof body !== 'string') return;
+    const now = Date.now(); while (notified.length && notified[0] < now - 60_000) notified.shift(); if (notified.length >= 5) return; notified.push(now);
+    try { if (Notification.isSupported()) new Notification({ title: title.replace(/[\u0000-\u001f]/g, ' ').slice(0, 80), body: body.replace(/[\u0000-\u001f]/g, ' ').slice(0, 200), silent: false }).show(); } catch { /* no notification service */ }
   });
   ipcMain.on('postern:auth', (e, v) => { if (!win || e.sender !== win.webContents) return; const on = v === true; if (on !== signedIn) { signedIn = on; buildMenu(); } });
   const sys = () => { if (lockMinutes()) lockNow(); };
