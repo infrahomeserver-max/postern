@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 - 2026-12-04
+- **You can always see what is reachable:** a status-bar chip (this computer only / LAN / INTERNET, with a live call count), a dot on the Mocks icon, the mode in the window title, a red bar across the window while the internet can reach your mocks, and a marker next to each mock (private, shared, LAN, no key, internet).
+- **Internet access is time-limited:** you choose 1 hour (default), 8 hours or "until I switch it off". It switches itself off, and does not survive a restart unless you chose to keep it.
+- **Alerts:** a desktop notification when internet access starts or ends (on by default), and an optional notice when a new caller appears. Desktop notifications go through the app shell, text only.
+- New `GET /api/public/activity` (counts only; callers' names only for your own mocks, everything for the first account).
+- `PUT /public/settings` and `PUT /public/mode` now return the internet end time, and the guide covers the indicator and the time limit.
+
 ## 0.1.1 - 2026-12-02
 - **One switch for who can connect:** *This computer only*, *Local network*, *Internet* (Settings → Mock sharing, and in the mock editor). It applies at once, needs no Save, and Internet asks for confirmation. This replaces the two separate Share on LAN / Allow internet tick boxes. Each mock now has **Share this mock**.
 - The sharing hint in the mock editor no longer shows "Sharing is off" after you turned sharing on.

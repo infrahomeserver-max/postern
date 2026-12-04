@@ -1,13 +1,21 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../api.js';
-import { Icon, useToast } from '../ui.jsx';
-import { useDialogs } from '../dialogs.jsx';
+import { Icon, useToast, Modal } from '../ui.jsx';
 
 const Block = ({ title, children, hint }) => (
   <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 20, marginBottom: 16 }}>
     <h3 style={{ margin: '0 0 12px', fontSize: 14 }}>{title}</h3>{hint && <p className="muted" style={{ marginTop: -6 }}>{hint}</p>}{children}
   </section>
 );
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
+function Alerts() {
+  const [on, setOn] = useState(lsGet('dh.notify', '1') !== '0'); const [nw, setNw] = useState(lsGet('dh.notifyNew', '0') === '1');
+  const save = (k, v, set) => { set(v); try { localStorage.setItem(k, v ? '1' : '0'); } catch { /* ignore */ } if (v && typeof Notification !== 'undefined' && !window.posternShell && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); };
+  return (<>
+    <label>Alerts</label><div className="col" style={{ gap: 6 }}>
+      <Toggle label="Desktop notification when internet access starts or ends" hint="Shown by this computer. The status bar chip and the red bar are always shown." checked={on} onChange={(v) => save('dh.notify', v, setOn)} />
+      <Toggle label="Tell me when a caller I have not seen before appears" hint="For your own mocks; the first calls after you open Postern are not reported." checked={nw} onChange={(v) => save('dh.notifyNew', v, setNw)} /></div></>);
+}
 const Toggle = ({ label, hint, checked, onChange, disabled }) => (
   <label className="set-toggle" style={{ opacity: disabled ? 0.55 : 1 }}><input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span><b>{label}</b>{hint && <span className="muted"> {hint}</span>}</span></label>
 );
@@ -19,22 +27,28 @@ export const MODES = [
   ['lan', 'Local network', 'Computers on your Wi-Fi or office network can call mocks you share.'],
   ['internet', 'Internet', 'Also reachable from public addresses, but only mocks that require a key. You must forward the port on your router.'],
 ];
-/** One switch for who may connect. Applies at once; the internet needs a confirmation. */
-export function ModeSwitch({ mode, admin, onDone, compact = false }) {
-  const dlg = useDialogs(); const toast = useToast(); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const pick = async (m) => {
-    if (m === mode || busy) return; setErr('');
-    if (m === 'internet' && !(await dlg.confirm('Allow access from the internet?', 'Only mocks that require a key will answer public addresses, and only if your router forwards the port. Traffic is not encrypted unless you put HTTPS in front. Switch back any time.', true))) return;
-    setBusy(true);
-    try { await api('/public/mode', { method: 'PUT', body: { mode: m } }); window.dispatchEvent(new Event('postern-public')); toast(`Mock server: ${MODES.find((x) => x[0] === m)[1]}`, 'success'); onDone?.(); }
+/** One switch for who may connect. Applies at once; the internet asks how long, and switches itself off again. */
+const DURATIONS = [[1, '1 hour (recommended)'], [8, '8 hours'], [0, 'Until I switch it off, also after a restart']];
+export function ModeSwitch({ mode, admin, until, onDone, compact = false }) {
+  const toast = useToast(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [ask, setAsk] = useState(false); const [hours, setHours] = useState(1);
+  const apply = async (m, h) => {
+    setBusy(true); setErr('');
+    try { await api('/public/mode', { method: 'PUT', body: m === 'internet' ? { mode: m, hours: h } : { mode: m } }); window.dispatchEvent(new Event('postern-public')); toast(`Mock server: ${MODES.find((x) => x[0] === m)[1]}`, 'success'); onDone?.(); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
+  const pick = (m) => { if (m === mode || busy) return; setErr(''); if (m === 'internet') { setHours(1); setAsk(true); } else apply(m); };
   const cur = MODES.find((x) => x[0] === mode) || MODES[0];
+  const when = mode === 'internet' ? (until ? ` Switches off at ${new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ' Stays on until you switch it off.') : '';
   return (
     <div className="col" style={{ gap: 4 }}>
       <span className="seg" role="group" aria-label="Network mode">{MODES.map(([v, l]) => <button key={v} type="button" className={mode === v ? 'on' : ''} aria-pressed={mode === v} disabled={!admin || busy} onClick={() => pick(v)} style={compact ? { padding: '2px 8px', fontSize: 12 } : undefined}>{l}</button>)}</span>
-      {!compact && <span className="muted" style={{ fontSize: 12 }}>{cur[2]}{!admin && ' Only the first account on this machine can change this.'}</span>}
+      {!compact && <span className="muted" style={{ fontSize: 12 }}>{cur[2]}{when}{!admin && ' Only the first account on this machine can change this.'}</span>}
       {err && <span className="err-text" role="alert" style={{ fontSize: 12 }}>{err}</span>}
+      {ask && <Modal title="Allow access from the internet?" onClose={() => setAsk(false)} footer={<><button className="btn" onClick={() => setAsk(false)}>Cancel</button><button className="btn danger" autoFocus onClick={() => { setAsk(false); apply('internet', hours); }}>Allow internet access</button></>}>
+        <p>Only mocks that <b>require a key</b> will answer public addresses, and only if your router forwards the port. Traffic is not encrypted unless you put HTTPS in front.</p>
+        <label style={{ display: 'block', margin: '10px 0 4px' }} htmlFor="inet-hours">How long?</label>
+        <select id="inet-hours" className="input" value={hours} onChange={(e) => setHours(Number(e.target.value))}>{DURATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        <p className="muted" style={{ fontSize: 12 }}>A red bar stays at the top of Postern while it is on.</p></Modal>}
     </div>
   );
 }
@@ -92,7 +106,7 @@ export default function PublicServer() {
   return <>
     <Block title="My network" hint="How other computers reach the mocks on this one.">
       <div className="form" style={{ maxWidth: 640 }}>
-        <label>Who can connect</label><ModeSwitch mode={mode} admin={admin} onDone={() => load().then(() => setTest(null))} />
+        <label>Who can connect</label><ModeSwitch mode={mode} admin={admin} until={st.internetUntil} onDone={() => load().then(() => setTest(null))} />
         <label>Status</label><span><span className="dot" style={{ background: live.listening ? 'var(--ok)' : 'var(--err, #e5484d)', display: 'inline-block', marginRight: 6 }} />{live.listening ? <>Listening on <code className="mono">{live.host === '0.0.0.0' ? 'all networks' : 'this computer only'}</code>, port <b className="mono">{live.port}</b></> : <span className="err-text">Not running: {live.error}</span>}</span>
         <label>This computer</label><span><b>{info.machine}</b> <span className="muted">{info.mdnsName ? `(${info.mdnsName})` : ''}</span></span>
         <label>Addresses</label><div className="col" style={{ gap: 4 }}>{info.addresses.length ? info.addresses.map((a) => <span key={a.ip}><code className="mono">{a.ip}</code> <span className="muted">{a.iface}{a.private ? '' : ' · public address'}</span></span>) : <span className="muted">No network connection found</span>}</div>
@@ -112,6 +126,7 @@ export default function PublicServer() {
         <span /><Toggle label="Announce on the network" hint="Other Posterns can find this machine automatically (mDNS)." checked={f.announce} disabled={!admin || !lan} onChange={set('announce')} />
         <span /><Toggle label="Find other Posterns automatically" hint="Lists their shared mocks under Mocks → On the network." checked={f.discover} disabled={!admin} onChange={set('discover')} />
         <span /><Toggle label="Record device address (MAC)" hint="Adds the caller's hardware address to the mock log. Best effort: only for computers on the same network segment, and phones often change theirs. It is a hint, not proof of who called." checked={f.recordMac} disabled={!admin || !lan} onChange={set('recordMac')} />
+        <Alerts />
         <label htmlFor="trust">Trusted proxies</label><div className="col" style={{ gap: 4 }}><textarea id="trust" rows={2} value={f.trust} disabled={!admin} placeholder="(none)" onChange={(e) => set('trust')(e.target.value)} className="mono" style={{ maxWidth: 360 }} /><span className="muted">Only if nginx or Caddy sits in front: its address, so real caller addresses are read from X-Forwarded-For.</span></div>
         {st.mdnsError && <><span /><span className="err-text" role="alert">Network announcements are unavailable: {st.mdnsError}</span></>}
         {err && <><span /><span className="err-text" role="alert">{err}</span></>}

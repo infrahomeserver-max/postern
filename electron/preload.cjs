@@ -16,5 +16,6 @@ contextBridge.exposeInMainWorld('posternShell', {
   checkUpdates: () => ipcRenderer.invoke('postern:update-check'),
   getShellPrefs: () => ipcRenderer.invoke('postern:shell-prefs'),
   setShellPrefs: (p) => ipcRenderer.invoke('postern:set-shell-prefs', { ...(p && 'autoLockMin' in p ? { autoLockMin: Number(p.autoLockMin) } : {}), ...(p && 'autoUpdate' in p ? { autoUpdate: p.autoUpdate === true } : {}) }),
+  notify: (title, body) => ipcRenderer.send('postern:notify', String(title ?? ''), String(body ?? '')),
   onCommand: (cb) => { const h = (_e, c) => { if (CMDS.has(c)) cb(c); }; ipcRenderer.on('postern:cmd', h); return () => ipcRenderer.removeListener('postern:cmd', h); },
 });

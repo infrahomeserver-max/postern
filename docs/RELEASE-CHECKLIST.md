@@ -43,6 +43,8 @@ Machine A and machine B, both on the same Wi-Fi or switch, each with its own Pos
 - [ ] A: choose This computer only. B can no longer connect; A's own `http://127.0.0.1:18080/...` still works.
 - [ ] A: tick Record device address (MAC): B's next call shows B's hardware address in the mock log (same Wi-Fi/switch only; macOS and Windows are untested).
 - [ ] A: set the mock port to one that is in use: Save shows "port in use" and the old port keeps working.
+- [ ] A: the chip in the status bar changes with the mode (grey this computer only, blue LAN, red INTERNET); the red bar and the window title appear only in Internet mode; after B calls, the chip shows "· 1 call" and its tooltip names B.
+- [ ] A: choose Internet for 1 hour: red bar with the end time; quit and reopen Postern: it comes back in Local network. A desktop notification appeared when internet access started (macOS and Windows: check the notification really shows).
 - [ ] Settings → Usage on A shows B's calls under Incoming; on B the calls to A under Outgoing.
 
 ## Record the result

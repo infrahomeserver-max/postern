@@ -3,6 +3,7 @@ import { api, docsChanged } from './api.js';
 import { NAME, VERSION } from './brand.js';
 import { useAppearance } from './theme.js';
 import { useStatus } from './status.js';
+import { NetProvider, NetChip, NetBanner, useNet } from './net.jsx';
 import { Logo, Icon, ToastProvider, ModuleLoading, Spinner, PasswordInput } from './ui.jsx';
 
 // Each module is a separate chunk: downloaded only the first time it is opened.
@@ -76,7 +77,8 @@ function AuthScreen({ onAuth, registration }) {
 }
 
 const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
-function StatusBar({ user }) {
+function RailDot() { const { mode } = useNet(); return mode === 'local' ? null : <i className={'netdot ' + mode} aria-hidden="true" />; }
+function StatusBar({ user, onNet }) {
   const { jobs, last } = useStatus(); const list = Object.values(jobs); const j = list[0];
   const total = list.reduce((a, x) => a + (x.total || 0), 0), done = list.reduce((a, x) => a + (x.done || 0), 0);
   const pct = total ? Math.min(100, Math.round((done / total) * 100)) : null;
@@ -89,6 +91,7 @@ function StatusBar({ user }) {
         {pct !== null && <span>{pct}% · {fmtBytes(done)} of {fmtBytes(total)}</span>}
       </> : <span>Ready</span>}
       <span className="grow" />
+      <NetChip onOpen={onNet} />
       {last && <span className="ellipsis" style={{ color: last.ok ? 'var(--ok)' : 'var(--err)' }}>{last.text}</span>}
       <span>{NAME} {VERSION}</span>
     </footer>);
@@ -122,6 +125,7 @@ export default function App() {
   }, [user]);
   useEffect(() => { try { window.posternShell?.setAuth(!!user); } catch { /* not the desktop app */ } }, [user]);
   const open = (id) => { setActive(id); setVisited(v => new Set(v).add(id)); localStorage.setItem('dh.module', id); };
+  const openNet = () => { try { localStorage.setItem('dh.settingsTab', 'sharing'); } catch { /* ignore */ } open('settings'); setTimeout(() => dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'sharing' })), 50); };
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); setVisited(new Set([active])); };
   const cmdRef = useRef(); cmdRef.current = (c) => {   // commands from the desktop app's native menu
     if (c.startsWith('nav:')) return open(c.slice(4));
@@ -136,25 +140,26 @@ export default function App() {
   return (
     <ToastProvider>
       {!user ? <AuthScreen onAuth={setUser} registration={registration} /> : (
-        <div className="shell">
+        <NetProvider><div className="shell">
           <nav className="rail" aria-label="Modules">
             <button className="logo" onClick={() => open('api')} title="Postern — go to Requests" aria-label="Postern home"><Logo s={20} /></button>
-            {MODULES.filter(m => m.id !== 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}</button>)}
+            {MODULES.filter(m => m.id !== 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}{m.id === 'mock' && <RailDot />}</button>)}
             <div className="grow" />
             {SOON.map(m => <button key={m.label} className="nav" disabled title={m.label + ' — coming soon'}><Icon n={m.icon} s={20} />{m.label}</button>)}
             {MODULES.filter(m => m.id === 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Settings (Ctrl+,)"><Icon n={m.icon} s={20} />{m.label}</button>)}
             <UserMenu user={user} logout={logout} openAccount={() => { try { localStorage.setItem('dh.settingsTab', 'account'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'account' })); }} />
           </nav>
           <div className="main">
+            <NetBanner onOpen={openNet} />
             <div className="content">
               {MODULES.filter(m => visited.has(m.id)).map(m => (
                 <div key={m.id} className={'module' + (active === m.id ? '' : ' hidden')}>
                   <Suspense fallback={<ModuleLoading />}><m.C active={active === m.id} user={user} /></Suspense>
                 </div>))}
             </div>
-            <StatusBar user={user} />
+            <StatusBar user={user} onNet={openNet} />
           </div>
-        </div>)}
+        </div></NetProvider>)}
     </ToastProvider>
   );
 }

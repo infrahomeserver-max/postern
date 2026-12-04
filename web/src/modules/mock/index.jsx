@@ -1,3 +1,4 @@
+import { MockNetBadge } from '../../net.jsx';
 import { useSidePanel, SideResizer, SideRestore } from '../../ui.jsx';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { api, useDocs, fmtBytes } from '../../api.js';
@@ -229,7 +230,7 @@ export default function MockModule({ active }) {
           {mocks.items === null ? <div className="skeleton" style={{ height: 40, margin: 4 }} /> : mocks.items.map(m => (
             <div key={m.id} className={'tree-item' + (sel === m.id ? ' active' : '')} onClick={() => setSel(m.id)} style={{ padding: '8px 8px' }}>
               <span className="dot" style={{ background: m.enabled === false ? 'var(--muted)' : 'var(--ok)' }} />
-              <div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">{m.name}</div><div className="muted" style={{ fontSize: 11 }}>{m.routes?.length || 0} routes</div></div></div>))}
+              <div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">{m.name}</div><div className="muted" style={{ fontSize: 11 }}>{m.routes?.length || 0} routes<MockNetBadge mock={m} /></div></div></div>))}
           <div className={'tree-item' + (sel === '__samples' ? ' active' : '')} onClick={() => setSel('__samples')} style={{ padding: '8px 8px', marginTop: 6 }}><Icon n="box" s={14} c="var(--accent2)" /><div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">Workday-Mock ERP</div><div className="muted" style={{ fontSize: 11 }}>dummy data · REST + SOAP</div></div></div>
           <div className={'tree-item' + (sel === '__network' ? ' active' : '')} onClick={() => setSel('__network')} style={{ padding: '8px 8px', marginTop: 6 }}><Icon n="globe" s={14} c="var(--accent2)" /><div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">On the network</div><div className="muted" style={{ fontSize: 11 }}>shared mocks · all machines</div></div></div>
           {mocks.items?.length === 0 && <div className="empty"><div><Icon n="server" s={28} c="var(--muted)" /><p>Fake an API while the real one is being built.</p></div></div>}

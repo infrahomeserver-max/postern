@@ -13,13 +13,14 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR, PORT as APP_PORT, BLOCK_PRIVATE } from './config.js';
 import { db, docs } from './db.js';
 import { httpError } from './auth.js';
-import { serveMock, rawBody, findByPath } from './mock.js';
+import { serveMock, rawBody, findByPath, calls } from './mock.js';
 import * as usage from './usage.js';
 import { parseNets, inNets, clientIp, isLoopback, isPrivateIp, isLocalOrPrivate, cleanPublicPath, normIp, macFor } from './netutil.js';
 
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version; } catch { return ''; } })();
 const FILE = path.join(DATA_DIR, 'public.json');
-const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, peers: [] };
+const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, peers: [] };
+const HOUR_MS = Number(process.env.POSTERN_INTERNET_UNIT_MS) > 0 ? Number(process.env.POSTERN_INTERNET_UNIT_MS) : 3_600_000; // overridable for tests only
 
 /* ---------------- settings (machine-level, one JSON file) ---------------- */
 function readFile() { try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { return { ...DEFAULTS }; } }
@@ -33,7 +34,7 @@ export function validateSettings(inp, cur = DEFAULTS) {
   const nets = parseNets(inp.allowedNets ?? cur.allowedNets); if (nets.error) throw httpError(400, nets.error);
   const trust = parseNets(inp.trustProxy ?? cur.trustProxy, { max: 10 }); if (trust.error) throw httpError(400, 'Trusted proxies: ' + trust.error);
   const out = { port, shareOnLan: inp.shareOnLan === undefined ? cur.shareOnLan : bool(inp.shareOnLan), allowedNets: nets.list, internetExposure: inp.internetExposure === undefined ? cur.internetExposure : bool(inp.internetExposure),
-    trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), peers: cur.peers };
+    trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), internetKeep: cur.internetKeep, peers: cur.peers };
   if (out.internetExposure && !out.shareOnLan) throw httpError(400, 'Internet exposure needs Share on LAN to be on first');
   return out;
 }
@@ -90,7 +91,7 @@ function gate(req, res, next) {
     if (isPrivateIp(ip)) { if (listed) scope = 'lan'; }
     else if (cfg.internetExposure && listed) scope = 'internet';
   }
-  if (!scope) { const a = adminId(); if (a) usage.recordBlocked(a); return res.status(403).type('json').send('{"error":"Not allowed from this address"}'); }
+  if (!scope) { blocked.push(Date.now()); if (blocked.length > 200) blocked.shift(); const a = adminId(); if (a) usage.recordBlocked(a); return res.status(403).type('json').send('{"error":"Not allowed from this address"}'); }
   req.mockScope = scope;
   const sec = Math.floor(Date.now() / 1000); const r = ipRate.get(ip) || { sec, n: 0 };
   if (r.sec !== sec) { r.sec = sec; r.n = 0; } r.n++; ipRate.set(ip, r); if (ipRate.size > 20000) ipRate.clear();
@@ -140,6 +141,7 @@ const closeServer = (server) => new Promise((r) => { if (!server) return r(); se
 const niceErr = (e) => e.code === 'EADDRINUSE' ? 'That port is already in use by another program' : e.code === 'EACCES' ? 'Not allowed to use that port (ports below 1024 need extra rights)' : e.message;
 
 export async function startPublic() {
+  if (cfg.internetExposure && !cfg.internetKeep) { cfg = { ...cfg, internetExposure: false }; compiled = compile(cfg); writeFile(cfg); console.log('Internet access was switched off at startup (it only lasts until Postern quits unless you chose to keep it).'); }
   try { const { host, server } = await listen(cfg); srv = server; status = { listening: true, host, port: cfg.port, error: null }; console.log(`Mock listener on http://${host}:${cfg.port}`); }
   catch (e) { status = { listening: false, host: null, port: cfg.port, error: niceErr(e) }; console.error('Mock listener could not start:', status.error); }
   await applyMdns().catch(() => {}); schedulePeers();
@@ -147,8 +149,22 @@ export async function startPublic() {
 export async function stopPublic() { await closeServer(srv); srv = null; await stopMdns(); clearInterval(peerTimer); }
 
 /** Admin applies new settings. The old listener keeps running until the new one is really up; on failure nothing changes. */
+/* ---- internet exposure is time-limited unless the owner asks to keep it: 1 hour (default), 8 hours, or until switched off ---- */
+let internetUntil = null, internetTimer = null, lastExpired = 0;
+const disarmInternet = () => { clearTimeout(internetTimer); internetTimer = null; internetUntil = null; };
+function armInternet(hours) {
+  disarmInternet(); if (!hours) return;
+  internetUntil = Date.now() + hours * HOUR_MS;
+  internetTimer = setTimeout(() => { lastExpired = Date.now(); applySettings({ internetExposure: false }).catch(() => {}); }, hours * HOUR_MS); internetTimer.unref();
+}
+function parseHours(h) {
+  if (h === undefined || h === null) return 1;
+  if (h !== 0 && h !== 1 && h !== 8) throw httpError(400, 'hours must be 1, 8 or 0 (until switched off)');
+  return h;
+}
 export async function applySettings(inp) {
   const next = validateSettings(inp, cfg);
+  const turningOn = next.internetExposure && !cfg.internetExposure; const hours = turningOn ? parseHours(inp?.hours) : null;
   const same = next.port === cfg.port && next.shareOnLan === cfg.shareOnLan && status.listening;
   if (!same) {
     const old = srv;
@@ -161,6 +177,8 @@ export async function applySettings(inp) {
       srv = fresh.server; status = { listening: true, host: fresh.host, port: next.port, error: null }; await closeServer(old);
     }
   }
+  if (!next.internetExposure) { next.internetKeep = false; disarmInternet(); }
+  else if (turningOn) { next.internetKeep = hours === 0; armInternet(hours); }
   cfg = next; compiled = compile(cfg); writeFile(cfg); sharedCache.at = 0;
   await applyMdns().catch(() => {}); schedulePeers();
   return { settings: getSettings(), status };
@@ -268,17 +286,36 @@ export function resolveMock(user, raw) {
 /* ---------------- HTTP API for the app (signed in) ---------------- */
 export const publicApi = Router();
 const mustAdmin = (req) => { if (req.user.id !== adminId()) throw httpError(403, 'Only the first account on this machine can change sharing settings'); };
-publicApi.get('/settings', (req, res) => res.json({ mode: modeOf(), settings: getSettings(), status, isAdmin: req.user.id === adminId(), mdnsError, defaults: DEFAULTS, appPort: APP_PORT }));
-publicApi.put('/settings', async (req, res) => { mustAdmin(req); const r = await applySettings(req.body); res.json({ ...r, mode: modeOf(), isAdmin: true, mdnsError }); });
+publicApi.get('/settings', (req, res) => res.json({ mode: modeOf(), internetUntil, settings: getSettings(), status, isAdmin: req.user.id === adminId(), mdnsError, defaults: DEFAULTS, appPort: APP_PORT }));
+publicApi.put('/settings', async (req, res) => { mustAdmin(req); const r = await applySettings(req.body); res.json({ ...r, mode: modeOf(), internetUntil, isAdmin: true, mdnsError }); });
+/* ---- live activity for the status indicator (counts only; callers' names only for your own mocks, or all for the admin) ---- */
+const ring = [], blocked = [];
+calls.on('call', (e) => { if (e.scope === 'app' || isLoopback(e.ip)) return; ring.push(e); if (ring.length > 300) ring.shift(); });
+publicApi.get('/activity', (req, res) => {
+  const uid = req.user.id, admin = uid === adminId(), since = Date.now() - 300_000;
+  const mine = docs.list(uid, 'mock'); const mode = modeOf();
+  const eligible = mine.filter((m) => m.shared === true && m.enabled !== false && m.publicPath);
+  const hasKey = (m) => (Array.isArray(m.keys) ? m.keys.length : 0) + (m.key ? 1 : 0) > 0 && m.requireKey === true;
+  const exposed = mode === 'internet' ? eligible.filter(hasKey).length : mode === 'lan' ? eligible.length : 0;
+  const recent = ring.filter((e) => e.t >= since && (admin || e.uid === uid));
+  const last = recent[recent.length - 1];
+  res.json({
+    mode, listening: status.listening, port: status.port, host: status.host, error: status.error, internetUntil, expiredAt: lastExpired || null, isAdmin: admin,
+    shared: eligible.length, exposed, unkeyed: mode === 'internet' ? eligible.length - eligible.filter(hasKey).length : 0,
+    recent: { calls: recent.length, callers: new Set(recent.map((e) => e.caller || e.ip)).size, blocked: admin ? blocked.filter((t) => t >= since).length : 0,
+      last: last ? { t: last.t, ip: last.ip, caller: last.caller, scope: last.scope } : null },
+    callers: [...new Set(recent.map((e) => e.caller || e.ip))].slice(0, 20),
+  });
+});
 /** One switch for who may connect: this computer only, the local network, or the internet. */
 publicApi.put('/mode', async (req, res) => {
   mustAdmin(req); const m = req.body?.mode;
   if (typeof m !== 'string' || !Object.hasOwn(MODES, m)) throw httpError(400, 'mode must be local, lan or internet');
-  const r = await applySettings(MODES[m]); res.json({ ...r, mode: modeOf(), isAdmin: true, mdnsError });
+  const r = await applySettings(m === 'internet' ? { ...MODES[m], hours: req.body.hours } : MODES[m]); res.json({ ...r, mode: modeOf(), internetUntil, isAdmin: true, mdnsError });
 });
 publicApi.get('/info', (req, res) => {
   const addrs = lanAddresses(); const host = machine();
-  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, version: VERSION });
+  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), internetUntil, isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, version: VERSION });
 });
 publicApi.post('/test', async (_req, res) => {
   const targets = [{ label: 'This computer', ip: '127.0.0.1' }, ...lanAddresses().map(a => ({ label: a.iface, ip: a.ip }))];

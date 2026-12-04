@@ -6,6 +6,9 @@ import { docs, db } from './db.js';
 import { httpError } from './auth.js';
 import { cleanPublicPath, cleanSystem, cleanLabel, cleanCaller } from './netutil.js';
 import * as usage from './usage.js';
+import { EventEmitter } from 'node:events';
+/** Emits 'call' for every request that reached a mock: { uid, mockId, ip, scope, caller, verified, status, t }. Used for the live activity indicator. */
+export const calls = new EventEmitter(); calls.setMaxListeners(20);
 
 const LOG_MAX = 100;
 const logs = new Map();      // mockId -> [entries]
@@ -233,6 +236,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: hdr, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
   record(id, entry);
   usage.recordIn(found.uid, { mockId: id, caller: caller || ip, bytesIn: inBytes, bytesOut: outBytes, status });
+  calls.emit('call', { t: Date.now(), uid: found.uid, mockId: id, ip, scope, caller: caller || null, verified: !!verified, status });
 }
 
 mockRouter.all(['/:id', '/:id/*rest'], (req, res) => serveMock(req, res, { id: req.params.id, rest: req.params.rest, ip: req.ip, scope: 'app' }));

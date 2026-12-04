@@ -39,7 +39,7 @@ textarea { resize: none; font-family: var(--mono); font-size: 12.5px; }
 .shell { display: flex; height: 100%; }
 .rail { width: 62px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; flex: none; }
 .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--logo-bg); box-shadow: inset 0 0 0 1px var(--logo-line); display: grid; place-items: center; margin-bottom: 10px; }
-.nav { width: 50px; padding: 7px 0 5px; border-radius: 10px; border: 0; background: none; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; }
+.nav { position: relative; width: 50px; padding: 7px 0 5px; border-radius: 10px; border: 0; background: none; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; }
 .nav:hover { background: var(--hover); color: var(--text); } .nav.active { background: var(--sel); color: color-mix(in srgb, var(--brand) 70%, var(--text)); } .nav:disabled { opacity: .35; cursor: default; background: none; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar { height: 44px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; padding: 0 14px; gap: 10px; flex: none; }
@@ -260,3 +260,15 @@ a[href], a[href] * { cursor: pointer !important; }
 .subtab:hover { color: var(--text); }
 .subtab.on { color: var(--text); border-bottom-color: var(--brand); font-weight: 600; }
 .upd-box { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* mock sharing indicator (0.1.2) */
+.netchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: 10px; padding: 1px 9px; font-size: 11.5px; cursor: pointer; }
+.netchip:hover { color: var(--text); }
+.netchip .ndot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.netchip.lan { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, var(--line)); } .netchip.lan .ndot { background: var(--info); }
+.netchip.internet { color: #fff; background: var(--err); border-color: var(--err); font-weight: 600; } .netchip.internet .ndot { background: #fff; animation: pulse 1.2s ease-in-out infinite; }
+.netchip.bad { color: var(--err); border-color: var(--err); } .netchip.bad .ndot { background: var(--err); }
+.netbanner { display: flex; align-items: center; gap: 12px; background: var(--err); color: #fff; padding: 4px 12px; font-size: 12px; flex: none; } .netbanner span { flex: 1; opacity: .95; } .netbanner .btn { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.4); color: #fff; }
+.mbadge { display: inline-block; font-size: 10px; line-height: 1.5; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+.mbadge.lan { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, var(--line)); } .mbadge.internet { color: #fff; background: var(--err); border-color: var(--err); } .mbadge.warn { color: var(--warn); border-color: var(--warn); }
+.nav .netdot { position: absolute; top: 6px; right: 12px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--panel); } .nav .netdot.lan { background: var(--info); } .nav .netdot.internet { background: var(--err); }
