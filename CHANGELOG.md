@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 - 2026-12-04
+- **Internet address you can copy and share.** Settings → Mock sharing → **Internet address** holds your public address and port. **Detect** looks up your public IP once, on request, through api.ipify.org; the Internet dialog can do it for you the first time (a tick box). Everything stays editable. Each shared mock shows its internet address with a Copy button, and **Copy share note** gives a ready-to-paste message (addresses and how to send the key, never the key).
+- **Copy buttons work in the desktop app.** The app shell refused all permissions, including writing to the clipboard, so every Copy button silently did nothing. It now allows only writing text from Postern's own pages; reading the clipboard stays blocked. Every Copy button also falls back to the older method and says honestly when copying was not possible.
+- The internet banner is a light tint with a red edge instead of solid red.
+- New `POST /api/public/detect-ip` (admin only); `GET /api/public/info` shows `publicHost`, `publicPort`, `publicBase`; `PUT /api/public/settings` accepts `publicHost` and `publicPort`; `PUT /api/public/mode` accepts `detectAddress`.
+
 ## 0.1.2 - 2026-12-04
 - **You can always see what is reachable:** a status-bar chip (this computer only / LAN / INTERNET, with a live call count), a dot on the Mocks icon, the mode in the window title, a red bar across the window while the internet can reach your mocks, and a marker next to each mock (private, shared, LAN, no key, internet).
 - **Internet access is time-limited:** you choose 1 hour (default), 8 hours or "until I switch it off". It switches itself off, and does not survive a restart unless you chose to keep it.

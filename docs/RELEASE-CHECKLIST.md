@@ -45,6 +45,8 @@ Machine A and machine B, both on the same Wi-Fi or switch, each with its own Pos
 - [ ] A: set the mock port to one that is in use: Save shows "port in use" and the old port keeps working.
 - [ ] A: the chip in the status bar changes with the mode (grey this computer only, blue LAN, red INTERNET); the red bar and the window title appear only in Internet mode; after B calls, the chip shows "· 1 call" and its tooltip names B.
 - [ ] A: choose Internet for 1 hour: red bar with the end time; quit and reopen Postern: it comes back in Local network. A desktop notification appeared when internet access started (macOS and Windows: check the notification really shows).
+- [ ] A: in Settings → Mock sharing, **Detect** fills in the internet address; edit the port and the link updates; every **Copy** button really puts text on the clipboard (paste it somewhere) in the desktop app on Linux, macOS and Windows.
+- [ ] A: with Internet on, a keyed mock shows its Internet address; **Copy share note** pastes a message with the addresses and no key.
 - [ ] Settings → Usage on A shows B's calls under Incoming; on B the calls to A under Outgoing.
 
 ## Record the result

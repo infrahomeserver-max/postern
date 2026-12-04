@@ -438,3 +438,38 @@ test('activity feed: counts for the indicator, privacy between accounts, nothing
   await a.req('PUT', '/public/settings', { shareOnLan: false, trustProxy: [] });
   const up = await fetch(S.base + '/api/public/activity', { method: 'GET', headers: { cookie: a.cookie } }); assert.equal(up.status, 401, 'a cookie from another server is not a session here');
 });
+
+test('public address: validated, editable, shown as a copyable base; detection only on request and only trusted answers', async () => {
+  let answer = '203.0.113.7'; let hits = 0;
+  const lookup = http.createServer((_q, r) => { hits++; r.writeHead(200, { 'content-type': 'text/plain' }); r.end(answer); });
+  await new Promise((r) => lookup.listen(0, '127.0.0.1', r)); cleanups.push(() => new Promise((r) => lookup.close(r)));
+  const s = await start({ env: { POSTERN_IPDETECT_URL: `http://127.0.0.1:${lookup.address().port}/` } });
+  const a = await new Client(s.base).register('addradmin'); const b = await new Client(s.base).register('addrother');
+  const info = async () => (await a.req('GET', '/public/info')).json;
+  assert.equal((await info()).publicBase, null); assert.equal((await info()).publicHost, '');
+  assert.equal(hits, 0, 'nothing is looked up unless asked');
+  const put = (body) => a.req('PUT', '/public/settings', body);
+  for (const h of ['http://1.2.3.4', '1.2.3.4:80', 'a b', 'x/y', 'user@host', '-bad.example', 'bad..example', '<script>', 'a'.repeat(300)]) assert.equal((await put({ publicHost: h })).status, 400, 'host ' + h);
+  for (const p of [-1, 70000, 1.5, 'x']) assert.equal((await put({ publicPort: p })).status, 400, 'port ' + p);
+  let r = await put({ publicHost: '  Mocks.Example.COM ' }); assert.equal(r.status, 200, r.text); assert.equal((await info()).publicBase, `http://mocks.example.com:${s.mock}`, 'defaults to the mock port');
+  r = await put({ publicPort: 8443 }); assert.equal((await info()).publicBase, 'http://mocks.example.com:8443');
+  r = await put({ publicPort: 80 }); assert.equal((await info()).publicBase, 'http://mocks.example.com', 'port 80 is left out');
+  r = await put({ publicHost: '2001:db8::1', publicPort: '' }); assert.equal((await info()).publicBase, `http://[2001:db8::1]:${s.mock}`);
+  r = await put({ publicHost: '' }); assert.equal((await info()).publicBase, null, 'can be cleared');
+  assert.equal((await a.req('GET', '/public/settings')).json.settings.port, s.mock, 'saving the address does not touch the listener');
+  assert.equal((await b.req('POST', '/public/detect-ip')).status, 403, 'admin only');
+  assert.equal((await new Client(s.base).req('POST', '/public/detect-ip')).status, 401);
+  r = await a.req('POST', '/public/detect-ip'); assert.equal(r.status, 200); assert.equal(r.json.ip, '203.0.113.7'); assert.equal(r.json.usable, true); assert.equal(hits, 1); assert.equal((await info()).publicHost, '', 'detect only reports; the app saves what the person accepts');
+  answer = '192.168.1.5'; r = await a.req('POST', '/public/detect-ip'); assert.equal(r.json.usable, false, 'a private answer is not a public address');
+  for (const bad of ['<html>nope</html>', 'x'.repeat(5000), '']) { answer = bad; r = await a.req('POST', '/public/detect-ip'); assert.equal(r.status, 502, 'answer ' + bad.slice(0, 10)); }
+  answer = '203.0.113.7';
+  // the Internet dialog's tick: look up once, only when nothing is set, and a failing lookup never blocks the switch
+  r = await a.req('PUT', '/public/mode', { mode: 'internet', hours: 1, detectAddress: true }); assert.equal(r.status, 200); assert.equal(r.json.detected, '203.0.113.7'); assert.equal((await info()).publicHost, '203.0.113.7');
+  const before = hits; await a.req('PUT', '/public/mode', { mode: 'lan' });
+  await put({ publicHost: 'mine.example.org' }); r = await a.req('PUT', '/public/mode', { mode: 'internet', hours: 1, detectAddress: true }); assert.equal(r.json.detected, null); assert.equal((await info()).publicHost, 'mine.example.org', 'a typed address is never overwritten'); assert.equal(hits, before, 'and nothing is looked up');
+  await put({ publicHost: '' }); await a.req('PUT', '/public/mode', { mode: 'lan' }); answer = 'garbage';
+  r = await a.req('PUT', '/public/mode', { mode: 'internet', hours: 1, detectAddress: true }); assert.equal(r.status, 200); assert.equal(r.json.mode, 'internet'); assert.equal(r.json.detected, null);
+  const wk = await (await get(s.mbase + '/.well-known/postern')).text(); assert.ok(!wk.includes('mine.example.org') && !wk.includes('203.0.113'), 'the address is never published by the listener');
+  await s.stop(); const s2 = await start({ data: s.data, env: { POSTERN_IPDETECT_URL: `http://127.0.0.1:${lookup.address().port}/` }, mock: s.mock });
+  const a2 = new Client(s2.base); a2.cookie = a.cookie; assert.equal((await a2.req('GET', '/public/info')).json.publicHost, '', 'cleared value persisted');
+});

@@ -68,8 +68,9 @@ function hardenSession(ses) {
     if (!ok && process.env.POSTERN_DEBUG) console.error('[blocked]', d.url);
     cb({ cancel: !ok });
   });
-  ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  ses.setPermissionCheckHandler(() => false);
+  // Everything is denied except writing text to the clipboard, and only for our own pages (the Copy buttons need it).
+  ses.setPermissionRequestHandler((_wc, perm, cb, details) => cb(perm === 'clipboard-sanitized-write' && String(details?.requestingUrl || '').startsWith(origin + '/')));
+  ses.setPermissionCheckHandler((_wc, perm, reqOrigin) => perm === 'clipboard-sanitized-write' && reqOrigin === origin);
   ses.setDevicePermissionHandler?.(() => false);
   ses.on('will-download', (_e, item) => { /* downloads stay user-initiated (Save As) */ item.setSaveDialogOptions?.({ title: 'Save file' }); });
 }

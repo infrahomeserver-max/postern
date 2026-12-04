@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { api, useDocs, fmtBytes } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
 import { pickFile } from '../../api.js';
+import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
 import Samples from './Samples.jsx';
 import { Sharing, OnNetwork } from './Sharing.jsx';
@@ -135,7 +136,7 @@ function Preview({ res, original }) {
   const cur = hits[at]; const box = useRef();
   useEffect(() => { if (cur) box.current?.querySelector('[data-hit="' + cur + '"]')?.scrollIntoView({ block: 'center' }); }, [cur, mode]);
   const mark = (line) => { if (!needle) return line; const out = []; let i = 0; const lo = line.toLowerCase(); for (;;) { const j = lo.indexOf(needle, i); if (j < 0) break; out.push(line.slice(i, j), <mark key={j}>{line.slice(j, j + needle.length)}</mark>); i = j + needle.length; } out.push(line.slice(i)); return out; };
-  const copy = async (ls, label) => { const t = ls.join('\n'); try { await navigator.clipboard.writeText(t); } catch { const ta = document.createElement('textarea'); ta.value = t; document.body.append(ta); ta.select(); try { document.execCommand('copy'); } catch { /* blocked */ } ta.remove(); } toast(label + ' copied', 'success'); };
+  const copy = (ls, label) => copyWithToast(ls.join('\n'), toast, label + ' copied');
   const selectPane = (side) => { const el = box.current?.querySelector('.cmp-pane[data-side="' + side + '"]'); if (!el) return; const r = document.createRange(); r.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); };
   const pane = (side, ls, other) => <pre className="code cmp-pane" data-side={side} tabIndex={0} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectPane(side); } }} onScroll={mode === 'cmp' ? (e) => { const o = box.current?.querySelectorAll('.cmp-pane')[side === 'm' ? 1 : 0]; if (o && Math.abs(o.scrollTop - e.target.scrollTop) > 1) { o.scrollTop = e.target.scrollTop; o.scrollLeft = e.target.scrollLeft; } } : undefined}>
     {ls.map((l, i) => <div key={i} data-hit={side + i} className={'cmp-line' + (aligned && l !== other[i] ? ' chg' : '') + (cur === side + i ? ' cur' : '')}><span className="ln">{i + 1}</span><span>{mark(l) || ' '}</span></div>)}</pre>;
@@ -216,7 +217,7 @@ export default function MockModule({ active }) {
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
   const addRoute = () => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...mock, routes: [...(mock.routes || []), r] }); setRsel(r.id); };
   const url = mock ? base(mock.id) : '';
-  const copy = (t, msg = 'Copied') => navigator.clipboard?.writeText(t).then(() => toast(msg, 'success'));
+  const copy = (t, msg = 'Copied') => copyWithToast(t, toast, msg);
   const rotate = async () => { if (!(await dlg.confirm('Generate a new access key?', 'Clients using the old key will get 401 until updated.', false))) return; const r = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }); mocks.setItems(p => p.map(x => x.id === mock.id ? { ...x, key: r.key, requireKey: true } : x)); toast('New key generated', 'success'); };
   const ordered = useMemo(() => mock?.routes || [], [mock]);
 

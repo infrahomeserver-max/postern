@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../api.js';
+import { copyWithToast } from '../../clip.js';
 import { Icon, Spinner } from '../../ui.jsx';
 import { ModeSwitch } from '../PublicServer.jsx';
 
@@ -33,10 +34,15 @@ export function Sharing({ mock, mocks, toast, dlg }) {
     catch (e) { setErr(e.message); }
   };
   const delKey = async (k) => { if (!(await dlg.confirm(`Delete key “${k.label}”?`, 'Anyone using it will get 401 until they have a new key.', true))) return; await api(`/mocks/${mock.id}/keys/${encodeURIComponent(k.label)}`, { method: 'DELETE' }); mocks.setItems((p) => p.map((x) => (x.id === mock.id ? { ...x, keys: (x.keys || []).filter((y) => y.label !== k.label) } : x))); };
-  const copy = (t, m = 'Copied') => navigator.clipboard?.writeText(t).then(() => toast(m, 'success'));
+  const copy = (t, m = 'Copied') => copyWithToast(t, toast, m);
   const host = info ? (info.mdnsName || info.addresses[0]?.ip || 'localhost') + ':' + info.port : '';
   const lanUrl = mock.publicPath && info ? `http://${host}/${mock.publicPath}` : '';
   const keys = mock.keys || [];
+  const netUrl = mock.publicPath && info?.publicBase ? `${info.publicBase}/${mock.publicPath}` : '';
+  const showNet = info?.mode === 'internet' && mock.shared && mock.publicPath && netUrl;
+  const note = () => [`${mock.name}${mock.system ? ' (' + mock.system + ')' : ''}`,
+    showNet ? `Internet: ${netUrl}` : null, lanUrl ? `Local network: ${lanUrl}` : null,
+    mock.requireKey ? 'Send your key in the header  X-Mock-Key: <your key>' : null, `In Postern: mock://${mock.publicPath}`].filter(Boolean).join('\n');
   return (
     <div style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)' }}>
       <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -48,6 +54,9 @@ export function Sharing({ mock, mocks, toast, dlg }) {
         <button className="btn sm" onClick={() => setOpen(!open)} aria-expanded={open}><Icon n="lock" s={12} />Keys ({keys.length + (mock.key ? 1 : 0)})</button>
         {lanUrl && <><code className="mono ellipsis grow" style={{ fontSize: 12, minWidth: 120 }} title={lanUrl}>{lanUrl}</code><button className="btn sm" onClick={() => copy(lanUrl, 'LAN address copied')}><Icon n="copy" s={12} />Copy</button><button className="btn sm" onClick={() => copy('mock://' + mock.publicPath, 'mock:// address copied')} title="Use this in a Postern request: it finds the mock for you">mock://</button></>}
       </div>
+      {showNet && <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}><span className="muted" style={{ fontSize: 12 }}>Internet address</span><code className="mono ellipsis grow" style={{ fontSize: 12, minWidth: 120 }} title={netUrl}>{netUrl}</code><button className="btn sm" onClick={() => copy(netUrl, 'Internet address copied')}><Icon n="copy" s={12} />Copy</button>{!mock.requireKey && <span className="err-text" style={{ fontSize: 12 }}>Turn on “Require key”: without it the internet is refused.</span>}</div>}
+      {info?.mode === 'internet' && mock.shared && mock.publicPath && !info.publicBase && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>To show the internet address, set it in Settings → Mock sharing → Internet address (Detect fills it in).</div>}
+      {mock.shared && mock.publicPath && info && info.mode !== 'local' && <div className="row" style={{ marginTop: 6 }}><button className="btn sm" onClick={() => copy(note(), 'Share note copied')} title="Name, addresses and how to send the key, ready to paste into a message (the key itself is not included)"><Icon n="copy" s={12} />Copy share note</button></div>}
       {mock.shared && !mock.publicPath && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Shared, but it needs a public path to appear in the list other computers see.</div>}
       {info && <div className="row" style={{ gap: 10, marginTop: 6, flexWrap: 'wrap' }}><span className="muted" style={{ fontSize: 12 }}>Who can connect</span><ModeSwitch mode={info.mode} admin={info.isAdmin} until={info.internetUntil} compact />
         <span className="muted" style={{ fontSize: 12 }}>{info.mode === 'local' ? (mock.shared ? 'Marked as shared, but only this computer can reach it right now.' : 'Only this computer can reach your mocks.') : mock.shared ? (mock.publicPath ? 'This mock is reachable as shown above.' : 'Add a public path so others can find it.') : 'Tick “Share this mock” to let others call it.'}</span></div>}
@@ -75,7 +84,7 @@ export function OnNetwork({ toast }) {
   const [d, setD] = useState(null); const [err, setErr] = useState('');
   const load = useCallback(() => api('/public/shared').then(setD).catch((e) => setErr(e.message)), []);
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
-  const copy = (t, m = 'Address copied') => navigator.clipboard?.writeText(t).then(() => toast(m, 'success'));
+  const copy = (t, m = 'Address copied') => copyWithToast(t, toast, m);
   if (!d) return <div className="empty grow">{err ? <span className="err-text">{err}</span> : <Spinner />}</div>;
   const here = `http://${d.machine}.local:${d.port}`; const group = (list) => { const g = new Map(); for (const m of list) (g.get(m.owner) || g.set(m.owner, []).get(m.owner)).push(m); return [...g]; };
   return (

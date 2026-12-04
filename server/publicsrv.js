@@ -7,6 +7,7 @@
 import express, { Router } from 'express';
 import http from 'node:http';
 import os from 'node:os';
+import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ import { parseNets, inNets, clientIp, isLoopback, isPrivateIp, isLocalOrPrivate,
 
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version; } catch { return ''; } })();
 const FILE = path.join(DATA_DIR, 'public.json');
-const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, peers: [] };
+const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, publicHost: '', publicPort: 0, peers: [] };
 const HOUR_MS = Number(process.env.POSTERN_INTERNET_UNIT_MS) > 0 ? Number(process.env.POSTERN_INTERNET_UNIT_MS) : 3_600_000; // overridable for tests only
 
 /* ---------------- settings (machine-level, one JSON file) ---------------- */
@@ -34,10 +35,37 @@ export function validateSettings(inp, cur = DEFAULTS) {
   const nets = parseNets(inp.allowedNets ?? cur.allowedNets); if (nets.error) throw httpError(400, nets.error);
   const trust = parseNets(inp.trustProxy ?? cur.trustProxy, { max: 10 }); if (trust.error) throw httpError(400, 'Trusted proxies: ' + trust.error);
   const out = { port, shareOnLan: inp.shareOnLan === undefined ? cur.shareOnLan : bool(inp.shareOnLan), allowedNets: nets.list, internetExposure: inp.internetExposure === undefined ? cur.internetExposure : bool(inp.internetExposure),
-    trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), internetKeep: cur.internetKeep, peers: cur.peers };
+    trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), internetKeep: cur.internetKeep, publicHost: inp.publicHost === undefined ? cur.publicHost : cleanHost(inp.publicHost), publicPort: inp.publicPort === undefined ? cur.publicPort : cleanPort(inp.publicPort), peers: cur.peers };
   if (out.internetExposure && !out.shareOnLan) throw httpError(400, 'Internet exposure needs Share on LAN to be on first');
   return out;
 }
+/** The name or IP people outside your network use to reach this computer (shown in the shareable address). Empty = not set. */
+export function cleanHost(v) {
+  const h = String(v ?? '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+  if (!h) return '';
+  if (h.length > 253 || /[\s/\\@?#<>"'`]/.test(h) || h.includes('://')) throw httpError(400, 'Public address must be a plain host name or IP address (no http://, port or path)');
+  if (net.isIP(h)) return h;
+  if (h.includes(':')) throw httpError(400, 'Put the port in the Port box, not in the address');
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(h)) throw httpError(400, 'That is not a valid host name or IP address');
+  return h;
+}
+export function cleanPort(v) {
+  if (v === '' || v === null || v === 0 || v === '0') return 0;
+  const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > 65535) throw httpError(400, 'Public port must be between 1 and 65535 (or empty to use the mock port)');
+  return n;
+}
+export const publicBase = (c = cfg) => (c.publicHost ? `http://${net.isIPv6(c.publicHost) ? `[${c.publicHost}]` : c.publicHost}${(c.publicPort || c.port) === 80 ? '' : ':' + (c.publicPort || c.port)}` : null);
+
+const IPDETECT = process.env.POSTERN_IPDETECT_URL || 'https://api.ipify.org';
+/** Asks one public service for the address the internet sees. Only ever runs when the person asks for it. */
+export async function detectPublicIp() {
+  let r; try { r = await fetch(IPDETECT, { signal: AbortSignal.timeout(6000), redirect: 'error', headers: { Accept: 'text/plain' } }); } catch { throw httpError(502, 'Could not reach the lookup service. Check your internet connection, or type the address yourself.'); }
+  if (!r.ok) throw httpError(502, 'The lookup service did not answer. Type the address yourself.');
+  const t = (await r.text()).slice(0, 100).trim();
+  if (!net.isIP(t)) throw httpError(502, 'The lookup service gave an unexpected answer. Type the address yourself.');
+  return t;
+}
+
 function normalizePeerUrl(u) {
   if (BLOCK_PRIVATE) throw httpError(403, 'Peers are disabled on this server (private addresses are blocked)');
   let x; try { x = new URL(String(u).trim()); } catch { throw httpError(400, 'Not a valid address (use http://host:port)'); }
@@ -311,11 +339,21 @@ publicApi.get('/activity', (req, res) => {
 publicApi.put('/mode', async (req, res) => {
   mustAdmin(req); const m = req.body?.mode;
   if (typeof m !== 'string' || !Object.hasOwn(MODES, m)) throw httpError(400, 'mode must be local, lan or internet');
-  const r = await applySettings(m === 'internet' ? { ...MODES[m], hours: req.body.hours } : MODES[m]); res.json({ ...r, mode: modeOf(), internetUntil, isAdmin: true, mdnsError });
+  let r = await applySettings(m === 'internet' ? { ...MODES[m], hours: req.body.hours } : MODES[m]);
+  let detected = null;
+  if (m === 'internet' && req.body.detectAddress === true && !cfg.publicHost) { // the person ticked the box: look up the public address once
+    try { const ip = await detectPublicIp(); if (!isPrivateIp(ip) && !isLoopback(ip)) { r = await applySettings({ publicHost: ip }); detected = ip; } } catch { /* optional; the address can be typed in later */ }
+  }
+  res.json({ ...r, mode: modeOf(), internetUntil, isAdmin: true, mdnsError, detected });
 });
 publicApi.get('/info', (req, res) => {
   const addrs = lanAddresses(); const host = machine();
-  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), internetUntil, isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, version: VERSION });
+  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), internetUntil, isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, publicHost: cfg.publicHost, publicPort: cfg.publicPort, publicBase: publicBase(), version: VERSION });
+});
+publicApi.post('/detect-ip', async (req, res) => {
+  mustAdmin(req); const ip = await detectPublicIp();
+  const shared = !isPrivateIp(ip) && !isLoopback(ip);
+  res.json({ ip, source: new URL(IPDETECT).host, usable: shared });
 });
 publicApi.post('/test', async (_req, res) => {
   const targets = [{ label: 'This computer', ip: '127.0.0.1' }, ...lanAddresses().map(a => ({ label: a.iface, ip: a.ip }))];

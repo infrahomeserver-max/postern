@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Modal, Tabs, KVEditor, Icon, useToast, Spinner } from '../../ui.jsx';
 import { uid, download, pickFile, api } from '../../api.js';
+import { copyWithToast } from '../../clip.js';
 import { execute, flatRequests, prepare, envToVars } from './engine.js';
 
 /* ---------- Environments ---------- */
@@ -78,7 +79,7 @@ export function CodeModal({ prepared, onClose }) {
   const [lang, setLang] = useState('curl'); const [code, setCode] = useState(''); const toast = useToast();
   useEffect(() => { import('./convert.js').then(m => setCode(m.codegen(lang, prepared))); }, [lang, prepared]);
   return (
-    <Modal wide title="Generate code" onClose={onClose} footer={<button className="btn" onClick={() => navigator.clipboard?.writeText(code).then(() => toast('Copied', 'success'))}><Icon n="copy" s={13} />Copy</button>}>
+    <Modal wide title="Generate code" onClose={onClose} footer={<button className="btn" onClick={() => copyWithToast(code, toast)}><Icon n="copy" s={13} />Copy</button>}>
       <Tabs value={lang} onChange={setLang} tabs={[{ id: 'curl', label: 'cURL' }, { id: 'fetch', label: 'JavaScript (fetch)' }, { id: 'python', label: 'Python (requests)' }]} />
       <pre className="code" style={{ background: 'var(--input)', borderRadius: 8, marginTop: 10, maxHeight: 360 }}>{code}</pre>
     </Modal>
