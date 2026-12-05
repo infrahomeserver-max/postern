@@ -2,8 +2,10 @@ import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { api, docsChanged } from './api.js';
 import { NAME, VERSION } from './brand.js';
 import { useAppearance } from './theme.js';
+import { loadUi } from './prefs.js';
 import { useStatus } from './status.js';
 import { NetProvider, NetChip, NetBanner, useNet } from './net.jsx';
+import { useUpdateState, UpdateProgress } from './update.jsx';
 import { Logo, Icon, ToastProvider, ModuleLoading, Spinner, PasswordInput } from './ui.jsx';
 
 // Each module is a separate chunk: downloaded only the first time it is opened.
@@ -11,8 +13,10 @@ const ApiTester = lazy(() => import('./modules/api/index.jsx'));
 const Sftp = lazy(() => import('./modules/sftp/index.jsx'));
 const Mock = lazy(() => import('./modules/mock/index.jsx'));
 const Settings = lazy(() => import('./modules/Settings.jsx'));
+const Home = lazy(() => import('./modules/Home.jsx'));
 
 const MODULES = [
+  { id: 'home', label: 'Home', icon: 'home', C: Home },
   { id: 'api', label: 'Requests', icon: 'api', C: ApiTester },
   { id: 'sftp', label: 'Transfer', icon: 'transfer', C: Sftp },
   { id: 'mock', label: 'Mocks', icon: 'mock', C: Mock },
@@ -77,15 +81,15 @@ function AuthScreen({ onAuth, registration }) {
 }
 
 const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
-function RailDot() { const { mode } = useNet(); return mode === 'local' ? null : <i className={'netdot ' + mode} aria-hidden="true" />; }
+function RailDot() { const { mode } = useNet(); return mode === 'local' || mode === 'off' ? null : <i className={'netdot ' + mode} aria-hidden="true" />; }
 function StatusBar({ user, onNet }) {
-  const { jobs, last } = useStatus(); const list = Object.values(jobs); const j = list[0];
+  const { jobs, last } = useStatus(); const upd = useUpdateState(); const list = Object.values(jobs); const j = list[0];
   const total = list.reduce((a, x) => a + (x.total || 0), 0), done = list.reduce((a, x) => a + (x.done || 0), 0);
   const pct = total ? Math.min(100, Math.round((done / total) * 100)) : null;
   return (
     <footer className="statusbar" role="status" aria-label="Status bar">
       <span className={'sdot' + (j ? ' busy' : '')} />
-      {j ? <>
+      {upd.text && upd.phase !== 'idle' ? <UpdateProgress st={upd} compact /> : j ? <>
         <span className="ellipsis" style={{ maxWidth: '40%' }}>{j.label}{list.length > 1 ? ` (+${list.length - 1} more)` : ''}</span>
         <span className={'sbar' + (pct === null ? ' ind' : '')}><div style={pct === null ? undefined : { width: pct + '%' }} /></span>
         {pct !== null && <span>{pct}% · {fmtBytes(done)} of {fmtBytes(total)}</span>}
@@ -100,13 +104,15 @@ function StatusBar({ user, onNet }) {
 export default function App() {
   const [user, setUser] = useState(undefined);
   const [registration, setReg] = useState(true);
-  const [active, setActive] = useState(() => localStorage.getItem('dh.module') || 'api');
+  // Postern opens on Home, or where you left off if you chose that in Settings → Interface.
+  const startModule = () => { const last = localStorage.getItem('dh.module'); return loadUi().startPage === 'last' && last && MODULES.some((m) => m.id === last) ? last : 'home'; };
+  const [active, setActive] = useState(startModule);
   useEffect(() => { // fetch other module chunks when the browser is idle, so switching is instant (they still mount lazily)
     const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1500));
     const h = idle(() => { import('./modules/sftp/index.jsx'); import('./modules/mock/index.jsx'); import('./modules/Settings.jsx'); });
     return () => (window.cancelIdleCallback || clearTimeout)(h);
   }, []);
-  const [visited, setVisited] = useState(() => new Set([localStorage.getItem('dh.module') || 'api']));
+  const [visited, setVisited] = useState(() => new Set([startModule()]));
   useAppearance();
   useEffect(() => { const beat = () => fetch('/api/ping').catch(() => {}); beat(); const iv = setInterval(beat, 30000); return () => clearInterval(iv); }, []); // keeps a desktop-mode server alive while the page is open
   useEffect(() => { api('/auth/me').then(r => { setUser(r.user); setReg(r.registration); }).catch(() => setUser(null)); }, []);
@@ -142,7 +148,7 @@ export default function App() {
       {!user ? <AuthScreen onAuth={setUser} registration={registration} /> : (
         <NetProvider><div className="shell">
           <nav className="rail" aria-label="Modules">
-            <button className="logo" onClick={() => open('api')} title="Postern — go to Requests" aria-label="Postern home"><Logo s={20} /></button>
+            <button className="logo" onClick={() => open('home')} title="Postern home" aria-label="Postern home"><Logo s={20} /></button>
             {MODULES.filter(m => m.id !== 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}{m.id === 'mock' && <RailDot />}</button>)}
             <div className="grow" />
             {SOON.map(m => <button key={m.label} className="nav" disabled title={m.label + ' — coming soon'}><Icon n={m.icon} s={20} />{m.label}</button>)}
@@ -154,7 +160,7 @@ export default function App() {
             <div className="content">
               {MODULES.filter(m => visited.has(m.id)).map(m => (
                 <div key={m.id} className={'module' + (active === m.id ? '' : ' hidden')}>
-                  <Suspense fallback={<ModuleLoading />}><m.C active={active === m.id} user={user} /></Suspense>
+                  <Suspense fallback={<ModuleLoading />}><m.C active={active === m.id} user={user} go={open} run={(c) => cmdRef.current(c)} openNet={openNet} /></Suspense>
                 </div>))}
             </div>
             <StatusBar user={user} onNet={openNet} />

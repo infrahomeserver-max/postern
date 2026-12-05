@@ -7,6 +7,7 @@ import { useAppearance, BRANDS, DEFAULTS } from '../theme.js';
 import { useUi, UI_DEFAULTS } from '../prefs.js';
 import PublicServer from './PublicServer.jsx';
 import Usage from './Usage.jsx';
+import { useUpdateState, UpdateProgress } from '../update.jsx';
 
 const Card = ({ icon, title, children }) => (
   <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 20, marginBottom: 16 }}>
@@ -138,6 +139,7 @@ function Interface() {
       <label>Zoom</label>
       <div className="row" style={{ gap: 10 }}><input type="range" min="80" max="150" step="5" value={u.zoom} onChange={(e) => set({ zoom: +e.target.value })} aria-label="Interface zoom" style={{ width: 220 }} /><b>{u.zoom}%</b><span className="muted">Scales the whole window.</span></div>
       <label>Density</label><div><Seg label="Density" value={u.density} onChange={(density) => set({ density })} options={[['comfortable', 'Comfortable'], ['compact', 'Compact']]} /></div>
+      <label>When Postern starts</label><div><Seg label="Start page" value={u.startPage === 'last' ? 'last' : 'home'} onChange={(startPage) => set({ startPage })} options={[['home', 'Open Home'], ['last', 'Where I left off']]} /></div>
       <label>Motion</label><div><Toggle label="Reduce animations" hint="(spinners and transitions stay minimal)" checked={u.reduceMotion} onChange={(reduceMotion) => set({ reduceMotion })} /></div>
       <span /><div><button type="button" className="btn sm" onClick={() => set({ zoom: UI_DEFAULTS.zoom, density: UI_DEFAULTS.density, reduceMotion: UI_DEFAULTS.reduceMotion })}>Reset</button></div>
     </div>);
@@ -163,7 +165,7 @@ const SHORTCUTS = [['Ctrl/⌘ + Enter', 'Send the request'], ['Ctrl/⌘ + S', 'S
 const Shortcuts = () => (<table className="kv" style={{ maxWidth: 560 }}><tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td style={{ width: 230 }}><code className="mono">{k}</code></td><td>{d}</td></tr>)}</tbody></table>);
 function About() {
   const shell = window.posternShell; const plat = /Mac/i.test(navigator.platform) ? '~/Library/Application Support/Postern' : /Win/i.test(navigator.platform) ? '%APPDATA%\\Postern' : '~/.local/share/postern';
-  const [pref, setPref] = useState(null); const [busy, setBusy] = useState(false); const [res, setRes] = useState('');
+  const [pref, setPref] = useState(null); const [busy, setBusy] = useState(false); const [res, setRes] = useState(''); const upd = useUpdateState();
   useEffect(() => { shell?.getShellPrefs?.().then(setPref).catch(() => {}); }, []); // eslint-disable-line
   const check = async () => {
     setBusy(true); setRes('');
@@ -175,7 +177,7 @@ function About() {
       <label>Version</label><b>{typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}</b>
       <label>Updates</label>
       {shell?.checkUpdates ? <div className="col" style={{ gap: 8 }}>
-        <div className="upd-box"><button className="btn" onClick={check} disabled={busy}>{busy ? 'Checking…' : 'Check for updates'}</button>{res && <span className="muted" role="status">{res}</span>}</div>
+        <div className="upd-box"><button className="btn" onClick={check} disabled={upd.active || (busy && !upd.text)}>{upd.active ? 'Updating…' : busy && !upd.text ? 'Checking…' : 'Check for updates'}</button>{upd.text ? <UpdateProgress st={upd} /> : res && <span className="muted" role="status">{res}</span>}</div>
         <Toggle label="Check automatically when Postern starts" hint="(at most once a day; it only contacts github.com)" checked={pref ? pref.autoUpdate : true} onChange={(autoUpdate) => { setPref({ ...(pref || {}), autoUpdate }); shell.setShellPrefs({ autoUpdate }); }} />
         <span className="muted">{pref?.canSelfUpdate ? 'When a new version exists you can install it from the dialog: it is downloaded, checked against its SHA-256 and installed with your system package manager. Your data is kept.' : 'When a new version exists, the dialog opens its download page (this copy was not installed from the .deb, so it cannot update itself).'}</span>
       </div> : <span className="muted">Update by running the installer again: <code className="mono">curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash</code></span>}

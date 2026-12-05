@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4 - 2026-12-05
+- **Home page.** Postern now opens on a landing page with tiles for every part (Requests, Transfer, Mocks, Settings), a mock server switch, quick actions and your recent requests. The Postern logo returns to it, and so does View → Home (Ctrl/⌘+Shift+H). Settings → Interface → *When Postern starts* can reopen the page you were on instead.
+- **Mock server Off.** A fourth choice next to This computer only / Local network / Internet: Off stops the mock listener and closes its port. It stays off after a restart. Mocks keep working on this computer at their classic address. The status bar chip, Settings, the mock editor and Home all show it.
+- **Updates show real progress.** Settings → About & updates and the status bar show downloading (with percentage), checking the download, waiting for your password, and the result. "Checking…" no longer hangs while an update installs. Before the system password prompt appears, Postern says what it is and why.
+- **A calmer password prompt.** The .deb now ships a small root-owned helper (`/usr/lib/postern/postern-update`) and a polkit entry, so the system prompt reads "Postern needs your permission to install an update" instead of a long `env … apt-get …` command. The helper re-checks the file (location, owner, no symlinks, SHA-256, package name) and installs a private copy. Older installs keep the previous command until they have updated once.
+- **Security alerts fixed.** Build-tool dependencies (tar, glob, minimatch, cross-spawn and others reached only through electron-builder) were updated or pinned to patched versions. `npm audit` now reports 0 vulnerabilities, including development tools. Nothing here is shipped in the app.
+- New `PUT /api/public/mode {mode:'off'}`; `PUT /api/public/settings` accepts `listen`.
+
 ## 0.1.3 - 2026-12-04
 - **Internet address you can copy and share.** Settings → Mock sharing → **Internet address** holds your public address and port. **Detect** looks up your public IP once, on request, through api.ipify.org; the Internet dialog can do it for you the first time (a tick box). Everything stays editable. Each shared mock shows its internet address with a Copy button, and **Copy share note** gives a ready-to-paste message (addresses and how to send the key, never the key).
 - **Copy buttons work in the desktop app.** The app shell refused all permissions, including writing to the clipboard, so every Copy button silently did nothing. It now allows only writing text from Postern's own pages; reading the clipboard stays blocked. Every Copy button also falls back to the older method and says honestly when copying was not possible.

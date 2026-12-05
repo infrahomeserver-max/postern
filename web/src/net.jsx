@@ -6,11 +6,12 @@ import { useToast } from './ui.jsx';
 const NetCtx = createContext(null);
 export const useNet = () => useContext(NetCtx) || { act: null, mode: 'local', refresh: () => {} };
 const BASE_TITLE = 'Postern — API, SOAP & SFTP workspace';
-export const MODE_LABEL = { local: 'This computer only', lan: 'Local network', internet: 'Internet' };
+export const MODE_LABEL = { off: 'Off', local: 'This computer only', lan: 'Local network', internet: 'Internet' };
 
 /** One line for the status bar. */
 export function chipText(a) {
   if (!a) return '';
+  if (a.mode === 'off') return 'Mock server: off';
   if (!a.listening) return 'Mock port not running';
   if (a.mode === 'internet') return `INTERNET · ${a.exposed} exposed`;
   if (a.mode === 'lan') return `LAN · ${a.exposed} shared`;
@@ -44,12 +45,13 @@ export function NetProvider({ children }) {
 const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s ago` : `${Math.round(s / 60)} min ago`; };
 export function tipText(a) {
   if (!a) return '';
-  const lines = [a.mode === 'internet' ? 'Reachable from the internet (mocks that require a key)' : a.mode === 'lan' ? 'Reachable from computers on your local network' : 'Only this computer can reach your mocks'];
-  lines.push(a.listening ? `Mock port ${a.port}` : `Not running: ${a.error || 'unknown error'}`);
-  if (a.mode !== 'local') lines.push(`${a.shared} shared mock${a.shared === 1 ? '' : 's'}${a.unkeyed ? `, ${a.unkeyed} without a key (not reachable from the internet)` : ''}`);
+  const netMode = a.mode === 'lan' || a.mode === 'internet';
+  const lines = [a.mode === 'off' ? 'The mock server is switched off. Mocks still work on this computer at their app address' : a.mode === 'internet' ? 'Reachable from the internet (mocks that require a key)' : a.mode === 'lan' ? 'Reachable from computers on your local network' : 'Only this computer can reach your mocks'];
+  if (a.mode !== 'off') lines.push(a.listening ? `Mock port ${a.port}` : `Not running: ${a.error || 'unknown error'}`);
+  if (netMode) lines.push(`${a.shared} shared mock${a.shared === 1 ? '' : 's'}${a.unkeyed ? `, ${a.unkeyed} without a key (not reachable from the internet)` : ''}`);
   if (a.internetUntil) lines.push(`Internet access ends ${new Date(a.internetUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
   else if (a.mode === 'internet') lines.push('Internet access stays on until you switch it off');
-  const r = a.recent; if (a.mode !== 'local') lines.push(r.calls ? `${r.calls} call${r.calls === 1 ? '' : 's'} from ${r.callers} caller${r.callers === 1 ? '' : 's'} in the last 5 minutes; last ${ago(r.last.t)} from ${r.last.caller || r.last.ip}` : 'No calls from other computers in the last 5 minutes');
+  const r = a.recent; if (netMode) lines.push(r.calls ? `${r.calls} call${r.calls === 1 ? '' : 's'} from ${r.callers} caller${r.callers === 1 ? '' : 's'} in the last 5 minutes; last ${ago(r.last.t)} from ${r.last.caller || r.last.ip}` : 'No calls from other computers in the last 5 minutes');
   if (r.blocked) lines.push(`${r.blocked} refused in the last 5 minutes`);
   return lines.join('\n');
 }
@@ -57,7 +59,7 @@ export function tipText(a) {
 /** The chip in the status bar. Click to open the settings page. */
 export function NetChip({ onOpen }) {
   const { act } = useNet(); if (!act) return null; const tone = chipTone(act);
-  return <button type="button" className={'netchip ' + tone} onClick={onOpen} title={tipText(act)} aria-label={'Mock sharing: ' + chipText(act)}><span className="ndot" />{chipText(act)}{act.mode !== 'local' && act.recent.calls > 0 ? ` · ${act.recent.calls} call${act.recent.calls === 1 ? '' : 's'}` : ''}</button>;
+  return <button type="button" className={'netchip ' + tone} onClick={onOpen} title={tipText(act)} aria-label={'Mock sharing: ' + chipText(act)}><span className="ndot" />{chipText(act)}{(act.mode === 'lan' || act.mode === 'internet') && act.recent.calls > 0 ? ` · ${act.recent.calls} call${act.recent.calls === 1 ? '' : 's'}` : ''}</button>;
 }
 
 /** A thin red bar across the window while the internet can reach the mocks. */
@@ -74,6 +76,7 @@ export function MockNetBadge({ mock }) {
   if (mock.enabled === false) return null;
   if (!mock.shared) return <span className="mbadge" title="Only this computer can call this mock">private</span>;
   if (!mock.publicPath) return <span className="mbadge warn" title="Shared, but it has no public path, so others cannot find it">no path</span>;
+  if (mode === 'off') return <span className="mbadge" title="Marked as shared, but the mock server is switched off">shared · off</span>;
   if (mode === 'local') return <span className="mbadge" title="Marked as shared, but the network mode is This computer only">shared · off</span>;
   if (mode === 'internet') return hasKey ? <span className="mbadge internet" title="Reachable from the internet with a key">internet</span> : <span className="mbadge lan" title="Reachable on the local network. Not reachable from the internet because it does not require a key">LAN · no key</span>;
   return <span className="mbadge lan" title="Reachable on the local network">LAN</span>;

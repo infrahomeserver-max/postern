@@ -47,6 +47,9 @@ Machine A and machine B, both on the same Wi-Fi or switch, each with its own Pos
 - [ ] A: choose Internet for 1 hour: red bar with the end time; quit and reopen Postern: it comes back in Local network. A desktop notification appeared when internet access started (macOS and Windows: check the notification really shows).
 - [ ] A: in Settings → Mock sharing, **Detect** fills in the internet address; edit the port and the link updates; every **Copy** button really puts text on the clipboard (paste it somewhere) in the desktop app on Linux, macOS and Windows.
 - [ ] A: with Internet on, a keyed mock shows its Internet address; **Copy share note** pastes a message with the addresses and no key.
+- [ ] Home: a fresh start opens on Home; the logo returns to it; Settings → Interface → "When Postern starts" works; the mock server switch on Home matches Settings.
+- [ ] Off: choose Off; `curl http://<A>:18080/` is refused; the chip says "Mock server: off"; a restart keeps it off; turning it back on works.
+- [ ] Updates (installed .deb, Ubuntu): from the *previous* release, check for updates: progress shows in About and the status bar; Postern explains the password prompt first. From 0.1.4 onward the system prompt should read "Postern needs your permission to install an update" (not a long apt-get command); cancelling it shows "nothing was installed".
 - [ ] Settings → Usage on A shows B's calls under Incoming; on B the calls to A under Outgoing.
 
 ## Record the result

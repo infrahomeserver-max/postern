@@ -38,7 +38,7 @@ The macOS and Windows builds are **not code-signed**, so the first launch shows 
 
 ## Using it
 
-Start Postern, create a local account (username + password; no email or phone number), and open **Requests** (API tester), **Transfer** (SFTP), **Mocks** or **Settings** from the left bar. **Mocks → Workday-Mock ERP → Add to my workspace** is a one-click way to try everything. The complete guide is **[docs/MANUAL.md](docs/MANUAL.md)**.
+Start Postern, create a local account (username + password; no email or phone number), and start from **Home**, or open **Requests** (API tester), **Transfer** (SFTP), **Mocks** or **Settings** from the left bar. **Mocks → Workday-Mock ERP → Add to my workspace** is a one-click way to try everything. The complete guide is **[docs/MANUAL.md](docs/MANUAL.md)**.
 
 ## Your data
 

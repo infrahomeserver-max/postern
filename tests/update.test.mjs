@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import test from 'node:test'; import assert from 'node:assert/strict'; import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 const u = createRequire(import.meta.url)('../electron/update.cjs');
@@ -47,4 +48,41 @@ test('latest(): validates the tag and only links to github.com', async () => {
   assert.deepEqual(await u.latest(mk({ tag_name: 'v2.0.0', html_url: 'https://github.com/x/y/releases/tag/v2.0.0' })), { tag: 'v2.0.0', version: '2.0.0', notesUrl: 'https://github.com/x/y/releases/tag/v2.0.0' });
   assert.match((await u.latest(mk({ tag_name: 'v2.0.0', html_url: 'https://evil.example/' }))).notesUrl, /^https:\/\/github\.com\//);
   await assert.rejects(u.latest(mk({ tag_name: 'nightly' })), /Unexpected release tag/); await assert.rejects(u.latest(mk({}, false, 403)), /403/);
+});
+
+test('install command: the polkit helper is used only when present, with a valid path and checksum', () => {
+  const sha = 'a'.repeat(64), deb = '/tmp/postern-update-Ab12/Postern-1.2.3-linux-amd64.deb', yes = () => true, no = () => false;
+  assert.deepEqual(u.installCommand(deb, { sha, exists: yes }), ['/usr/bin/pkexec', '/usr/lib/postern/postern-update', deb, sha]);
+  assert.equal(u.installCommand(deb, { sha, exists: no })[1], '/usr/bin/env', 'older installs without the helper keep the old command');
+  assert.equal(u.installCommand(deb, { exists: yes })[1], '/usr/bin/env', 'no checksum, no helper');
+  assert.equal(u.installCommand(deb, { sha: 'zz', exists: yes })[1], '/usr/bin/env');
+  for (const bad of ['/home/x/Postern-1.2.3-linux-amd64.deb', '/tmp/postern-update-Ab12/../x/Postern-1.2.3-linux-amd64.deb', '/tmp/postern-update-Ab12/evil.deb', '/tmp/postern-update-A b/Postern-1.2.3-linux-amd64.deb', '/tmp/postern-update-Ab12/Postern-1.2.3-linux-amd64.deb; rm -rf /'])
+    assert.equal(u.installCommand(bad, { sha, exists: yes })[1], '/usr/bin/env', bad);
+});
+
+const hasDpkg = spawnSync('dpkg-deb', ['--version']).status === 0;
+test('root helper re-checks the file before installing it', { skip: !hasDpkg && 'dpkg-deb not available' }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-')); const log = path.join(root, 'apt.log');
+  const stub = path.join(root, 'apt-get'); fs.writeFileSync(stub, `#!/bin/sh\necho "$@" >> '${log}'\nls -l "$3" >/dev/null || exit 9\n`, { mode: 0o755 });
+  const helper = path.join(root, 'postern-update'); fs.writeFileSync(helper, fs.readFileSync(new URL('../packaging/polkit/postern-update', import.meta.url), 'utf8').replace('/usr/bin/apt-get', stub), { mode: 0o755 });
+  const mkdeb = (pkg) => { const d = path.join(root, 'pkg-' + pkg); fs.mkdirSync(path.join(d, 'DEBIAN'), { recursive: true }); fs.writeFileSync(path.join(d, 'DEBIAN/control'), `Package: ${pkg}\nVersion: 1.0.0\nArchitecture: all\nMaintainer: t <t@example.com>\nDescription: t\n`); const out = path.join(root, pkg + '.deb'); assert.equal(spawnSync('dpkg-deb', ['--build', d, out]).status, 0); return out; };
+  const stage = (src) => { const dir = fs.mkdtempSync('/tmp/postern-update-'); const f = path.join(dir, 'Postern-1.0.0-linux-amd64.deb'); fs.copyFileSync(src, f); return { dir, f }; };
+  const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  const run = (args, env = { PKEXEC_UID: String(process.getuid()) }) => spawnSync('sh', [helper, ...args], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
+  const good = stage(mkdeb('postern')), other = stage(mkdeb('somethingelse')); const made = [good.dir, other.dir];
+  try {
+    assert.equal(run([]).status, 64); assert.equal(run([good.f]).status, 64);
+    assert.equal(run([good.f, sha(good.f)], {}).status, 64, 'refuses to run unless started through pkexec');
+    assert.equal(run([path.join(root, 'postern.deb'), sha(good.f)]).status, 64, 'only files in a postern-update temp folder');
+    assert.equal(run([good.f, 'nothex'.padEnd(64, 'z')]).status, 64);
+    assert.equal(run([good.f.replace('amd64', 'amd64; x'), sha(good.f)]).status, 64);
+    assert.equal(run([good.f, sha(good.f)], { PKEXEC_UID: String(process.getuid() + 1) }).status, 77, 'the file must belong to the person who asked');
+    assert.equal(run([good.f, '0'.repeat(64)]).status, 65, 'checksum must match');
+    assert.equal(run([other.f, sha(other.f)]).status, 65, 'only the postern package');
+    const link = path.join(good.dir, 'Postern-2.0.0-linux-amd64.deb'); fs.symlinkSync(good.f, link); assert.equal(run([link, sha(good.f)]).status, 66, 'symlinks refused');
+    assert.ok(!fs.existsSync(log), 'nothing was installed by any refusal');
+    const r = run([good.f, sha(good.f)]); assert.equal(r.status, 0, r.stderr);
+    const line = fs.readFileSync(log, 'utf8').trim(); assert.match(line, /^install -y \/var\/tmp\/postern-update\.[A-Za-z0-9]+\/update\.deb$/);
+    assert.ok(!fs.existsSync(line.split(' ').pop()), 'the private copy is removed afterwards');
+  } finally { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }); }
 });

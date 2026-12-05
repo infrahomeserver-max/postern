@@ -61,16 +61,24 @@ async function fetchPackage({ fetchFn, base, tag, arch, onProgress, tmpRoot = os
   await downloadTo(fetchFn, DL(base, tag, file), deb, onProgress);
   const got = await sha256File(deb);
   if (got !== want) { fs.rmSync(dir, { recursive: true, force: true }); throw new Error('Checksum mismatch: the download is damaged or was tampered with. Nothing was installed.'); }
-  return { dir, deb, file };
+  return { dir, deb, file, sha: got };
 }
 
 // The privileged step. A polkit dialog asks for the user's password; `dryRun` (tests) records the command instead.
-function installDeb(deb, { dryRun, run = execFile } = {}) {
-  const argv = ['/usr/bin/pkexec', '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive', '/usr/bin/apt-get', 'install', '-y', deb];
+// Packages from 0.1.4 on ship a small root-owned helper and a polkit entry, so the password prompt reads "Postern needs your
+// permission to install an update" instead of a long command line. Older installs fall back to calling apt-get directly.
+const HELPER = '/usr/lib/postern/postern-update';
+const DEB_PATH = /^\/(var\/)?tmp\/postern-update-[A-Za-z0-9]+\/Postern-[0-9][0-9A-Za-z.\-]*-linux-(amd64|arm64)\.deb$/;
+function installCommand(deb, { sha, helper = HELPER, exists = fs.existsSync } = {}) {
+  if (sha && /^[0-9a-f]{64}$/.test(sha) && DEB_PATH.test(deb) && exists(helper)) return ['/usr/bin/pkexec', helper, deb, sha];
+  return ['/usr/bin/pkexec', '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive', '/usr/bin/apt-get', 'install', '-y', deb];
+}
+function installDeb(deb, { dryRun, run = execFile, sha, helper, exists } = {}) {
+  const argv = installCommand(deb, { sha, helper, exists });
   if (dryRun) { fs.writeFileSync(dryRun, argv.join(' ') + '\n'); return Promise.resolve({ code: 0 }); }
   return new Promise((res) => run(argv[0], argv.slice(1), { timeout: 15 * 60 * 1000 }, (err, _o, stderr) => res({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stderr: String(stderr || '').slice(-600) })));
 }
 // pkexec exit codes: 126 = the user dismissed the password dialog, 127 = no authentication agent / not authorised
-const explainInstall = (r) => (r.code === 0 ? '' : r.code === 126 ? 'The password prompt was cancelled, so nothing was installed.' : r.code === 127 ? 'This desktop has no password prompt available for installing packages.' : 'The package manager reported an error.' + (r.stderr ? '\n\n' + r.stderr : ''));
+const explainInstall = (r) => (r.code === 0 ? '' : r.code === 126 ? 'The password prompt was cancelled, so nothing was installed.' : r.code === 127 ? 'This desktop has no password prompt available for installing packages.' : r.code === 65 ? 'The downloaded file did not match the checked copy, so nothing was installed.' : 'The package manager reported an error.' + (r.stderr ? '\n\n' + r.stderr : ''));
 
-module.exports = { REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };
+module.exports = { HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };
