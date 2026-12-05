@@ -17,7 +17,7 @@ export function chipText(a) {
   if (a.mode === 'lan') return `LAN · ${a.exposed} shared`;
   return 'Mocks: this computer only';
 }
-export const chipTone = (a) => (!a ? 'off' : !a.listening ? 'bad' : a.mode === 'internet' ? 'internet' : a.mode === 'lan' ? 'lan' : 'off');
+export const chipTone = (a) => (!a ? 'off' : a.mode === 'off' ? 'off' : !a.listening ? 'bad' : a.mode === 'internet' ? 'internet' : a.mode === 'lan' ? 'lan' : 'off');
 
 const alertsOn = () => { try { return localStorage.getItem('dh.notify') !== '0'; } catch { return true; } };   // on unless switched off in Settings
 const notify = (title, body) => { if (!alertsOn()) return; try { if (window.posternShell?.notify) window.posternShell.notify(title, body); else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body }); } catch { /* not allowed here */ } };
