@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5 - 2026-12-05
+- **The update dialog says what is new.** It lists the main changes of the new version (taken from the release notes) before you choose Install, Release notes or Later.
+- **Release pages have real notes.** They now come from this changelog instead of an empty auto-generated list.
+- **A failed password step is explained honestly.** The message no longer claims there is "no password prompt"; it says the password was not accepted or the desktop could not show its window, and gives the exact command to install the downloaded, checked package yourself.
+
 ## 0.1.4 - 2026-12-05
 - **Home page.** Postern now opens on a landing page with tiles for every part (Requests, Transfer, Mocks, Settings), a mock server switch, quick actions and your recent requests. The Postern logo returns to it, and so does View → Home (Ctrl/⌘+Shift+H). Settings → Interface → *When Postern starts* can reopen the page you were on instead.
 - **Mock server Off.** A fourth choice next to This computer only / Local network / Internet: Off stops the mock listener and closes its port. It stays off after a restart. Mocks keep working on this computer at their classic address. The status bar chip, Settings, the mock editor and Home all show it.

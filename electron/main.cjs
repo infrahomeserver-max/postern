@@ -155,7 +155,7 @@ async function checkForUpdates(manual) {
   const self = canSelf();
   const buttons = self ? ['Install update', 'Release notes', manual ? 'Later' : 'Skip this version'] : ['Open download page', 'Release notes', manual ? 'Later' : 'Skip this version'];
   const r = await dialog.showMessageBox(parent, { type: 'info', title: 'Update available', message: `Postern ${rel.version} is available`, buttons, defaultId: 0, cancelId: 2,
-    detail: `You have ${cur}.\n\n` + (self ? 'The update is downloaded from GitHub, checked against its published SHA-256, and installed with your system\'s package manager (you will be asked for your password). Your data is kept and Postern restarts afterwards.'
+    detail: `You have ${cur}.\n\n` + (rel.notes ? `What's new in ${rel.version}:\n${rel.notes}\n\n` : '') + (self ? 'The update is downloaded from GitHub, checked against its published SHA-256, and installed with your system\'s package manager (you will be asked for your password). Your data is kept and Postern restarts afterwards.'
       : 'Download the installer for your system from the release page and run it. Your data is kept.') });
   if (r.response === 1) { openExternal(rel.notesUrl); return { status: 'available', version: rel.version }; }
   if (r.response === 2) { if (!manual) writeConf({ ...readConf(), skipVersion: rel.tag }); return { status: 'available', version: rel.version }; }
