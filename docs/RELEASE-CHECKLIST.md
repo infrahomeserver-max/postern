@@ -54,3 +54,5 @@ Machine A and machine B, both on the same Wi-Fi or switch, each with its own Pos
 
 ## Record the result
 Note the OS version and build number you tested in the release notes ("tested on macOS 15 arm64, Windows 11 23H2").
+
+- [ ] After a release, download the `.deb` and run `dpkg-deb -c Postern-*-linux-amd64.deb | grep -E "postern-update|polkit"`: both the helper and its `.policy` must be listed (the packaging script checks this too).

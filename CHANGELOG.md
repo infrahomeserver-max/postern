@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8 - 2026-12-06
+- **The update helper is really in the package now.** The .deb that was published (0.1.4 to 0.1.7) was built by a script that left out the small helper and its polkit policy, so the calmer password window never appeared and updates fell back to the long apt prompt. The packaging script now installs both and fails the build if either is missing.
+- **A failed update says why.** The dialog adds the last line the system printed and the exit code, next to the command to install the checked package yourself.
+- Updating from 0.1.7 to 0.1.8 still uses the old prompt (the helper arrives with 0.1.8). Updates after that use the new one.
+
 ## 0.1.7 - 2026-12-06
 - **A Guide inside the app.** Help → Guide (F1), the Guide button in the bar, or Home. Searchable help pages for requests, mocks, sharing, transfers, backups and troubleshooting, plus six short walkthroughs (first request, mock from a sample, share on the network, share over the internet safely, the sample ERP, backup). Each step with a screen to visit has a "Take me there" button.
 - **A short welcome tour** opens once on first start (skip it any time; replay it from the Guide or Help → Welcome tour).

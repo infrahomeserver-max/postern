@@ -92,4 +92,7 @@ function installDeb(deb, { dryRun, run = execFile, sha, helper, exists } = {}) {
 // pkexec exit codes: 126 = the user dismissed the password dialog, 127 = no authentication agent / not authorised
 const explainInstall = (r) => (r.code === 0 ? '' : r.code === 126 ? 'The password prompt was cancelled, so nothing was installed.' : r.code === 127 ? 'The administrator password was not accepted, or this desktop could not show a password window. Nothing was installed.' : r.code === 65 ? 'The downloaded file did not match the checked copy, so nothing was installed.' : 'The package manager reported an error.' + (r.stderr ? '\n\n' + r.stderr : ''));
 
-module.exports = { formatNotes, HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };
+// The last line the system printed, for the failure dialog (so a problem on one computer can be diagnosed). Plain characters only, short.
+const technicalNote = (r) => { const l = String(r?.stderr || '').split('\n').map((x) => x.replace(/[^\x20-\x7e]/g, '').trim()).filter(Boolean).pop() || ''; return l ? `System message: ${l.slice(0, 160)} (exit code ${r.code})` : `Exit code ${r?.code}`; };
+
+module.exports = { technicalNote, formatNotes, HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };

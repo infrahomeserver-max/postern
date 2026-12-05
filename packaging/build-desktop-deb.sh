@@ -10,10 +10,13 @@ VER="$(node -p "require('$ROOT/package.json').version")"
 [ -x "$SRC/postern" ] || { echo "no app in $SRC"; exit 1; }
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
-install -d "$STAGE/opt/Postern" "$STAGE/DEBIAN" "$STAGE/usr/share/applications" "$STAGE/usr/share/doc/postern" "$STAGE/usr/share/icons/hicolor/512x512/apps"
+install -d "$STAGE/usr/lib/postern" "$STAGE/usr/share/polkit-1/actions" "$STAGE/opt/Postern" "$STAGE/DEBIAN" "$STAGE/usr/share/applications" "$STAGE/usr/share/doc/postern" "$STAGE/usr/share/icons/hicolor/512x512/apps"
 cp -a "$SRC/." "$STAGE/opt/Postern/"
 install -m 0644 "$HERE/deb/apparmor-profile" "$STAGE/opt/Postern/resources/apparmor-profile"
 chmod 0755 "$STAGE/opt/Postern/postern" "$STAGE/opt/Postern/chrome-sandbox"
+# The update helper and its polkit policy: what lets "Install update" show one short, plainly named password window.
+install -m 0755 "$ROOT/packaging/polkit/postern-update" "$STAGE/usr/lib/postern/postern-update"
+install -m 0644 "$ROOT/packaging/polkit/io.github.infrahomeservermax.postern.update.policy" "$STAGE/usr/share/polkit-1/actions/io.github.infrahomeservermax.postern.update.policy"
 install -m 0644 "$ROOT/packaging/electron/icon.png" "$STAGE/usr/share/icons/hicolor/512x512/apps/postern.png"
 cat > "$STAGE/usr/share/applications/postern.desktop" <<'DESK'
 [Desktop Entry]
@@ -62,4 +65,7 @@ PY
 dpkg-deb -I "$FILE" >/dev/null
 dpkg-deb --fsys-tarfile "$FILE" | tar -t >/dev/null          # full decompression of the data
 test "$(dpkg-deb -c "$FILE" | wc -l)" -gt 500
+LIST="$(dpkg-deb -c "$FILE")"                                  # the update helper must really be inside (it was missing from 0.1.4-0.1.7)
+echo "$LIST" | grep -Eq -- '^-rwxr-xr-x (0/0|root/root) +[0-9]+ [^ ]+ [^ ]+ \./usr/lib/postern/postern-update$' || { echo "update helper missing or not root-owned and executable"; exit 1; }
+echo "$LIST" | grep -Eq -- '^-rw-r--r-- (0/0|root/root) +[0-9]+ [^ ]+ [^ ]+ \./usr/share/polkit-1/actions/io\.github\.infrahomeservermax\.postern\.update\.policy$' || { echo "polkit policy missing"; exit 1; }
 echo "built and verified: $FILE ($(du -h "$FILE" | cut -f1))"

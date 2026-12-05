@@ -101,3 +101,17 @@ test('a rejected or unavailable password is explained honestly', () => {
   assert.match(u.explainInstall({ code: 127 }), /password was not accepted, or .* could not show a password window/);
   assert.match(u.explainInstall({ code: 126 }), /cancelled/);
 });
+
+test('failure dialog carries the last system line, plain and short', () => {
+  assert.equal(u.technicalNote({ code: 127, stderr: 'noise\nError executing command as another user: Not authorized\n' }), 'System message: Error executing command as another user: Not authorized (exit code 127)');
+  assert.equal(u.technicalNote({ code: 1, stderr: '' }), 'Exit code 1');
+  assert.ok(u.technicalNote({ code: 1, stderr: 'x'.repeat(500) + '\u0007\u001b[31m' }).length < 220);
+  assert.ok(!/[\u0000-\u001f]/.test(u.technicalNote({ code: 1, stderr: 'a\u0007b\u001b[0m' })));
+});
+test('the released .deb is built by build-desktop-deb.sh and must ship the update helper and policy (missing in 0.1.4-0.1.7)', async () => {
+  const fs = await import('node:fs'); const sh = fs.readFileSync(new URL('../packaging/build-desktop-deb.sh', import.meta.url), 'utf8');
+  assert.match(sh, /install -m 0755 "\$ROOT\/packaging\/polkit\/postern-update" "\$STAGE\/usr\/lib\/postern\/postern-update"/);
+  assert.match(sh, /usr\/share\/polkit-1\/actions\/io\.github\.infrahomeservermax\.postern\.update\.policy/);
+  assert.match(sh, /update helper missing or not root-owned and executable/);
+  assert.match(fs.readFileSync(new URL('../packaging/polkit/io.github.infrahomeservermax.postern.update.policy', import.meta.url), 'utf8'), /exec\.path">\/usr\/lib\/postern\/postern-update</);
+});
