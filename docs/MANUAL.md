@@ -22,6 +22,8 @@ On first launch choose **Create account** and enter a username and password (at 
 - Change your password in **Settings → Account**. Sign out from the menu (File → Sign out now, Ctrl/Cmd+L).
 
 ## 2. The workspace
+Postern has a built-in **Guide** (Help → Guide, F1 in the desktop app, the Guide button in the bar, or on Home): searchable help pages, short walkthroughs with "Take me there" buttons, and the welcome tour, which opens once on first start and can be replayed from the Guide.
+
 Postern opens on **Home**: tiles for every part, a switch for the mock server, quick actions and your recent requests. The Postern logo (and Ctrl/⌘+Shift+H) takes you back to it; Settings → Interface → *When Postern starts* can reopen the page you were on instead. The bar on the left switches between **Home**, **Requests** (API tester), **Transfer** (SFTP), **Mocks** and **Settings**. Each opens as its own area with its own tabs; the bottom bar shows the version and connection state.
 
 ## 3. API Tester

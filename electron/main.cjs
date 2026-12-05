@@ -226,6 +226,7 @@ function buildMenu() {
       { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'reload' }, ...(!app.isPackaged ? [{ role: 'toggleDevTools' }] : [])] },
     { role: 'windowMenu' },
     { label: 'Help', submenu: [
+      inApp('Guide', 'nav:guide', 'F1'), inApp('Welcome tour', 'tour'), { type: 'separator' },
       inApp('Keyboard shortcuts', 'shortcuts', 'CmdOrCtrl+/'), { type: 'separator' },
       { label: 'User manual', click: () => openExternal(REPO + '/blob/main/docs/MANUAL.md') },
       { type: 'separator' },
