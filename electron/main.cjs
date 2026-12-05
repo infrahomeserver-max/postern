@@ -135,6 +135,9 @@ const canSelf = () => upd.canSelfUpdate() || (!!process.env.POSTERN_UPDATE_DRYRU
 const updBase = process.env.POSTERN_UPDATE_BASE || '';            // tests point this at a local server
 const updFetch = (url, init = {}) => session.fromPartition('postern-update').fetch(url, { ...init, headers: { 'User-Agent': 'Postern/' + app.getVersion(), Accept: 'application/vnd.github+json, */*' } });
 let updating = false;
+// What the update is doing right now, shown inside the app (Settings → About and the status bar). Text only.
+let updState = { phase: 'idle' };
+function setUpdState(st) { updState = { ...st }; try { if (win && !win.isDestroyed()) win.webContents.send('postern:update-state', updState); } catch { /* window gone */ } }
 async function checkForUpdates(manual) {
   if (updating) return { status: 'busy' };
   const parent = win || undefined; let rel;
@@ -160,23 +163,32 @@ async function checkForUpdates(manual) {
   return installUpdate(rel);
 }
 async function installUpdate(rel) {
-  updating = true; const parent = win || undefined; let pkg;
-  const progress = (f) => { try { win.setProgressBar(f); win.setTitle(`Postern - downloading update ${Math.round(f * 100)}%`); } catch { /* window gone */ } };
+  updating = true; const parent = win || undefined; let pkg; const version = rel.version;
+  const progress = (f) => { try { win.setProgressBar(f); win.setTitle(`Postern - downloading update ${Math.round(f * 100)}%`); } catch { /* window gone */ } setUpdState({ phase: f >= 1 ? 'verifying' : 'downloading', version, pct: Math.round(f * 100) }); };
+  const reset = () => { try { win.setProgressBar(-1); win.setTitle('Postern'); } catch { /* ignore */ } };
   try {
+    setUpdState({ phase: 'downloading', version, pct: 0 });
     pkg = await upd.fetchPackage({ fetchFn: updFetch, base: updBase, tag: rel.tag, arch: process.arch, onProgress: progress });
-    try { win.setProgressBar(-1); win.setTitle('Postern'); } catch { /* ignore */ }
-    const res = await upd.installDeb(pkg.deb, { dryRun: process.env.POSTERN_UPDATE_DRYRUN || '' });
+    reset();
+    // Say what the system password prompt will look like before it appears, so it is not mistaken for something else.
+    const go = await dialog.showMessageBox(parent, { type: 'info', title: 'Ready to install', message: `Postern ${version} is downloaded and checked`, buttons: ['Continue', 'Cancel'], defaultId: 0, cancelId: 1,
+      detail: 'The file came from the official Postern release on GitHub and its SHA-256 fingerprint matches the published one.\n\nNext, your system asks for your administrator password so it can install it. That window is from your system, not from Postern: it says "Authentication Required" and may name the downloaded file in a temporary folder. Postern never sees your password.\n\nYour data is kept and Postern restarts afterwards.' });
+    if (go.response !== 0) { fs.rmSync(pkg.dir, { recursive: true, force: true }); setUpdState({ phase: 'cancelled', version }); return { status: 'cancelled', version }; }
+    setUpdState({ phase: 'authorizing', version });
+    const res = await upd.installDeb(pkg.deb, { dryRun: process.env.POSTERN_UPDATE_DRYRUN || '', sha: pkg.sha });
     if (res.code !== 0) {
-      const r = await dialog.showMessageBox(parent, { type: 'warning', message: 'The update was not installed', detail: upd.explainInstall(res) + `\n\nThe downloaded package was checked and is kept at:\n${pkg.deb}\n\nYou can install it yourself:  sudo apt install ${pkg.deb}`, buttons: ['OK', 'Copy command'], defaultId: 0, cancelId: 0 });
+      setUpdState({ phase: 'failed', version, message: upd.explainInstall(res).split('\n')[0] });
+      const r = await dialog.showMessageBox(parent, { type: 'warning', message: 'The update was not installed', detail: upd.explainInstall(res) + `\n\nThe downloaded package was checked and is kept at:\n${pkg.deb}\n\nYou can install it yourself with:\nsudo apt install ${pkg.deb}`, buttons: ['OK', 'Copy the command'], defaultId: 0 });
       if (r.response === 1) require('electron').clipboard.writeText(`sudo apt install ${pkg.deb}`);
       return { status: 'failed', error: upd.explainInstall(res) };
     }
     fs.rmSync(pkg.dir, { recursive: true, force: true });
-    await dialog.showMessageBox(parent, { type: 'info', message: `Postern ${rel.version} is installed`, detail: 'Postern will restart now.', buttons: ['Restart'] });
+    setUpdState({ phase: 'installed', version });
+    await dialog.showMessageBox(parent, { type: 'info', message: `Postern ${version} is installed`, detail: 'Postern will restart now.', buttons: ['Restart'] });
     if (!process.env.POSTERN_UPDATE_DRYRUN) { quitting = true; stopServer(); app.relaunch(); app.exit(0); }
-    return { status: 'installed', version: rel.version };
+    return { status: 'installed', version };
   } catch (e) {
-    try { win.setProgressBar(-1); win.setTitle('Postern'); } catch { /* ignore */ }
+    reset(); setUpdState({ phase: 'failed', version, message: String(e.message || e).split('\n')[0] });
     await dialog.showMessageBox(parent, { type: 'error', message: 'The update failed', detail: String(e.message || e) + '\n\nNothing was installed. You can try again later or use the installer from the release page.', buttons: ['OK'] });
     return { status: 'failed', error: String(e.message || e) };
   } finally { updating = false; }
@@ -208,7 +220,7 @@ function buildMenu() {
       isMac ? { role: 'close' } : { role: 'quit' }] },
     { role: 'editMenu' },
     { label: 'View', submenu: [
-      inApp('Requests', 'nav:api', 'CmdOrCtrl+1'), inApp('Transfer (SFTP)', 'nav:sftp', 'CmdOrCtrl+2'), inApp('Mock servers', 'nav:mock', 'CmdOrCtrl+3'), { type: 'separator' },
+      inApp('Home', 'nav:home', 'CmdOrCtrl+Shift+H'), inApp('Requests', 'nav:api', 'CmdOrCtrl+1'), inApp('Transfer (SFTP)', 'nav:sftp', 'CmdOrCtrl+2'), inApp('Mock servers', 'nav:mock', 'CmdOrCtrl+3'), { type: 'separator' },
       inApp('Show / hide side panel', 'toggleSide', 'CmdOrCtrl+B', { registerAccelerator: false }), inApp('Focus the URL bar', 'focusUrl', 'CmdOrCtrl+K', { registerAccelerator: true }),
       { type: 'separator' },
       { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'reload' }, ...(!app.isPackaged ? [{ role: 'toggleDevTools' }] : [])] },
@@ -253,6 +265,7 @@ app.whenReady().then(async () => {
     if (r.response === 0) { app.relaunch(); quitting = true; app.exit(0); }
     return { ok: true };
   });
+  ipcMain.handle('postern:update-get-state', (e) => (win && e.sender === win.webContents ? updState : null));
   ipcMain.handle('postern:update-check', async (e) => { if (!win || e.sender !== win.webContents) return null; return checkForUpdates(true); });
   ipcMain.handle('postern:shell-prefs', (e) => { if (!win || e.sender !== win.webContents) return null; const c = readConf(); return { autoLockMin: lockMinutes(), autoUpdate: c.autoUpdate !== false, canSelfUpdate: canSelf() }; });
   ipcMain.handle('postern:set-shell-prefs', (e, p) => {

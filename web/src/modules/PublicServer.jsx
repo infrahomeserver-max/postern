@@ -24,6 +24,7 @@ const lines = (s) => String(s || '').split(/[\n,]+/).map((x) => x.trim()).filter
 
 
 export const MODES = [
+  ['off', 'Off', 'The mock server is stopped: nothing listens on the mock port. Mocks still work on this computer at their app address (Base URL in each mock). Turn it on only when you need a shared address.'],
   ['local', 'This computer only', 'Nobody else can reach your mocks.'],
   ['lan', 'Local network', 'Computers on your Wi-Fi or office network can call mocks you share.'],
   ['internet', 'Internet', 'Also reachable from public addresses, but only mocks that require a key. You must forward the port on your router.'],
@@ -95,7 +96,7 @@ export default function PublicServer() {
   }, []);
   useEffect(() => { load().catch((e) => setErr(e.message)); }, [load]);
   if (!st || !f || !info) return <p className="muted">{err || 'Loading…'}</p>;
-  const admin = st.isAdmin; const live = st.status; const mode = st.mode; const lan = mode !== 'local';
+  const admin = st.isAdmin; const live = st.status; const mode = st.mode; const lan = mode === 'lan' || mode === 'internet'; const off = mode === 'off';
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const dirty = JSON.stringify(f) !== JSON.stringify(formOf(st.settings));
   const save = async () => {
@@ -124,7 +125,7 @@ export default function PublicServer() {
     <Block title="My network" hint="How other computers reach the mocks on this one.">
       <div className="form" style={{ maxWidth: 640 }}>
         <label>Who can connect</label><ModeSwitch mode={mode} admin={admin} until={st.internetUntil} onDone={() => load().then(() => setTest(null))} />
-        <label>Status</label><span><span className="dot" style={{ background: live.listening ? 'var(--ok)' : 'var(--err, #e5484d)', display: 'inline-block', marginRight: 6 }} />{live.listening ? <>Listening on <code className="mono">{live.host === '0.0.0.0' ? 'all networks' : 'this computer only'}</code>, port <b className="mono">{live.port}</b></> : <span className="err-text">Not running: {live.error}</span>}</span>
+        <label>Status</label><span><span className="dot" style={{ background: off ? 'var(--muted, #888)' : live.listening ? 'var(--ok)' : 'var(--err, #e5484d)', display: 'inline-block', marginRight: 6 }} />{off ? <span>Switched off. Nothing listens on port <b className="mono">{live.port}</b>.</span> : live.listening ? <>Listening on <code className="mono">{live.host === '0.0.0.0' ? 'all networks' : 'this computer only'}</code>, port <b className="mono">{live.port}</b></> : <span className="err-text">Not running: {live.error}</span>}</span>
         <label>This computer</label><span><b>{info.machine}</b> <span className="muted">{info.mdnsName ? `(${info.mdnsName})` : ''}</span></span>
         <label>Addresses</label><div className="col" style={{ gap: 4 }}>{info.addresses.length ? info.addresses.map((a) => <span key={a.ip}><code className="mono">{a.ip}</code> <span className="muted">{a.iface}{a.private ? '' : ' · public address'}</span></span>) : <span className="muted">No network connection found</span>}</div>
         <label>Base address</label><div className="col" style={{ gap: 4 }}>{names.map((n) => <span key={n} className="row" style={{ gap: 6 }}><code className="mono">{n}</code><button className="btn sm ghost" onClick={() => copy(n)} aria-label={'Copy ' + n}><Icon n="copy" s={12} /></button></span>)}
@@ -142,7 +143,7 @@ export default function PublicServer() {
           {pubMsg && <span className={pubMsg.err ? 'err-text' : 'muted'} role={pubMsg.err ? 'alert' : 'status'}>{pubMsg.text}</span>}
         </div>
         <label>Shared mocks</label><span>{info.sharedCount} <span className="muted">(a mock is listed when it is shared and has a public path)</span></span>
-        <span /><div className="row" style={{ gap: 8 }}><button className="btn" onClick={runTest} disabled={test === 'running'}>Test my address</button></div>
+        <span /><div className="row" style={{ gap: 8 }}><button className="btn" onClick={runTest} disabled={test === 'running' || off} title={off ? 'Turn the mock server on first' : undefined}>Test my address</button></div>
         {Array.isArray(test) && <><span /><div className="col" style={{ gap: 4 }} role="status">{test.map((t) => <span key={t.ip}><span style={{ color: t.ok ? 'var(--ok)' : 'var(--err, #e5484d)' }}>{t.ok ? '✓' : '✗'}</span> <code className="mono">{t.ip}</code> <span className="muted">{t.label}</span> {t.ok ? `${t.ms} ms` : <span className="err-text">{t.error}</span>}</span>)}
           {test.some((t) => !t.ok && t.ip !== '127.0.0.1') && <span className="muted">{lan ? `If it still fails, the firewall may block the port. On Ubuntu: sudo ufw allow ${info.port}/tcp` : 'Choose “Local network” above first: until then only this computer can reach the mocks.'}</span>}</div></>}
         {typeof test === 'string' && test !== 'running' && <><span /><span className="err-text" role="alert">{test}</span></>}

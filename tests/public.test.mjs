@@ -18,8 +18,8 @@ async function start({ data, app, mock, env = {} } = {}) {
   app ||= await freePort(); mock ||= await freePort(); data ||= fs.mkdtempSync(path.join(os.tmpdir(), 'pub-test-'));
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: ROOT, env: { ...process.env, DEVHUB_DATA: data, PORT: String(app), POSTERN_MOCK_PORT: String(mock), HOST: '127.0.0.1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
-  for (let i = 0; i < 100 && !(/Postern listening/.test(out) && /Mock listener/.test(out)); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.ok(/Mock listener on/.test(out), 'listener did not start: ' + out);
+  for (let i = 0; i < 100 && !(/Postern listening/.test(out) && /Mock listener|Mock server is switched off/.test(out)); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(/Mock listener on|Mock server is switched off/.test(out), 'listener did not start: ' + out);
   const s = { child, app, mock, data, base: `http://127.0.0.1:${app}`, mbase: `http://127.0.0.1:${mock}`, log: () => out,
     stop: () => new Promise((r) => { child.once('exit', r); child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 4000).unref(); }) };
   servers.push(s); return s;
@@ -472,4 +472,32 @@ test('public address: validated, editable, shown as a copyable base; detection o
   const wk = await (await get(s.mbase + '/.well-known/postern')).text(); assert.ok(!wk.includes('mine.example.org') && !wk.includes('203.0.113'), 'the address is never published by the listener');
   await s.stop(); const s2 = await start({ data: s.data, env: { POSTERN_IPDETECT_URL: `http://127.0.0.1:${lookup.address().port}/` }, mock: s.mock });
   const a2 = new Client(s2.base); a2.cookie = a.cookie; assert.equal((await a2.req('GET', '/public/info')).json.publicHost, '', 'cleared value persisted');
+});
+
+test('mock server Off: the port is closed, it stays off across restarts, and every way back on works', async () => {
+  const s = await start(); const a = await new Client(s.base).register('offadmin');
+  const open = (port) => new Promise((r) => { const c = net.connect(port, '127.0.0.1'); c.once('connect', () => { c.destroy(); r(true); }); c.once('error', () => r(false)); });
+  const act = async () => (await a.req('GET', '/public/activity')).json;
+  assert.equal(await open(s.mock), true, 'on by default (this computer only)'); assert.equal((await act()).mode, 'local');
+  let r = await a.req('PUT', '/public/mode', { mode: 'off' }); assert.equal(r.status, 200, r.text); assert.equal(r.json.mode, 'off'); assert.equal(r.json.status.listening, false); assert.equal(r.json.status.error, null);
+  assert.equal(await open(s.mock), false, 'nothing listens while off');
+  const ac = await act(); assert.equal(ac.mode, 'off'); assert.equal(ac.listening, false); assert.equal(ac.error, null);
+  assert.equal((await a.req('GET', '/public/settings')).json.settings.listen, false);
+  r = await a.req('POST', '/public/test'); assert.equal(r.status, 200); assert.ok(r.json.results.length > 0 && r.json.results.every((x) => !x.ok), 'the address test finds nothing listening');
+  assert.equal((await a.req('PUT', '/public/settings', { shareOnLan: true })).status, 400, 'sharing needs the server on');
+  assert.equal((await a.req('PUT', '/public/settings', { internetExposure: true, shareOnLan: true })).status, 400);
+  assert.equal((await a.req('PUT', '/public/settings', { port: s.mock + 1 })).status, 200, 'settings can still be edited while off'); assert.equal(await open(s.mock + 1), false);
+  await a.req('PUT', '/public/settings', { port: s.mock });
+  const home = await get(s.base + '/api/docs/settings', { headers: { cookie: a.cookie } }); assert.ok(home.status < 500, 'the app itself is unaffected');
+  assert.equal((await a.req('PUT', '/public/mode', { mode: 'off' })).status, 200, 'switching off twice is fine');
+  await s.stop(); const s2 = await start({ data: s.data, mock: s.mock }); const a2 = new Client(s2.base); a2.cookie = a.cookie;
+  assert.equal((await a2.req('GET', '/public/activity')).json.mode, 'off', 'stays off after a restart'); assert.equal(await open(s.mock), false);
+  for (const m of ['local', 'lan']) { r = await a2.req('PUT', '/public/mode', { mode: m }); assert.equal(r.status, 200, r.text); assert.equal(r.json.status.listening, true, m); assert.equal(await open(s.mock), true, m); await a2.req('PUT', '/public/mode', { mode: 'off' }); assert.equal(await open(s.mock), false); }
+  r = await a2.req('PUT', '/public/mode', { mode: 'internet', hours: 1 }); assert.equal(r.status, 200); assert.ok(r.json.internetUntil, 'internet from off starts its timer'); assert.equal(await open(s.mock), true);
+  r = await a2.req('PUT', '/public/mode', { mode: 'off' }); assert.equal(r.json.mode, 'off'); assert.equal(r.json.internetUntil, null, 'off cancels the internet timer'); assert.equal((await a2.req('GET', '/public/settings')).json.settings.internetKeep, false);
+  assert.equal((await a2.req('PUT', '/public/mode', { mode: 'nonsense' })).status, 400);
+  // turning on while another program holds the port: refused, and it stays off
+  const blocker = net.createServer().listen(s.mock, '127.0.0.1'); await new Promise((r) => blocker.once('listening', r)); cleanups.push(() => new Promise((r) => blocker.close(r)));
+  r = await a2.req('PUT', '/public/mode', { mode: 'local' }); assert.equal(r.status, 409); assert.match(r.text, /already in use/);
+  assert.equal((await a2.req('GET', '/public/activity')).json.mode, 'off', 'a failed switch-on leaves it off'); assert.equal((await a2.req('GET', '/public/activity')).json.error, null);
 });

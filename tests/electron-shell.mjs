@@ -54,7 +54,7 @@ const dump = () => JSON.parse(fs.readFileSync(path.join(DATA, 'menu.json'), 'utf
 let d0 = dump();
 const visF = () => fs.readFileSync(path.join(DATA, 'menu.json.vis'), 'utf8');
 check('menu: no menu bar at all on the sign-in page', d0.length === 0 && visF() === 'false', [d0.length, visF()]);
-const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'checkUpdates,getPort,getShellPrefs,notify,onCommand,setAuth,setPort,setShellPrefs', sh);
+const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'checkUpdates,getPort,getShellPrefs,getUpdateState,notify,onCommand,onUpdateState,setAuth,setPort,setShellPrefs', sh);
 
 const nres = await ev(`(() => { try { const n = window.posternShell.notify; for (let i = 0; i < 12; i++) n('Postern: test ' + i, 'x'.repeat(500) + '\\u0000'); n(5, null); n({}, []); n(undefined); return 'ok'; } catch (e) { return 'threw ' + e.message; } })()`);
 check('notification bridge takes text only, shortens it and ignores junk and floods without crashing', nres === 'ok' && (await ev('document.readyState')) === 'complete', nres);
@@ -79,9 +79,11 @@ check('shell prefs: set auto sign-out and update check; reject a bad value', (aw
 await ev(`window.posternShell.setShellPrefs({autoLockMin:0,autoUpdate:true}); 1`);
 const dl = () => (fs.existsSync(DLOG) ? fs.readFileSync(DLOG, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
 let u = await ev(`window.posternShell.checkUpdates()`); check('update: same version reports up to date', u?.status === 'uptodate' && dl().at(-1)?.message === 'Postern is up to date', [u, dl()]);
-updMode = 'new'; fs.rmSync(DLOG, { force: true }); u = await ev(`window.posternShell.checkUpdates()`);
+updMode = 'new'; fs.rmSync(DLOG, { force: true }); await ev(`window.__ph = []; window.posternShell.onUpdateState((s) => window.__ph.push(s.phase + (s.version ? ':' + s.version : ''))); 1`); u = await ev(`window.posternShell.checkUpdates()`);
 const ran = fs.existsSync(DRY) ? fs.readFileSync(DRY, 'utf8') : '';
 check('update: newer version is offered, downloaded, verified and handed to apt through pkexec', u?.status === 'installed' && dl()[0]?.message === 'Postern 9.9.9 is available' && dl()[0].buttons[0] === 'Install update' && /pkexec .*apt-get install -y .*postern-update-.*Postern-9\.9\.9-linux-/.test(ran), [u, dl(), ran]);
+const ph = await ev(`window.__ph`); check('update: the app is told each step (download, check, password, installed) with the version', ['downloading:9.9.9', 'verifying:9.9.9', 'authorizing:9.9.9', 'installed:9.9.9'].every((x) => ph.includes(x)) && ph.indexOf('authorizing:9.9.9') > ph.indexOf('verifying:9.9.9'), ph);
+check('update: the password prompt is explained in the app first', dl().some((d) => /downloaded and checked/.test(d.message || '') && /Authentication Required/.test(d.detail || '') && d.buttons?.[0] === 'Continue'), dl());
 check('update: after a successful install the temporary download is removed', !fs.existsSync(ran.trim().split(' ').pop()), ran);
 updMode = 'bad'; fs.rmSync(DRY, { force: true }); fs.rmSync(DLOG, { force: true }); u = await ev(`window.posternShell.checkUpdates()`);
 check('update: a checksum mismatch installs nothing', u?.status === 'failed' && !fs.existsSync(DRY) && /Nothing was installed/.test(JSON.stringify(dl())) && /Checksum mismatch/.test(u.error), [u, dl()]);

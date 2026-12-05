@@ -20,7 +20,7 @@ import { parseNets, inNets, clientIp, isLoopback, isPrivateIp, isLocalOrPrivate,
 
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version; } catch { return ''; } })();
 const FILE = path.join(DATA_DIR, 'public.json');
-const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, publicHost: '', publicPort: 0, peers: [] };
+const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, listen: true, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, publicHost: '', publicPort: 0, peers: [] };
 const HOUR_MS = Number(process.env.POSTERN_INTERNET_UNIT_MS) > 0 ? Number(process.env.POSTERN_INTERNET_UNIT_MS) : 3_600_000; // overridable for tests only
 
 /* ---------------- settings (machine-level, one JSON file) ---------------- */
@@ -34,9 +34,10 @@ export function validateSettings(inp, cur = DEFAULTS) {
   if (port === APP_PORT) throw httpError(400, `Port ${port} is used by the app itself; pick another one`);
   const nets = parseNets(inp.allowedNets ?? cur.allowedNets); if (nets.error) throw httpError(400, nets.error);
   const trust = parseNets(inp.trustProxy ?? cur.trustProxy, { max: 10 }); if (trust.error) throw httpError(400, 'Trusted proxies: ' + trust.error);
-  const out = { port, shareOnLan: inp.shareOnLan === undefined ? cur.shareOnLan : bool(inp.shareOnLan), allowedNets: nets.list, internetExposure: inp.internetExposure === undefined ? cur.internetExposure : bool(inp.internetExposure),
+  const out = { port, listen: inp.listen === undefined ? cur.listen !== false : bool(inp.listen), shareOnLan: inp.shareOnLan === undefined ? cur.shareOnLan : bool(inp.shareOnLan), allowedNets: nets.list, internetExposure: inp.internetExposure === undefined ? cur.internetExposure : bool(inp.internetExposure),
     trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), internetKeep: cur.internetKeep, publicHost: inp.publicHost === undefined ? cur.publicHost : cleanHost(inp.publicHost), publicPort: inp.publicPort === undefined ? cur.publicPort : cleanPort(inp.publicPort), peers: cur.peers };
   if (out.internetExposure && !out.shareOnLan) throw httpError(400, 'Internet exposure needs Share on LAN to be on first');
+  if (!out.listen && (out.shareOnLan || out.internetExposure)) throw httpError(400, 'The mock server is switched off. Turn it on first.');
   return out;
 }
 /** The name or IP people outside your network use to reach this computer (shown in the shareable address). Empty = not set. */
@@ -79,8 +80,8 @@ let cfg = readFile();
 let compiled = compile(cfg);
 function compile(c) { return { allow: parseNets(c.allowedNets).bl, allowAny: !c.allowedNets.length, trusted: c.trustProxy.length ? parseNets(c.trustProxy).bl : null }; }
 export const getSettings = () => ({ ...cfg });
-export const modeOf = (c = cfg) => (!c.shareOnLan ? 'local' : c.internetExposure ? 'internet' : 'lan');
-const MODES = { local: { shareOnLan: false, internetExposure: false, announce: false }, lan: { shareOnLan: true, internetExposure: false }, internet: { shareOnLan: true, internetExposure: true } };
+export const modeOf = (c = cfg) => (c.listen === false ? 'off' : !c.shareOnLan ? 'local' : c.internetExposure ? 'internet' : 'lan');
+const MODES = { off: { listen: false, shareOnLan: false, internetExposure: false, announce: false }, local: { listen: true, shareOnLan: false, internetExposure: false, announce: false }, lan: { listen: true, shareOnLan: true, internetExposure: false }, internet: { listen: true, shareOnLan: true, internetExposure: true } };
 
 /* ---------------- helpers ---------------- */
 const adminId = () => { const r = db.prepare('SELECT MIN(id) AS id FROM users').get(); return r?.id == null ? null : Number(r.id); };
@@ -170,6 +171,7 @@ const niceErr = (e) => e.code === 'EADDRINUSE' ? 'That port is already in use by
 
 export async function startPublic() {
   if (cfg.internetExposure && !cfg.internetKeep) { cfg = { ...cfg, internetExposure: false }; compiled = compile(cfg); writeFile(cfg); console.log('Internet access was switched off at startup (it only lasts until Postern quits unless you chose to keep it).'); }
+  if (cfg.listen === false) { status = { listening: false, host: null, port: cfg.port, error: null }; console.log('Mock server is switched off (Settings → Mock sharing).'); await applyMdns().catch(() => {}); schedulePeers(); return; }
   try { const { host, server } = await listen(cfg); srv = server; status = { listening: true, host, port: cfg.port, error: null }; console.log(`Mock listener on http://${host}:${cfg.port}`); }
   catch (e) { status = { listening: false, host: null, port: cfg.port, error: niceErr(e) }; console.error('Mock listener could not start:', status.error); }
   await applyMdns().catch(() => {}); schedulePeers();
@@ -193,10 +195,15 @@ function parseHours(h) {
 export async function applySettings(inp) {
   const next = validateSettings(inp, cfg);
   const turningOn = next.internetExposure && !cfg.internetExposure; const hours = turningOn ? parseHours(inp?.hours) : null;
-  const same = next.port === cfg.port && next.shareOnLan === cfg.shareOnLan && status.listening;
+  const wantListen = next.listen !== false;
+  const same = next.port === cfg.port && next.shareOnLan === cfg.shareOnLan && wantListen === (cfg.listen !== false) && (!wantListen || status.listening);
   if (!same) {
-    const old = srv;
-    if (old && status.port === next.port) { // same port, different bind address: the old socket must go first
+    const old = srv; const before = status;
+    if (!wantListen) { srv = null; await closeServer(old); status = { listening: false, host: null, port: next.port, error: null }; }
+    else if (!old) { // coming from Off, or the listener never came up
+      try { const f = await listen(next); srv = f.server; status = { listening: true, host: f.host, port: next.port, error: null }; }
+      catch (e) { status = before; throw httpError(409, niceErr(e)); }
+    } else if (status.port === next.port) { // same port, different bind address: the old socket must go first
       await closeServer(old); srv = null;
       try { const f = await listen(next); srv = f.server; status = { listening: true, host: f.host, port: next.port, error: null }; }
       catch (e) { try { const f = await listen(cfg); srv = f.server; status = { listening: true, host: f.host, port: cfg.port, error: null }; } catch { status = { listening: false, host: null, port: cfg.port, error: niceErr(e) }; } throw httpError(409, niceErr(e)); }
@@ -280,7 +287,7 @@ async function applyMdns() {
 /* ---------------- mock:// addresses (used by the request sender) ---------------- */
 /** mock://<public path>[/sub][?query]  or  mock://<machine>@<public path>...  ->  a real URL for the signed-in user. */
 export function resolveMock(user, raw) {
-  if (!status.listening) throw httpError(503, 'The mock listener is not running' + (status.error ? ': ' + status.error : ''));
+  if (!status.listening) throw httpError(503, cfg.listen === false ? 'The mock server is switched off. Turn it on under Who can connect.' : 'The mock listener is not running' + (status.error ? ': ' + status.error : ''));
   const m = /^mock:\/\/([^?#]*)(\?[^#]*)?$/i.exec(String(raw).trim()); if (!m) throw httpError(400, 'Bad mock:// address');
   let rest = m[1]; let want = null;
   const at = rest.indexOf('@'); const slash = rest.indexOf('/');
@@ -338,7 +345,7 @@ publicApi.get('/activity', (req, res) => {
 /** One switch for who may connect: this computer only, the local network, or the internet. */
 publicApi.put('/mode', async (req, res) => {
   mustAdmin(req); const m = req.body?.mode;
-  if (typeof m !== 'string' || !Object.hasOwn(MODES, m)) throw httpError(400, 'mode must be local, lan or internet');
+  if (typeof m !== 'string' || !Object.hasOwn(MODES, m)) throw httpError(400, 'mode must be off, local, lan or internet');
   let r = await applySettings(m === 'internet' ? { ...MODES[m], hours: req.body.hours } : MODES[m]);
   let detected = null;
   if (m === 'internet' && req.body.detectAddress === true && !cfg.publicHost) { // the person ticked the box: look up the public address once

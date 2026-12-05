@@ -6,7 +6,7 @@ This guide covers everything about mock servers in Postern 0.1.x: how to create 
 - [2. Create a mock](#2-create-a-mock)
 - [3. Routes: what the mock answers](#3-routes-what-the-mock-answers)
 - [4. Test it on your own computer](#4-test-it-on-your-own-computer)
-- [5. Share it: the three network modes](#5-share-it-the-three-network-modes)
+- [5. Share it: the four network modes](#5-share-it-the-four-network-modes)
 - [6. Public path: an address that never changes](#6-public-path-an-address-that-never-changes)
 - [7. Keys and who is calling](#7-keys-and-who-is-calling)
 - [8. Calling a shared mock](#8-calling-a-shared-mock)
@@ -34,7 +34,7 @@ Every mock has two kinds of address:
 
 The shared address is served by a separate **mock listener** on a fixed port (default **18080**). It serves mocks only. It never exposes the Postern app, your requests, or your data.
 
-Who can reach the listener is controlled by one switch with three positions: **This computer only**, **Local network**, **Internet**. You can flip it at any time, and it applies at once.
+Who can reach the listener is controlled by one switch with four positions: **Off**, **This computer only**, **Local network**, **Internet**. You can flip it at any time, and it applies at once.
 
 ---
 
@@ -155,15 +155,18 @@ You can also test from Postern itself: in **Requests**, paste the same address a
 
 ---
 
-## 5. Share it: the three network modes
+## 5. Share it: the four network modes
 
-Open **Settings → Mock sharing**. The first row, **Who can connect**, has three buttons. The same switch also appears in the mock editor, under the Public path row, so you can change it where you work. It applies immediately; there is nothing to Save.
+Open **Settings → Mock sharing**. The first row, **Who can connect**, has four buttons. The same switch also appears in the mock editor, under the Public path row, so you can change it where you work. It applies immediately; there is nothing to Save.
 
 | Mode | Who can reach your mocks | Use it when |
 |---|---|---|
+| **Off** | Nobody. The mock server is stopped and nothing listens on the mock port | You are not using shared addresses and want the port closed. |
 | **This computer only** (default) | Only programs on this computer | You are building or testing alone. |
 | **Local network** | Computers on your Wi-Fi or office network (private addresses such as 192.168.x.x, 10.x.x.x, 172.16-31.x.x) | A colleague or another machine must call your mocks. |
 | **Internet** | Also public addresses, but only for mocks that **require a key** | Rare. A partner or cloud system must reach you. Read [section 12](#12-internet-access-safely) first. |
+
+**Off** stops the mock server completely: the port is closed and shared addresses do not answer. Mocks still work on this computer at their classic address (the **Base URL** shown in each mock), because that one is served by the app itself. Off is remembered after a restart, so the server stays off until you turn it on again; use it when you only need mocks now and then. Turning it back on (any other position) starts it again; if another program has taken the port, Postern says so and stays off. **Home** has the same switch.
 
 Switching to **This computer only** closes the network side at once. Nothing is reachable from outside until you switch again. This is the default on a fresh install, and Postern remembers your last choice after a restart.
 
@@ -414,7 +417,7 @@ Postern shows the internet address next to the LAN one, so you can copy it and s
 
 | Setting | Meaning |
 |---|---|
-| **Who can connect** | This computer only / Local network / Internet. Applies at once. |
+| **Who can connect** | Off / This computer only / Local network / Internet. Applies at once. |
 | **Status** | Whether the listener runs and on which port. "Not running: port in use" means another program has the port. |
 | **Mock port** | Default 18080. Allowed: 80 or 1024-65535, and not the app's own port. Applies on **Save**. If the new port cannot be used, the old one keeps running. |
 | **Internet address** | Public address and port to show when you share a link (see [section 12](#12-internet-access-safely)). **Detect** fills it in on request; you can edit it. Saved when you leave the box. |
