@@ -178,7 +178,7 @@ async function installUpdate(rel) {
     const res = await upd.installDeb(pkg.deb, { dryRun: process.env.POSTERN_UPDATE_DRYRUN || '', sha: pkg.sha });
     if (res.code !== 0) {
       setUpdState({ phase: 'failed', version, message: upd.explainInstall(res).split('\n')[0] });
-      const r = await dialog.showMessageBox(parent, { type: 'warning', message: 'The update was not installed', detail: upd.explainInstall(res) + `\n\nThe downloaded package was checked and is kept at:\n${pkg.deb}\n\nYou can install it yourself with:\nsudo apt install ${pkg.deb}`, buttons: ['OK', 'Copy the command'], defaultId: 0 });
+      const r = await dialog.showMessageBox(parent, { type: 'warning', message: 'The update was not installed', detail: upd.explainInstall(res) + `\n${upd.technicalNote(res)}\n\nThe downloaded package was checked and is kept at:\n${pkg.deb}\n\nYou can install it yourself with:\nsudo apt install ${pkg.deb}`, buttons: ['OK', 'Copy the command'], defaultId: 0 });
       if (r.response === 1) require('electron').clipboard.writeText(`sudo apt install ${pkg.deb}`);
       return { status: 'failed', error: upd.explainInstall(res) };
     }
