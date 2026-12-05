@@ -125,6 +125,13 @@ jobs:
           cd out
           sha256sum -c verify-*.sha256
           for f in Postern-*.deb postern-lite_*.deb; do dpkg-deb -I "$f" >/dev/null; dpkg-deb --fsys-tarfile "$f" | tar -t >/dev/null; echo "ok $f"; done
+      - name: Release notes from CHANGELOG.md (shown on the release page and in the app's update dialog)
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" 'index($0, "## " v " ") == 1 { f = 1; next } /^## / && f { exit } f' CHANGELOG.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > release-notes.md
+          if [ ! -s release-notes.md ]; then echo "See CHANGELOG.md for what changed in $v." > release-notes.md; fi
+          printf '\nFull history: https://github.com/%s/blob/main/CHANGELOG.md\n' "$GITHUB_REPOSITORY" >> release-notes.md
+          cat release-notes.md
       - name: One-line installer (attached to every release)
         run: bash -n packaging/install.sh && cp packaging/install.sh out/install.sh
       - name: Checksums
@@ -138,7 +145,8 @@ jobs:
             out/Postern-*
             out/SHA256SUMS
             out/install.sh
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
   verify-release:
     needs: publish
     runs-on: ubuntu-24.04

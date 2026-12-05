@@ -32,10 +32,21 @@ function canSelfUpdate({ platform = process.platform, execPath = process.execPat
   return platform === 'linux' && !!archOf(arch) && execPath.startsWith('/opt/Postern/') && exists('/usr/bin/dpkg') && exists('/usr/bin/pkexec');
 }
 
+// Turns the release text from GitHub into a few plain lines for the update dialog (no markdown, no links, never more than a screenful).
+function formatNotes(body) {
+  const clean = (t) => t.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
+  const text = typeof body === 'string' ? body.slice(0, 6000).replace(/\r/g, '') : '';
+  let lines = text.split('\n').filter((l) => /^\s*[-*]\s+\S/.test(l)).map((l) => clean(l.replace(/^\s*[-*]\s+/, ''))).filter(Boolean);
+  if (!lines.length) { const p = clean(text.split(/\n\s*\n/).find((x) => clean(x)) || ''); lines = p ? [p] : []; }
+  const cut = (l) => (l.length > 170 ? l.slice(0, 167).replace(/\s+\S*$/, '') + '…' : l);
+  const shown = lines.slice(0, 6).map(cut); if (lines.length > 6) shown.push(`…and ${lines.length - 6} more. See the release notes.`);
+  return shown.map((l) => '• ' + l).join('\n');
+}
+
 async function latest(fetchFn, base) {
   const r = await fetchFn(API(base)); if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
   const j = await r.json(); if (!validTag(j.tag_name)) throw new Error('Unexpected release tag from GitHub');
-  return { tag: j.tag_name, version: j.tag_name.slice(1), notesUrl: typeof j.html_url === 'string' && j.html_url.startsWith('https://github.com/') ? j.html_url : `https://github.com/${REPO}/releases` };
+  return { tag: j.tag_name, version: j.tag_name.slice(1), notes: formatNotes(j.body), notesUrl: typeof j.html_url === 'string' && j.html_url.startsWith('https://github.com/') ? j.html_url : `https://github.com/${REPO}/releases` };
 }
 
 async function downloadTo(fetchFn, url, dest, onProgress) {
@@ -79,6 +90,6 @@ function installDeb(deb, { dryRun, run = execFile, sha, helper, exists } = {}) {
   return new Promise((res) => run(argv[0], argv.slice(1), { timeout: 15 * 60 * 1000 }, (err, _o, stderr) => res({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stderr: String(stderr || '').slice(-600) })));
 }
 // pkexec exit codes: 126 = the user dismissed the password dialog, 127 = no authentication agent / not authorised
-const explainInstall = (r) => (r.code === 0 ? '' : r.code === 126 ? 'The password prompt was cancelled, so nothing was installed.' : r.code === 127 ? 'This desktop has no password prompt available for installing packages.' : r.code === 65 ? 'The downloaded file did not match the checked copy, so nothing was installed.' : 'The package manager reported an error.' + (r.stderr ? '\n\n' + r.stderr : ''));
+const explainInstall = (r) => (r.code === 0 ? '' : r.code === 126 ? 'The password prompt was cancelled, so nothing was installed.' : r.code === 127 ? 'The administrator password was not accepted, or this desktop could not show a password window. Nothing was installed.' : r.code === 65 ? 'The downloaded file did not match the checked copy, so nothing was installed.' : 'The package manager reported an error.' + (r.stderr ? '\n\n' + r.stderr : ''));
 
-module.exports = { HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };
+module.exports = { formatNotes, HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };

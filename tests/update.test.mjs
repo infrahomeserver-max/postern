@@ -27,7 +27,7 @@ test('self-update only for the .deb install on Linux with dpkg and pkexec', () =
 test('privileged command is fixed and only takes the verified file path; failures are explained', async () => {
   const f = path.join(os.tmpdir(), 'upd-dry-' + process.pid); await u.installDeb('/tmp/x/Postern-1.0.0-linux-amd64.deb', { dryRun: f });
   assert.equal(fs.readFileSync(f, 'utf8').trim(), '/usr/bin/pkexec /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y /tmp/x/Postern-1.0.0-linux-amd64.deb'); fs.rmSync(f);
-  assert.match(u.explainInstall({ code: 126 }), /cancelled/); assert.match(u.explainInstall({ code: 127 }), /no password prompt/); assert.equal(u.explainInstall({ code: 0 }), '');
+  assert.match(u.explainInstall({ code: 126 }), /cancelled/); assert.match(u.explainInstall({ code: 127 }), /password was not accepted/); assert.equal(u.explainInstall({ code: 0 }), '');
 });
 test('download, checksum verification and the failure cases', async () => {
   const body = crypto.randomBytes(200000); const good = crypto.createHash('sha256').update(body).digest('hex'); let sums;
@@ -45,7 +45,7 @@ test('download, checksum verification and the failure cases', async () => {
 });
 test('latest(): validates the tag and only links to github.com', async () => {
   const mk = (j, ok = true, status = 200) => async () => ({ ok, status, json: async () => j });
-  assert.deepEqual(await u.latest(mk({ tag_name: 'v2.0.0', html_url: 'https://github.com/x/y/releases/tag/v2.0.0' })), { tag: 'v2.0.0', version: '2.0.0', notesUrl: 'https://github.com/x/y/releases/tag/v2.0.0' });
+  assert.deepEqual(await u.latest(mk({ tag_name: 'v2.0.0', html_url: 'https://github.com/x/y/releases/tag/v2.0.0' })), { tag: 'v2.0.0', version: '2.0.0', notes: '', notesUrl: 'https://github.com/x/y/releases/tag/v2.0.0' });
   assert.match((await u.latest(mk({ tag_name: 'v2.0.0', html_url: 'https://evil.example/' }))).notesUrl, /^https:\/\/github\.com\//);
   await assert.rejects(u.latest(mk({ tag_name: 'nightly' })), /Unexpected release tag/); await assert.rejects(u.latest(mk({}, false, 403)), /403/);
 });
@@ -85,4 +85,19 @@ test('root helper re-checks the file before installing it', { skip: !hasDpkg && 
     const line = fs.readFileSync(log, 'utf8').trim(); assert.match(line, /^install -y \/var\/tmp\/postern-update\.[A-Za-z0-9]+\/update\.deb$/);
     assert.ok(!fs.existsSync(line.split(' ').pop()), 'the private copy is removed afterwards');
   } finally { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('release notes for the update dialog: plain, short, never markdown or links', () => {
+  const body = '- **Home page.** Postern now opens on a [landing page](https://x.example/a) with `tiles`.\n- Second change\n* Third\n\nFull history: https://example.org\n';
+  assert.equal(u.formatNotes(body), '• Home page. Postern now opens on a landing page with tiles.\n• Second change\n• Third');
+  const many = Array.from({ length: 9 }, (_v, i) => `- item ${i + 1}`).join('\n'); const out = u.formatNotes(many).split('\n');
+  assert.equal(out.length, 7); assert.match(out[6], /…and 3 more/);
+  assert.ok(u.formatNotes('- ' + 'word '.repeat(80)).length < 200, 'long lines are cut');
+  assert.equal(u.formatNotes('Just a sentence about this release.'), '• Just a sentence about this release.');
+  assert.equal(u.formatNotes(''), ''); assert.equal(u.formatNotes(null), ''); assert.equal(u.formatNotes({ x: 1 }), '');
+  assert.ok(!/[*`\[\]]/.test(u.formatNotes('- **b** `c` [d](e)')));
+});
+test('a rejected or unavailable password is explained honestly', () => {
+  assert.match(u.explainInstall({ code: 127 }), /password was not accepted, or .* could not show a password window/);
+  assert.match(u.explainInstall({ code: 126 }), /cancelled/);
 });

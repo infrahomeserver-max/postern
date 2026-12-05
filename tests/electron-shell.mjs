@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 const FAKE_DEB = Buffer.from('not a real package, just bytes for the checksum'); let updMode = 'same';
 const debFile = `Postern-9.9.9-linux-${process.arch === 'arm64' ? 'arm64' : 'amd64'}.deb`;
 const upSrv = http.createServer((q, r) => {
-  if (q.url === '/latest') { r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ tag_name: updMode === 'same' ? 'v0.0.1' : 'v9.9.9', html_url: 'https://github.com/infrahomeserver-max/postern/releases/tag/v9.9.9' })); }
+  if (q.url === '/latest') { r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ tag_name: updMode === 'same' ? 'v0.0.1' : 'v9.9.9', body: '- **Home page.** A [landing page](https://example.org) for everything.\n- Mock server **Off**.\n\nFull history: https://example.org', html_url: 'https://github.com/infrahomeserver-max/postern/releases/tag/v9.9.9' })); }
   if (q.url === '/download/v9.9.9/SHA256SUMS') return r.end(`${updMode === 'bad' ? '0'.repeat(64) : crypto.createHash('sha256').update(FAKE_DEB).digest('hex')}  ${debFile}\n`);
   if (q.url === '/download/v9.9.9/' + debFile) { r.setHeader('content-length', FAKE_DEB.length); return r.end(FAKE_DEB); }
   r.statusCode = 404; r.end('no');
@@ -83,6 +83,7 @@ updMode = 'new'; fs.rmSync(DLOG, { force: true }); await ev(`window.__ph = []; w
 const ran = fs.existsSync(DRY) ? fs.readFileSync(DRY, 'utf8') : '';
 check('update: newer version is offered, downloaded, verified and handed to apt through pkexec', u?.status === 'installed' && dl()[0]?.message === 'Postern 9.9.9 is available' && dl()[0].buttons[0] === 'Install update' && /pkexec .*apt-get install -y .*postern-update-.*Postern-9\.9\.9-linux-/.test(ran), [u, dl(), ran]);
 const ph = await ev(`window.__ph`); check('update: the app is told each step (download, check, password, installed) with the version', ['downloading:9.9.9', 'verifying:9.9.9', 'authorizing:9.9.9', 'installed:9.9.9'].every((x) => ph.includes(x)) && ph.indexOf('authorizing:9.9.9') > ph.indexOf('verifying:9.9.9'), ph);
+check('update: the available-dialog lists what is new, as plain text', /What's new in 9\.9\.9:\n• Home page\. A landing page for everything\.\n• Mock server Off\./.test(dl()[0]?.detail || '') && !/\*\*|\]\(/.test(dl()[0]?.detail || ''), dl()[0]?.detail);
 check('update: the password prompt is explained in the app first', dl().some((d) => /downloaded and checked/.test(d.message || '') && /Authentication Required/.test(d.detail || '') && d.buttons?.[0] === 'Continue'), dl());
 check('update: after a successful install the temporary download is removed', !fs.existsSync(ran.trim().split(' ').pop()), ran);
 updMode = 'bad'; fs.rmSync(DRY, { force: true }); fs.rmSync(DLOG, { force: true }); u = await ev(`window.posternShell.checkUpdates()`);
