@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.6 - 2026-12-05
+- **Calmer colours.** The blue used for buttons and highlights is softer, and "Mock server: off" in the status bar is now a quiet grey instead of a red warning. Red is kept for real problems (the mock server cannot start) and for Internet mode.
+
 ## 0.1.5 - 2026-12-05
 - **The update dialog says what is new.** It lists the main changes of the new version (taken from the release notes) before you choose Install, Release notes or Later.
 - **Release pages have real notes.** They now come from this changelog instead of an empty auto-generated list.
