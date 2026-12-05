@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7 - 2026-12-06
+- **A Guide inside the app.** Help → Guide (F1), the Guide button in the bar, or Home. Searchable help pages for requests, mocks, sharing, transfers, backups and troubleshooting, plus six short walkthroughs (first request, mock from a sample, share on the network, share over the internet safely, the sample ERP, backup). Each step with a screen to visit has a "Take me there" button.
+- **A short welcome tour** opens once on first start (skip it any time; replay it from the Guide or Help → Welcome tour).
+
 ## 0.1.6 - 2026-12-05
 - **Calmer colours.** The blue used for buttons and highlights is softer, and "Mock server: off" in the status bar is now a quiet grey instead of a red warning. Red is kept for real problems (the mock server cannot start) and for Internet mode.
 

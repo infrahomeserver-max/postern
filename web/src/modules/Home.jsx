@@ -44,6 +44,7 @@ export default function Home({ user, go, run, openNet, active }) {
               <button className="btn" onClick={() => go('mock')}><Icon n="mock" s={14} />New mock server</button>
               <button className="btn" onClick={() => go('sftp')}><Icon n="transfer" s={14} />Open a file transfer</button>
               <button className="btn" onClick={openNet}><Icon n="globe" s={14} />Mock sharing settings</button>
+              <button className="btn" onClick={() => go('guide')}><Icon n="help" s={14} />Guide and walkthroughs</button>
             </div>
           </section>
 

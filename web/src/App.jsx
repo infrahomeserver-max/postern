@@ -14,12 +14,15 @@ const Sftp = lazy(() => import('./modules/sftp/index.jsx'));
 const Mock = lazy(() => import('./modules/mock/index.jsx'));
 const Settings = lazy(() => import('./modules/Settings.jsx'));
 const Home = lazy(() => import('./modules/Home.jsx'));
+const Guide = lazy(() => import('./modules/Guide.jsx'));
+import Tour from './Tour.jsx';
 
 const MODULES = [
   { id: 'home', label: 'Home', icon: 'home', C: Home },
   { id: 'api', label: 'Requests', icon: 'api', C: ApiTester },
   { id: 'sftp', label: 'Transfer', icon: 'transfer', C: Sftp },
   { id: 'mock', label: 'Mocks', icon: 'mock', C: Mock },
+  { id: 'guide', label: 'Guide', icon: 'help', C: Guide },
   { id: 'settings', label: 'Settings', icon: 'gear', C: Settings },
 ];
 function UserMenu({ user, logout, openAccount }) {
@@ -137,6 +140,7 @@ export default function App() {
     if (c.startsWith('nav:')) return open(c.slice(4));
     if (c === 'signout') return logout();
     if (c === 'shortcuts') { try { localStorage.setItem('dh.settingsTab', 'shortcuts'); } catch { /* private mode */ } open('settings'); return dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'shortcuts' })); }
+    if (c === 'tour') return dispatchEvent(new Event('postern:tour'));
     if (c === 'newTab' || c === 'focusUrl') open('api');
     setTimeout(() => dispatchEvent(new CustomEvent('postern:cmd', { detail: c })), 80);
   };
@@ -149,12 +153,14 @@ export default function App() {
         <NetProvider><div className="shell">
           <nav className="rail" aria-label="Modules">
             <button className="logo" onClick={() => open('home')} title="Postern home" aria-label="Postern home"><Logo s={20} /></button>
-            {MODULES.filter(m => m.id !== 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}{m.id === 'mock' && <RailDot />}</button>)}
+            {MODULES.filter(m => m.id !== 'settings' && m.id !== 'guide').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}{m.id === 'mock' && <RailDot />}</button>)}
             <div className="grow" />
+            {MODULES.filter(m => m.id === 'guide').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Guide and help"><Icon n={m.icon} s={20} />{m.label}</button>)}
             {SOON.map(m => <button key={m.label} className="nav" disabled title={m.label + ' — coming soon'}><Icon n={m.icon} s={20} />{m.label}</button>)}
             {MODULES.filter(m => m.id === 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Settings (Ctrl+,)"><Icon n={m.icon} s={20} />{m.label}</button>)}
             <UserMenu user={user} logout={logout} openAccount={() => { try { localStorage.setItem('dh.settingsTab', 'account'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'account' })); }} />
           </nav>
+          <Tour ready={!!user} openGuide={() => open('guide')} />
           <div className="main">
             <NetBanner onOpen={openNet} />
             <div className="content">
