@@ -22,8 +22,8 @@ test('guide: search needs every word, ignores case, and empty shows everything',
 });
 test('guide: statements agree with the product (ports, headers, modes)', () => {
   const all = JSON.stringify([TOPICS, WALKTHROUGHS]);
-  assert.match(all, /18080/); assert.match(all, /X-Mock-Key/); assert.match(all, /Local network/); assert.match(all, /Off/);
-  assert.ok(!/Share on LAN/.test(all), 'old wording');
+  assert.match(all, /18080/); assert.match(all, /X-Mock-Key/); assert.match(all, /My network/); assert.match(all, /Nobody/);
+  assert.ok(!/Share on LAN|Share this mock|Local network/.test(all), 'old wording');
 });
 
 test('guide: every spotlight target exists in the interface (a renamed button would silently break a step)', () => {

@@ -34,9 +34,17 @@ Every mock has two kinds of address:
 
 The shared address is served by a separate **mock listener** on a fixed port (default **18080**). It serves mocks only. It never exposes the Postern app, your requests, or your data.
 
-Who can reach the listener is controlled by one switch with four positions: **Off**, **This computer only**, **Local network**, **Internet**. You can flip it at any time, and it applies at once.
+Who can reach the listener is controlled by one switch with four positions: **Nobody**, **This computer only**, **My network**, **Internet**. You can flip it at any time, and it applies at once.
 
 ---
+
+## Visible to, per mock, and the server limit
+
+Each mock has its own **Visible to**: **Only me**, **My network** or **Anyone online**. Open it from **Sharing** in the mock's header (the steps are numbered in the order you set them up: Visible to, public path and system, keys, then the server limit).
+
+The server has one **limit**: Nobody, This computer only, My network or Internet. A mock is reachable only when both agree. For example, a Workday mock set to My network and a NetSuite mock left at Only me: switch the limit to My network and only Workday is shared. Anyone online needs the Internet limit and always requires a key (Postern creates one when you choose it).
+
+Every start begins at **Nobody**. To keep the limit between restarts, tick **Remember the sharing level when Postern restarts** in Settings → Mock sharing (Internet still switches itself off after the time you chose). Mocks made before this version keep their behaviour: shared became My network, and shared with a required key became Anyone online.
 
 ## 2. Create a mock
 
@@ -157,24 +165,24 @@ You can also test from Postern itself: in **Requests**, paste the same address a
 
 ## 5. Share it: the four network modes
 
-Open **Settings → Mock sharing**. The first row, **Who can connect**, has four buttons. The same switch also appears in the mock editor, under the Public path row, so you can change it where you work. It applies immediately; there is nothing to Save.
+Open **Settings → Mock sharing**. The first row, **Sharing allowed up to**, has four buttons. The same switch also appears in the mock editor, under the Public path row, so you can change it where you work. It applies immediately; there is nothing to Save.
 
 | Mode | Who can reach your mocks | Use it when |
 |---|---|---|
-| **Off** | Nobody. The mock server is stopped and nothing listens on the mock port | You are not using shared addresses and want the port closed. |
+| **Nobody** | Nobody. The mock server is stopped and nothing listens on the mock port | You are not using shared addresses and want the port closed. |
 | **This computer only** (default) | Only programs on this computer | You are building or testing alone. |
-| **Local network** | Computers on your Wi-Fi or office network (private addresses such as 192.168.x.x, 10.x.x.x, 172.16-31.x.x) | A colleague or another machine must call your mocks. |
+| **My network** | Computers on your Wi-Fi or office network (private addresses such as 192.168.x.x, 10.x.x.x, 172.16-31.x.x) | A colleague or another machine must call your mocks. |
 | **Internet** | Also public addresses, but only for mocks that **require a key** | Rare. A partner or cloud system must reach you. Read [section 12](#12-internet-access-safely) first. |
 
-**Off** stops the mock server completely: the port is closed and shared addresses do not answer. Mocks still work on this computer at their classic address (the **Base URL** shown in each mock), because that one is served by the app itself. Off is remembered after a restart, so the server stays off until you turn it on again; use it when you only need mocks now and then. Turning it back on (any other position) starts it again; if another program has taken the port, Postern says so and stays off. **Home** has the same switch.
+**Nobody** stops the mock server completely: the port is closed and shared addresses do not answer. Mocks still work on this computer at their classic address (the **Base URL** shown in each mock), because that one is served by the app itself. Off is remembered after a restart, so the server stays off until you turn it on again; use it when you only need mocks now and then. Turning it back on (any other position) starts it again; if another program has taken the port, Postern says so and stays off. **Home** has the same switch.
 
 Switching to **This computer only** closes the network side at once. Nothing is reachable from outside until you switch again. This is the default on a fresh install, and Postern remembers your last choice after a restart.
 
 Choosing **Internet** asks how long you want it on, because it is the riskier choice:
 
 - **1 hour** (the default), **8 hours**, or **until I switch it off**.
-- It then **switches itself off** and the mode goes back to Local network.
-- It does **not survive a restart**, unless you chose "until I switch it off". After a normal restart Postern comes back in Local network.
+- It then **switches itself off** and the mode goes back to My network.
+- It does **not survive a restart**, unless you chose "until I switch it off". After a normal restart Postern comes back in My network.
 - Cancel keeps the current mode. Asking again while it is on does not extend the time.
 
 ### How you can tell what is on
@@ -196,12 +204,12 @@ Counts cover the last 5 minutes and only calls from **other** computers. Calls f
 Sharing has two levels, and both must be on:
 
 1. **The mode** (above) decides who may reach this computer's mock port.
-2. **Share this mock** (a tick in each mock's editor) decides which mocks are visible to others. A mock that is not shared answers others exactly as if it did not exist.
+2. **Visible to** (a tick in each mock's editor) decides which mocks are visible to others. A mock that is not shared answers others exactly as if it did not exist.
 
 ### Steps to share Orders with a colleague
 
-1. In the mock editor set **Public path** `gltran/mock/orders`, press Enter, and tick **Share this mock**.
-2. Set **Who can connect** to **Local network**.
+1. In the mock editor set **Public path** `gltran/mock/orders`, press Enter, and tick **Visible to**.
+2. Set **Sharing allowed up to** to **My network**.
 3. Open Settings → Mock sharing → **Test my address**. Each address of this computer shows a tick or a cross.
 4. Give your colleague the **Base address** from the same page, for example `http://ub.local:18080`, plus the public path:
 
@@ -333,7 +341,7 @@ There is no central server. Each Postern shares only its own mocks, and you can 
 
 ### Find machines automatically (optional)
 
-Turn on, in the same settings page (mode must be **Local network** or higher):
+Turn on, in the same settings page (mode must be **My network** or higher):
 
 - **Announce on the network**: other Posterns can find this machine.
 - **Find other Posterns automatically**: lists machines that announce themselves.
@@ -385,7 +393,7 @@ Linux is tested. macOS and Windows use the system's `arp` command and have not b
 
 Before you use it:
 
-1. Keep it off unless you really need it. It switches itself off after the time you choose (1 hour by default) and does not survive a restart unless you ask it to. Switch back to **Local network** yourself when you are done.
+1. Keep it off unless you really need it. It switches itself off after the time you choose (1 hour by default) and does not survive a restart unless you ask it to. Switch back to **My network** yourself when you are done.
 2. Give every internet-facing mock a **key per partner** and tick **Require key**. Use **Allowed networks** (one address range per line) to limit which addresses may connect.
 3. **Use HTTPS.** The mock listener speaks plain HTTP, so keys would travel readable. Put a reverse proxy with a certificate in front of it and forward the router port to the proxy, not to Postern. Example with Caddy:
 
@@ -417,11 +425,11 @@ Postern shows the internet address next to the LAN one, so you can copy it and s
 
 | Setting | Meaning |
 |---|---|
-| **Who can connect** | Off / This computer only / Local network / Internet. Applies at once. |
+| **Sharing allowed up to** | Nobody / This computer only / My network / Internet. Applies at once. |
 | **Status** | Whether the listener runs and on which port. "Not running: port in use" means another program has the port. |
 | **Mock port** | Default 18080. Allowed: 80 or 1024-65535, and not the app's own port. Applies on **Save**. If the new port cannot be used, the old one keeps running. |
 | **Internet address** | Public address and port to show when you share a link (see [section 12](#12-internet-access-safely)). **Detect** fills it in on request; you can edit it. Saved when you leave the box. |
-| **Allowed networks** | One address range per line (for example `192.168.1.0/24`). Empty means any private network in Local network mode. Very wide ranges such as `0.0.0.0/0` are refused. |
+| **Allowed networks** | One address range per line (for example `192.168.1.0/24`). Empty means any private network in My network mode. Very wide ranges such as `0.0.0.0/0` are refused. |
 | **Announce on the network** | Let other Posterns find this machine (mDNS). Off by default. |
 | **Find other Posterns automatically** | List machines that announce themselves. Off by default. |
 | **Record device address (MAC)** | See [section 11](#11-optional-device-mac-address). Off by default. |
@@ -441,7 +449,7 @@ You can set the default port for a launch with the environment variable `POSTERN
 |---|---|
 | Status says **Not running: That port is already in use** | Another program, or a second Postern, holds the port. Find it with `ss -ltnp \| grep 18080` (Linux) and stop it, or choose another **Mock port** and Save. Run only one Postern per computer. |
 | `{"error":"Not found"}` from the shared address | The mock is not shared, the Public path is empty or mistyped, the mock is disabled, or no route matched. Check `/.well-known/postern`: your mock must be listed. Routes that match nothing return the fallback instead. |
-| `curl: (7) Failed to connect` from another computer | The mode is **This computer only**, or a firewall blocks the port. Switch to **Local network**. On Ubuntu: `sudo ufw allow 18080/tcp`. Windows asks the first time. On macOS check System Settings → Network → Firewall. |
+| `curl: (7) Failed to connect` from another computer | The mode is **This computer only**, or a firewall blocks the port. Switch to **My network**. On Ubuntu: `sudo ufw allow 18080/tcp`. Windows asks the first time. On macOS check System Settings → Network → Firewall. |
 | `403 Not allowed from this address` | The caller is outside **Allowed networks**, or has a public address while the mode is not **Internet**. |
 | `401` | The mock requires a key and none, or a wrong one, was sent. Use `X-Mock-Key`. |
 | The chip says **Mock port not running** | The listener could not start, usually because the port is in use. Hover the chip, or open Settings → Mock sharing, for the reason. |
@@ -451,7 +459,7 @@ You can set the default port for a launch with the environment variable `POSTERN
 | `http://name.local:18080` does not work on the other machine | `.local` names need mDNS on their system. Use the numeric address instead. |
 | Mocks Postern found by discovery disappear | Multicast may be blocked. Add the machine by address. |
 | Two routes appear in a new mock | Each **Add route** click adds one route. Remove the extra. |
-| A friendly address answers on this computer but not from others | The path works for this computer even if the mock is not shared, as the classic address does. Others need **Share this mock** and the right mode. |
+| A friendly address answers on this computer but not from others | The path works for this computer even if the mock is not shared, as the classic address does. Others need **Visible to** and the right mode. |
 
 ---
 
@@ -472,13 +480,13 @@ You can set the default port for a launch with the environment variable `POSTERN
 
 Use this to confirm sharing works on your network. Computer **A** shares, computer **B** calls.
 
-1. **A:** create the `Orders` mock with `GET /journals` returning `{"ok":true}`. Set public path `gltran/mock/orders` and tick **Share this mock**.
+1. **A:** create the `Orders` mock with `GET /journals` returning `{"ok":true}`. Set public path `gltran/mock/orders` and tick **Visible to**.
 2. **A:** from A itself, `curl http://127.0.0.1:18080/gltran/mock/orders/journals` returns `{"ok":true}`.
 3. **B:** `curl http://<A>:18080/gltran/mock/orders/journals` fails to connect. This is correct: A is in **This computer only**.
-4. **A:** choose **Local network**. Settings → **Test my address** shows ticks.
+4. **A:** choose **My network**. Settings → **Test my address** shows ticks.
 5. **B:** the same curl now returns `{"ok":true}`. Open `http://<A>:18080/` in a browser to see the listing.
 6. **A:** the request log shows B's address. Settings → Usage → Incoming counts the call.
 7. **A:** add a key `b-team` and tick **Require key**. **B:** the curl without a key returns `401`; with `-H "X-Mock-Key: <key>"` returns `{"ok":true}`, and A's log shows `b-team`.
 8. **B (Postern):** add `http://<A>:18080` under Other Posterns, then send a request to `mock://gltran/mock/orders/journals`. A's log shows B's username. B's Usage → Outgoing counts the call.
 9. **A:** choose **This computer only**. **B**'s curl fails again at once.
-10. Optional: turn on **Announce** on A and **Find other Posterns automatically** on B (both in Local network mode). A appears under B's Mocks → On the network within about a minute, if the network allows multicast.
+10. Optional: turn on **Announce** on A and **Find other Posterns automatically** on B (both in My network mode). A appears under B's Mocks → On the network within about a minute, if the network allows multicast.

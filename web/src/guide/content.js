@@ -10,7 +10,7 @@ export const TOUR = [
   { target: 'mock-picker', title: 'Switch between mocks', text: 'This menu lists your mocks, the sample ERP and the mocks other people share on your network.' },
   { go: 'sftp', target: 'nav-sftp', title: 'Transfer', text: 'Browse and move files over SFTP. Save servers as sites; Postern remembers each server\'s key, so a changed server is flagged.' },
   { target: 'nav-guide', title: 'Help is always here', text: 'The Guide has searchable help pages and walkthroughs that point at the real buttons, like this tour. You can replay this tour from there.' },
-  { go: 'home', target: 'home-mock', title: 'The mock server switch', text: 'Off, This computer only, Local network or Internet. Keep it Off when you are not sharing anything. That is all for now.' },
+  { go: 'home', target: 'home-mock', title: 'The mock server switch', text: 'The most that Postern will share: Nobody, This computer only, My network or Internet. It starts at Nobody every time, so nothing is shared until you choose.' },
 ];
 
 /* Each step: go = screen to open first ('sharing' = Settings → Mock sharing), target = name(s) of the element to point at (a|b = first one found). */
@@ -28,18 +28,19 @@ export const WALKTHROUGHS = [
     { target: 'mock-log', title: 'Watch the calls', text: 'The request log shows each call as it arrives.' },
   ] },
   { id: 'share-lan', title: 'Share a mock with people on your network', time: '4 min', steps: [
-    { go: 'mock', target: 'mock-path|mock-new', title: 'Give it a public path', text: 'Open a mock (use New if you have none) and type a public path, for example orders/demo, and a system name. The path is what others add to your address.' },
-    { target: 'mock-share', title: 'Tick Share this mock', text: 'Only mocks with this ticked can be reached by other computers.' },
-    { target: 'mock-mode', title: 'Choose who can connect', text: 'Pick Local network. People on the same network can now reach the mock.' },
+    { go: 'mock', target: 'mock-sharing|mock-new', title: 'Open Sharing', text: 'Open a mock (use New if you have none) and press Sharing. Its steps are numbered in the order you set them up.' },
+    { open: 'mock-sharing', target: 'mock-reach', title: 'Visible to: My network', text: 'Choose My network. Only this mock becomes reachable by people on your network. Your other mocks stay Only me.' },
+    { open: 'mock-sharing', target: 'mock-path', title: 'Give it a public path', text: 'Type a public path, for example orders/demo, and a system name. The path is what others add to your address.' },
+    { open: 'mock-sharing', target: 'mock-mode', title: 'Allow sharing on the server', text: 'Pick My network here. This is the most Postern will share for all mocks; each mock still decides for itself.' },
     { go: 'sharing', target: 'net-address|net-test', title: 'The address to give them', text: 'Settings → Mock sharing shows your addresses with Copy buttons. "Test my address" checks that they answer.' },
-    { go: 'mock', target: 'mock-keys', title: 'Optional: add keys', text: 'Open Keys and add one key per person, so the log shows who called. They send it as the X-Mock-Key header.' },
-    { go: 'home', target: 'home-mock', title: 'Switch it Off afterwards', text: 'When you are finished, set the mock server to Off here, on Home or in the status bar.' },
+    { go: 'mock', open: 'mock-sharing', target: 'mock-keys', title: 'Optional: add keys', text: 'In Sharing step 3, add one key per person, so the log shows who called. They send it as the X-Mock-Key header.' },
+    { go: 'home', target: 'home-mock', title: 'Set it back to Nobody afterwards', text: 'When you are finished, set the mock server to Nobody here, in Sharing or in the status bar. Postern also starts at Nobody every time unless you ask it to remember.' },
   ] },
   { id: 'share-internet', title: 'Share a mock over the internet, safely', time: '6 min', steps: [
-    { go: 'mock', target: 'mock-requirekey|mock-new', title: 'Require a key', text: 'Tick Require key. Only mocks that require a key answer callers from the internet.' },
-    { target: 'mock-keys', title: 'Add a key per person', text: 'Open Keys and add a key for each person you will send the address to.' },
+    { go: 'mock', open: 'mock-sharing', target: 'mock-reach|mock-new', title: 'Visible to: Anyone online', text: 'Choose Anyone online. A key becomes required automatically, and only mocks set like this answer callers from the internet.' },
+    { open: 'mock-sharing', target: 'mock-keys', title: 'Add a key per person', text: 'Add a key for each person you will send the address to.' },
     { go: 'sharing', target: 'net-detect|net-address', title: 'Find your public address', text: 'Press Detect to fill in your public address. This is the only time Postern looks it up, and only when you press it. You can edit it.' },
-    { go: 'mock', target: 'mock-mode', title: 'Choose Internet', text: 'Pick Internet and choose how long it stays open. It switches itself off afterwards.' },
+    { go: 'mock', open: 'mock-sharing', target: 'mock-mode', title: 'Allow Internet', text: 'Pick Internet and choose how long it stays open. It switches itself off afterwards.' },
     { title: 'Open your router', text: 'Postern cannot open your router for you. In your router settings, forward the mock port (18080 unless you changed it) to this computer.' },
     { go: 'sharing', target: 'net-test', title: 'Test the address', text: 'Press "Test my address". Then send the person the address and their key.' },
   ] },
@@ -81,8 +82,8 @@ export const TOPICS = [
     'Routes are checked from the top and the first match wins. Anything that matches nothing gets the fallback response. The request log under the editor shows every call.',
   ] },
   { id: 'sharing', group: 'Mocks', title: 'Sharing mocks', keys: 'share lan internet off local key public path address network team', body: [
-    'Every mock has a local address that works only on this computer. To share, give the mock a public path and a system name and tick "Share this mock". Shared addresses use the mock port (18080 unless you change it) and stay the same between runs.',
-    'Who can connect: Off (nothing listens), This computer only, Local network, or Internet. The switch is on Home, in the mock editor, in Settings → Mock sharing and in the status bar. It applies at once.',
+    'Every mock has a local address that works only on this computer. To share, open the Sharing panel of the mock, choose who it is Visible to and give it a public path and a system name. Shared addresses use the mock port (18080 unless you change it) and stay the same between runs.',
+    'Sharing has two parts. Each mock has Visible to (Only me, My network or Anyone online). The server has an upper limit: Nobody, This computer only, My network or Internet. A mock is reachable only when both allow it. The limit starts at Nobody every time unless you tick "Remember the sharing level" in Settings → Mock sharing.',
     'Keys: add one key per person or team under Keys. They send it as the X-Mock-Key header, and the log then shows who called. Tick "Require key" to refuse callers without one.',
     'Internet is off by default and switches itself off after the time you choose. Only keyed mocks answer from the internet, and you must forward the port on your router yourself.',
     'Inside Postern you can use mock://your/path as an address. It looks on this computer first, then on other Posterns it knows.',
@@ -101,7 +102,7 @@ export const TOPICS = [
     'Ctrl+T new request, Ctrl+Enter send, Ctrl+S save, Ctrl+Shift+H Home, Ctrl+1 Requests, Ctrl+2 Transfer, Ctrl+3 Mocks, Ctrl+, Settings. On a Mac use Cmd. The full list is in Help → Keyboard shortcuts.',
   ] },
   { id: 'trouble', group: 'Help', title: 'When something does not work', keys: 'problem error fix cannot reach refused timeout update password copy', body: [
-    'A shared mock cannot be reached: check the mock server is not Off, the mock is ticked "Share this mock", and the mode is Local network or Internet. Try "Test my address" in Settings → Mock sharing.',
+    'A shared mock cannot be reached: check the server limit is not Nobody, the mock is Visible to My network or Anyone online, and the limit is My network or Internet. Try "Test my address" in Settings → Mock sharing.',
     'Nobody outside can reach it: the router must forward the mock port to this computer, the mock must require a key, and Internet must be on.',
     'An update did not install: the dialog shows the exact command to install the downloaded file yourself, with a Copy command button.',
     'A server\'s key changed in Transfer: it is blocked on purpose. Accept it only if you know the server was rebuilt.',

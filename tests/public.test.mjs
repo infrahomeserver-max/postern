@@ -16,7 +16,7 @@ after(async () => { for (const s of servers) s.child.kill('SIGKILL'); for (const
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 async function start({ data, app, mock, env = {} } = {}) {
   app ||= await freePort(); mock ||= await freePort(); data ||= fs.mkdtempSync(path.join(os.tmpdir(), 'pub-test-'));
-  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: ROOT, env: { ...process.env, DEVHUB_DATA: data, PORT: String(app), POSTERN_MOCK_PORT: String(mock), HOST: '127.0.0.1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: ROOT, env: { ...process.env, POSTERN_MOCK_REMEMBER: '1', DEVHUB_DATA: data, PORT: String(app), POSTERN_MOCK_PORT: String(mock), HOST: '127.0.0.1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
   for (let i = 0; i < 100 && !(/Postern listening/.test(out) && /Mock listener|Mock server is switched off/.test(out)); i++) await new Promise((r) => setTimeout(r, 100));
   assert.ok(/Mock listener on|Mock server is switched off/.test(out), 'listener did not start: ' + out);
@@ -32,6 +32,7 @@ class Client {
     const text = await r.text(); let json; try { json = JSON.parse(text); } catch { /* not json */ }
     return { status: r.status, json, text, headers: r.headers };
   }
+  async login(u) { const r = await this.req('POST', '/auth/login', { username: u, password: 'S3cure-passw0rd!' }); assert.equal(r.status, 200, r.text); return this; }
   async register(u) { const r = await this.req('POST', '/auth/register', { username: u, password: 'S3cure-passw0rd!' }); assert.equal(r.status, 200, r.text); return this; }
 }
 const rid = () => crypto.randomBytes(16).toString('hex');
@@ -267,7 +268,7 @@ test('settings and usage survive a restart (flushed on shutdown)', async () => {
 test('port already taken at startup: the app still starts and says why', async () => {
   const busy = net.createServer(); const bp = await freePort(); await new Promise((r) => busy.listen(bp, '127.0.0.1', r)); cleanups.push(() => new Promise((r) => busy.close(r)));
   const app = await freePort(); const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pub-test-'));
-  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: ROOT, env: { ...process.env, DEVHUB_DATA: data, PORT: String(app), POSTERN_MOCK_PORT: String(bp), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: ROOT, env: { ...process.env, POSTERN_MOCK_REMEMBER: '1', DEVHUB_DATA: data, PORT: String(app), POSTERN_MOCK_PORT: String(bp), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   servers.push({ child }); let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
   for (let i = 0; i < 60 && !/could not start/.test(out); i++) await new Promise((r) => setTimeout(r, 100));
   assert.match(out, /could not start: That port is already in use/); const c = await new Client(`http://127.0.0.1:${app}`).register('solo');
@@ -425,7 +426,7 @@ test('activity feed: counts for the indicator, privacy between accounts, nothing
   await a.req('PUT', '/public/settings', { shareOnLan: true, trustProxy: ['127.0.0.1'] }); const mb = `http://127.0.0.1:${(await a.req('GET', '/public/settings')).json.status.port}`;
   act = (await a.req('GET', '/public/activity')).json; assert.equal(act.mode, 'lan'); assert.equal(act.shared, 2, 'mine: keyed + open; private and disabled do not count; bob\'s are his');
   assert.equal((await b.req('GET', '/public/activity')).json.shared, 1, "each account counts its own mocks");
-  await a.req('PUT', '/public/mode', { mode: 'internet' }); act = (await a.req('GET', '/public/activity')).json; assert.equal(act.mode, 'internet'); assert.equal(act.exposed, 1, 'only the keyed mock answers the internet'); assert.equal(act.unkeyed, 1); assert.ok(act.internetUntil > 0);
+  await a.req('PUT', '/public/mode', { mode: 'internet' }); act = (await a.req('GET', '/public/activity')).json; assert.equal(act.mode, 'internet'); assert.equal(act.exposed, 1, 'only the keyed mock answers the internet'); assert.equal(act.unkeyed, 0, 'a mock shared only with the network is not exposed to the internet, so it is not a warning'); assert.ok(act.internetUntil > 0);
   await a.req('PUT', '/public/mode', { mode: 'lan' }); assert.equal((await a.req('GET', '/public/activity')).json.exposed, 2); assert.equal((await a.req('GET', '/public/activity')).json.unkeyed, 0);
   await get(mb + '/act/open/journals');                                  // from this computer: not counted
   assert.equal((await a.req('GET', '/public/activity')).json.recent.calls, 0, 'calls from this computer are not "other computers"');
@@ -500,4 +501,51 @@ test('mock server Off: the port is closed, it stays off across restarts, and eve
   const blocker = net.createServer().listen(s.mock, '127.0.0.1'); await new Promise((r) => blocker.once('listening', r)); cleanups.push(() => new Promise((r) => blocker.close(r)));
   r = await a2.req('PUT', '/public/mode', { mode: 'local' }); assert.equal(r.status, 409); assert.match(r.text, /already in use/);
   assert.equal((await a2.req('GET', '/public/activity')).json.mode, 'off', 'a failed switch-on leaves it off'); assert.equal((await a2.req('GET', '/public/activity')).json.error, null);
+});
+
+test('per-mock reach: "me" stays local, "network" answers the network only, "internet" needs a key and the Internet level', async () => {
+  const s = await start({ env: fast }); const a = await new Client(s.base).register('reachadmin');
+  const mk = async (p, o) => { const id = rid(); assert.equal((await a.req('PUT', '/docs/mock/' + id, mockDoc({ publicPath: p, ...o }))).status, 200); return id; };
+  const me = await mk('r/me', { reach: 'me' }), net = await mk('r/net', { reach: 'network' }), inet = await mk('r/inet', { reach: 'internet', requireKey: true }), nokey = await mk('r/nokey', { reach: 'internet', requireKey: false });
+  const saved = (await a.req('GET', '/docs/mock')).json; const by = (id) => saved.find((m) => m.id === id);
+  assert.deepEqual([me, net, inet, nokey].map((id) => [by(id).reach, by(id).shared]), [['me', false], ['network', true], ['internet', true], ['internet', true]], '"shared" follows "reach" for older clients');
+  const bad = rid(); assert.equal((await a.req('PUT', '/docs/mock/' + bad, mockDoc({ publicPath: 'r/bad', reach: 'everyone' }))).status, 200);
+  assert.equal((await a.req('GET', '/docs/mock')).json.find((m) => m.id === bad).reach, 'me', 'an unknown value is the safest one');
+  const key = (await a.req('POST', `/mocks/${inet}/keys`, { label: 'ops' })).json.key;
+  const r = await a.req('PUT', '/public/settings', { shareOnLan: true, trustProxy: ['127.0.0.1'] }); assert.equal(r.status, 200, r.text); const mb = `http://127.0.0.1:${r.json.status.port}`;
+  const as = (ip, p, h = {}) => get(mb + p, { 'x-forwarded-for': ip, ...h });
+  assert.equal((await as('192.168.1.50', '/r/me/journals')).status, 404, 'Only me: the network cannot see it');
+  assert.equal((await as('192.168.1.50', '/r/net/journals')).status, 200, 'My network: the network can');
+  assert.equal((await as('192.168.1.50', '/r/inet/journals', { 'x-mock-key': key })).status, 200, 'Internet level is also open to the network (with its key)');
+  assert.equal((await get(`${s.base}/mock/${me}/journals`)).status, 200, 'this computer can always use the classic local address');
+  assert.equal((await a.req('PUT', '/public/mode', { mode: 'internet', hours: 1 })).status, 200);
+  assert.equal((await as('8.8.8.8', '/r/net/journals')).status, 404, 'My network is not an internet level, even with the server on Internet');
+  assert.equal((await as('8.8.8.8', '/r/nokey/journals')).status, 404, 'Internet level without a key still refuses');
+  assert.equal((await as('8.8.8.8', '/r/inet/journals')).status, 401);
+  assert.equal((await as('8.8.8.8', '/r/inet/journals', { 'x-mock-key': key })).status, 200, 'Internet level with its key answers');
+  const act = (await a.req('GET', '/public/activity')).json; assert.equal(act.exposed, 1); assert.equal(act.shared, 3);
+  await a.req('PUT', '/public/mode', { mode: 'off' });
+  await assert.rejects(get(`${mb}/r/net/journals`), undefined, 'Nobody: the shared address is closed');
+  assert.equal((await get(`${s.base}/mock/${net}/journals`)).status, 200, 'but the local address on this computer still works');
+});
+
+test('legacy mocks keep their sharing: shared becomes "network", shared with a key becomes "internet"', async () => {
+  const { reachOf } = await import('../server/mock.js');
+  assert.equal(reachOf({}), 'me'); assert.equal(reachOf({ shared: true }), 'network'); assert.equal(reachOf({ shared: true, requireKey: true }), 'internet');
+  assert.equal(reachOf({ shared: true, reach: 'me' }), 'me', 'an explicit reach wins'); assert.equal(reachOf({ reach: 'network', requireKey: true }), 'network'); assert.equal(reachOf(null), 'me');
+});
+
+test('every start begins at Nobody unless the level is remembered', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pub-test-')); const app = await freePort(), mock = await freePort();
+  let s = await start({ data, app, mock, env: { POSTERN_MOCK_REMEMBER: '' } }); let a = await new Client(s.base).register('forget');
+  assert.equal((await a.req('GET', '/public/info')).json.mode, 'off', 'a fresh install shares nothing');
+  assert.equal((await a.req('GET', '/public/info')).json.rememberLevel, false);
+  assert.equal((await a.req('PUT', '/public/mode', { mode: 'lan' })).status, 200); assert.equal((await a.req('GET', '/public/info')).json.mode, 'lan');
+  await s.stop(); s = await start({ data, app, mock, env: { POSTERN_MOCK_REMEMBER: '' } }); a = await new Client(s.base).login('forget');
+  assert.equal((await a.req('GET', '/public/info')).json.mode, 'off', 'restart: back to Nobody'); assert.match(s.log(), /starts switched off/);
+  assert.equal((await a.req('PUT', '/public/settings', { rememberLevel: true })).status, 200); assert.equal((await a.req('PUT', '/public/mode', { mode: 'lan' })).status, 200);
+  assert.equal((await a.req('GET', '/public/info')).json.rememberLevel, true);
+  await s.stop(); s = await start({ data, app, mock, env: { POSTERN_MOCK_REMEMBER: '' } }); a = await new Client(s.base).login('forget');
+  assert.equal((await a.req('GET', '/public/info')).json.mode, 'lan', 'remembered: the level comes back'); assert.ok(!/starts switched off/.test(s.log()));
+  assert.equal((await new Client(s.base).req('PUT', '/public/settings', { rememberLevel: true })).status, 401, 'needs a session');
 });

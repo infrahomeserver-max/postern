@@ -14,13 +14,13 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR, PORT as APP_PORT, BLOCK_PRIVATE } from './config.js';
 import { db, docs } from './db.js';
 import { httpError } from './auth.js';
-import { serveMock, rawBody, findByPath, calls } from './mock.js';
+import { serveMock, rawBody, findByPath, calls, reachOf } from './mock.js';
 import * as usage from './usage.js';
 import { parseNets, inNets, clientIp, isLoopback, isPrivateIp, isLocalOrPrivate, cleanPublicPath, normIp, macFor } from './netutil.js';
 
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version; } catch { return ''; } })();
 const FILE = path.join(DATA_DIR, 'public.json');
-const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, listen: true, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, publicHost: '', publicPort: 0, peers: [] };
+const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, listen: true, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, rememberLevel: process.env.POSTERN_MOCK_REMEMBER === '1', publicHost: '', publicPort: 0, peers: [] };
 const HOUR_MS = Number(process.env.POSTERN_INTERNET_UNIT_MS) > 0 ? Number(process.env.POSTERN_INTERNET_UNIT_MS) : 3_600_000; // overridable for tests only
 
 /* ---------------- settings (machine-level, one JSON file) ---------------- */
@@ -35,7 +35,7 @@ export function validateSettings(inp, cur = DEFAULTS) {
   const nets = parseNets(inp.allowedNets ?? cur.allowedNets); if (nets.error) throw httpError(400, nets.error);
   const trust = parseNets(inp.trustProxy ?? cur.trustProxy, { max: 10 }); if (trust.error) throw httpError(400, 'Trusted proxies: ' + trust.error);
   const out = { port, listen: inp.listen === undefined ? cur.listen !== false : bool(inp.listen), shareOnLan: inp.shareOnLan === undefined ? cur.shareOnLan : bool(inp.shareOnLan), allowedNets: nets.list, internetExposure: inp.internetExposure === undefined ? cur.internetExposure : bool(inp.internetExposure),
-    trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), internetKeep: cur.internetKeep, publicHost: inp.publicHost === undefined ? cur.publicHost : cleanHost(inp.publicHost), publicPort: inp.publicPort === undefined ? cur.publicPort : cleanPort(inp.publicPort), peers: cur.peers };
+    trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), internetKeep: cur.internetKeep, rememberLevel: inp.rememberLevel === undefined ? cur.rememberLevel === true : bool(inp.rememberLevel), publicHost: inp.publicHost === undefined ? cur.publicHost : cleanHost(inp.publicHost), publicPort: inp.publicPort === undefined ? cur.publicPort : cleanPort(inp.publicPort), peers: cur.peers };
   if (out.internetExposure && !out.shareOnLan) throw httpError(400, 'Internet exposure needs Share on LAN to be on first');
   if (!out.listen && (out.shareOnLan || out.internetExposure)) throw httpError(400, 'The mock server is switched off. Turn it on first.');
   return out;
@@ -98,8 +98,8 @@ function sharedMocks() {
   const list = [];
   for (const u of db.prepare('SELECT id, username FROM users').all()) {
     for (const m of docs.list(Number(u.id), 'mock')) {
-      if (m.shared !== true || m.enabled === false || !m.publicPath) continue;
-      list.push({ name: s(m.name || m.publicPath, 60), system: s(m.system, 40), owner: u.username, path: m.publicPath, requireKey: !!m.requireKey, routes: (m.routes || []).length });
+      if (reachOf(m) === 'me' || m.enabled === false || !m.publicPath) continue;
+      list.push({ name: s(m.name || m.publicPath, 60), system: s(m.system, 40), owner: u.username, path: m.publicPath, requireKey: !!m.requireKey, reach: reachOf(m), routes: (m.routes || []).length });
     }
   }
   list.sort((a, b) => a.owner.localeCompare(b.owner) || a.path.localeCompare(b.path));
@@ -170,6 +170,9 @@ const closeServer = (server) => new Promise((r) => { if (!server) return r(); se
 const niceErr = (e) => e.code === 'EADDRINUSE' ? 'That port is already in use by another program' : e.code === 'EACCES' ? 'Not allowed to use that port (ports below 1024 need extra rights)' : e.message;
 
 export async function startPublic() {
+  if (cfg.rememberLevel !== true && (cfg.listen !== false || cfg.shareOnLan || cfg.internetExposure)) { // unless you asked it to remember, every start begins at "Nobody"
+    cfg = { ...cfg, listen: false, shareOnLan: false, internetExposure: false, internetKeep: false, announce: false }; compiled = compile(cfg); writeFile(cfg); console.log('Mock sharing starts switched off (Settings → Mock sharing: "Remember the sharing level when Postern restarts" keeps it).');
+  }
   if (cfg.internetExposure && !cfg.internetKeep) { cfg = { ...cfg, internetExposure: false }; compiled = compile(cfg); writeFile(cfg); console.log('Internet access was switched off at startup (it only lasts until Postern quits unless you chose to keep it).'); }
   if (cfg.listen === false) { status = { listening: false, host: null, port: cfg.port, error: null }; console.log('Mock server is switched off (Settings → Mock sharing).'); await applyMdns().catch(() => {}); schedulePeers(); return; }
   try { const { host, server } = await listen(cfg); srv = server; status = { listening: true, host, port: cfg.port, error: null }; console.log(`Mock listener on http://${host}:${cfg.port}`); }
@@ -301,7 +304,7 @@ export function resolveMock(user, raw) {
   if (hit && (!want || want === here || want === 'local' || want === 'localhost')) {
     if (hit.uid === user.id) return { url: `http://127.0.0.1:${cfg.port}/mock/${hit.id}${hit.rest.length ? '/' + enc(hit.rest) : ''}${q}`, via: 'local' };
     const doc = docs.get(hit.uid, 'mock', hit.id);
-    if (doc?.shared === true && doc.enabled !== false) return { url: `http://127.0.0.1:${cfg.port}/${enc(segs)}${q}`, via: 'local' };
+    if (doc && reachOf(doc) !== 'me' && doc.enabled !== false) return { url: `http://127.0.0.1:${cfg.port}/${enc(segs)}${q}`, via: 'local' };
   }
   const cands = [];
   for (const p of peerList()) {
@@ -329,14 +332,14 @@ calls.on('call', (e) => { if (e.scope === 'app' || isLoopback(e.ip)) return; rin
 publicApi.get('/activity', (req, res) => {
   const uid = req.user.id, admin = uid === adminId(), since = Date.now() - 300_000;
   const mine = docs.list(uid, 'mock'); const mode = modeOf();
-  const eligible = mine.filter((m) => m.shared === true && m.enabled !== false && m.publicPath);
+  const eligible = mine.filter((m) => reachOf(m) !== 'me' && m.enabled !== false && m.publicPath);
   const hasKey = (m) => (Array.isArray(m.keys) ? m.keys.length : 0) + (m.key ? 1 : 0) > 0 && m.requireKey === true;
-  const exposed = mode === 'internet' ? eligible.filter(hasKey).length : mode === 'lan' ? eligible.length : 0;
+  const exposed = mode === 'internet' ? eligible.filter((m) => hasKey(m) && reachOf(m) === 'internet').length : mode === 'lan' ? eligible.length : 0;
   const recent = ring.filter((e) => e.t >= since && (admin || e.uid === uid));
   const last = recent[recent.length - 1];
   res.json({
     mode, listening: status.listening, port: status.port, host: status.host, error: status.error, internetUntil, expiredAt: lastExpired || null, isAdmin: admin,
-    shared: eligible.length, exposed, unkeyed: mode === 'internet' ? eligible.length - eligible.filter(hasKey).length : 0,
+    shared: eligible.length, exposed, unkeyed: mode === 'internet' ? eligible.filter((m) => reachOf(m) === 'internet').length - eligible.filter((m) => reachOf(m) === 'internet' && hasKey(m)).length : 0,
     recent: { calls: recent.length, callers: new Set(recent.map((e) => e.caller || e.ip)).size, blocked: admin ? blocked.filter((t) => t >= since).length : 0,
       last: last ? { t: last.t, ip: last.ip, caller: last.caller, scope: last.scope } : null },
     callers: [...new Set(recent.map((e) => e.caller || e.ip))].slice(0, 20),
@@ -355,7 +358,7 @@ publicApi.put('/mode', async (req, res) => {
 });
 publicApi.get('/info', (req, res) => {
   const addrs = lanAddresses(); const host = machine();
-  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), internetUntil, isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, publicHost: cfg.publicHost, publicPort: cfg.publicPort, publicBase: publicBase(), version: VERSION });
+  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), internetUntil, isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, publicHost: cfg.publicHost, publicPort: cfg.publicPort, publicBase: publicBase(), rememberLevel: cfg.rememberLevel === true, version: VERSION });
 });
 publicApi.post('/detect-ip', async (req, res) => {
   mustAdmin(req); const ip = await detectPublicIp();
@@ -376,7 +379,7 @@ publicApi.post('/peers/check', async (req, res) => { const o = normalizePeerUrl(
 publicApi.post('/peers/refresh', async (_req, res) => { await refreshPeers(); res.json({ peers: peerList() }); });
 publicApi.get('/shared', (req, res) => {
   const mine = [];
-  for (const m of docs.list(req.user.id, 'mock')) if (m.publicPath) mine.push({ name: s(m.name || m.publicPath, 60), system: s(m.system, 40), owner: req.user.username, path: m.publicPath, shared: m.shared === true, requireKey: !!m.requireKey });
+  for (const m of docs.list(req.user.id, 'mock')) if (m.publicPath) mine.push({ name: s(m.name || m.publicPath, 60), system: s(m.system, 40), owner: req.user.username, path: m.publicPath, shared: reachOf(m) !== 'me', reach: reachOf(m), requireKey: !!m.requireKey });
   res.json({ machine: machine(), port: cfg.port, shareOnLan: cfg.shareOnLan, local: mine, others: sharedMocks().filter(x => x.owner !== req.user.username), peers: peerList().filter(p => p.ok && p.data) });
 });
 

@@ -35,7 +35,7 @@ Run through this before announcing a release. The Linux desktop build is tested 
 ## Mock sharing across two machines (0.1.0 and later; needs two computers on one network)
 Machine A and machine B, both on the same Wi-Fi or switch, each with its own Postern account.
 - [ ] A: Settings → Mock sharing shows "Listening on this computer only, port 18080". From B, `http://<A>:18080/` does not connect.
-- [ ] A: create a mock with public path `gltran/mock/orders`, tick Share this mock, then choose Local network in Settings → Mock sharing. Test my address is green for the LAN address.
+- [ ] A: create a mock with public path `gltran/mock/orders`, set Visible to My network, then choose My network in Settings → Mock sharing. Test my address is green for the LAN address.
 - [ ] B: open `http://<A>:18080/` in a browser: the listing shows the mock. `curl http://<A>:18080/gltran/mock/orders/<route>` returns the mock response. A's mock log shows B's address.
 - [ ] A: add a key labelled `b-team`, tick "require key". From B without the key: 401. With `-H "X-Mock-Key: ..."`: 200 and A's log shows `b-team`.
 - [ ] B: add A by address (Settings → Mock sharing → Other Posterns). Mocks → On the network lists A's mock. A request to `mock://gltran/mock/orders/<route>` works and A's log shows B's username.
@@ -44,7 +44,7 @@ Machine A and machine B, both on the same Wi-Fi or switch, each with its own Pos
 - [ ] A: tick Record device address (MAC): B's next call shows B's hardware address in the mock log (same Wi-Fi/switch only; macOS and Windows are untested).
 - [ ] A: set the mock port to one that is in use: Save shows "port in use" and the old port keeps working.
 - [ ] A: the chip in the status bar changes with the mode (grey this computer only, blue LAN, red INTERNET); the red bar and the window title appear only in Internet mode; after B calls, the chip shows "· 1 call" and its tooltip names B.
-- [ ] A: choose Internet for 1 hour: red bar with the end time; quit and reopen Postern: it comes back in Local network. A desktop notification appeared when internet access started (macOS and Windows: check the notification really shows).
+- [ ] A: choose Internet for 1 hour: red bar with the end time; quit and reopen Postern: it comes back in My network. A desktop notification appeared when internet access started (macOS and Windows: check the notification really shows).
 - [ ] A: in Settings → Mock sharing, **Detect** fills in the internet address; edit the port and the link updates; every **Copy** button really puts text on the clipboard (paste it somewhere) in the desktop app on Linux, macOS and Windows.
 - [ ] A: with Internet on, a keyed mock shows its Internet address; **Copy share note** pastes a message with the addresses and no key.
 - [ ] Home: a fresh start opens on Home; the logo returns to it; Settings → Interface → "When Postern starts" works; the mock server switch on Home matches Settings.
