@@ -115,3 +115,17 @@ test('the released .deb is built by build-desktop-deb.sh and must ship the updat
   assert.match(sh, /update helper missing or not root-owned and executable/);
   assert.match(fs.readFileSync(new URL('../packaging/polkit/io.github.infrahomeservermax.postern.update.policy', import.meta.url), 'utf8'), /exec\.path">\/usr\/lib\/postern\/postern-update</);
 });
+
+test('when pkexec is blocked by "no new privileges", PackageKit then a terminal are tried', async () => {
+  const calls = []; const deb = '/tmp/postern-update-abc/Postern-1.0.0-linux-amd64.deb';
+  const mk = (results) => (cmd, args, _o, cb) => { calls.push(cmd); const r = results[calls.length - 1]; r.code ? cb(Object.assign(new Error('x'), { code: r.code }), '', r.err || '') : cb(null, '', ''); };
+  const yes = () => true; const blocked = { code: 127, err: 'pkexec must be setuid root' };
+  let r = await u.installDeb(deb, { run: mk([blocked, { code: 0 }]), exists: yes, sha: 'a'.repeat(64) });
+  assert.equal(r.code, 0); assert.deepEqual(calls, ['/usr/bin/pkexec', '/usr/bin/pkcon']);
+  calls.length = 0; r = await u.installDeb(deb, { run: mk([blocked, { code: 1 }, { code: 0 }]), exists: yes });
+  assert.equal(r.code, 0); assert.equal(calls[2], '/usr/bin/gnome-terminal');
+  calls.length = 0; r = await u.installDeb(deb, { run: mk([blocked, { code: 1 }, { code: 1 }]), exists: yes });
+  assert.equal(r.code, 127, 'all routes failed: the original error is reported');
+  calls.length = 0; r = await u.installDeb(deb, { run: mk([{ code: 126 }]), exists: yes });
+  assert.equal(r.code, 126); assert.equal(calls.length, 1, 'a cancelled password prompt is not retried another way');
+});
