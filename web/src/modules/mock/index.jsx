@@ -53,7 +53,7 @@ function Logs({ mock, active }) {
             <div className="tree-item" onClick={() => setOpen(open === i ? null : i)} style={{ borderRadius: 0 }}>
               <span className="muted mono" style={{ fontSize: 11, width: 62 }}>{new Date(l.t).toLocaleTimeString([], { hour12: false })}</span>
               <span className={'method m-' + l.method}>{l.method}</span><span className="grow ellipsis mono" style={{ fontSize: 12 }}>{l.path}</span>
-              <span className={'chip ' + (l.matched ? (l.status < 400 ? 'ok' : 'warn') : 'err')} style={{ padding: '0 6px' }}>{l.status}</span><span className="muted ellipsis" style={{ fontSize: 11, maxWidth: 110 }} title={(l.verified ? 'Key: ' + l.caller : l.caller ? 'Self-declared: ' + l.caller : l.ip) + (l.ip && l.caller ? ' · ' + l.ip : '') + (l.mac ? ' · device ' + l.mac : '')}>{l.caller || l.ip}</span>{l.mac && <span className="muted mono" style={{ fontSize: 11 }} title="Device (MAC) address, best effort">{l.mac}</span>}<span className="muted" style={{ fontSize: 11, width: 44, textAlign: 'right' }}>{l.ms} ms</span>
+              <span className={'chip ' + (l.matched ? (l.status < 400 ? 'ok' : 'warn') : 'err')} style={{ padding: '0 6px' }}>{l.status}</span>{l.scenario && <span className="chip" style={{ padding: '0 6px' }} title="Scenario used for this call">{l.scenario}</span>}<span className="muted ellipsis" style={{ fontSize: 11, maxWidth: 110 }} title={(l.verified ? 'Key: ' + l.caller : l.caller ? 'Self-declared: ' + l.caller : l.ip) + (l.ip && l.caller ? ' · ' + l.ip : '') + (l.mac ? ' · device ' + l.mac : '')}>{l.caller || l.ip}</span>{l.mac && <span className="muted mono" style={{ fontSize: 11 }} title="Device (MAC) address, best effort">{l.mac}</span>}<span className="muted" style={{ fontSize: 11, width: 44, textAlign: 'right' }}>{l.ms} ms</span>
             </div>
             {open === i && <div style={{ padding: '4px 12px 10px', background: 'var(--panel2)' }}>
               {!l.matched && <div className="chip err" style={{ marginBottom: 6 }}>No route matched</div>}
@@ -64,26 +64,95 @@ function Logs({ mock, active }) {
   );
 }
 
+const STD_FAIL = [['Not found', 404, '{"error":"Not found"}'], ['Too many requests', 429, '{"error":"Too many requests"}'], ['Server error', 500, '{"error":"Internal server error"}'], ['Unavailable', 503, '{"error":"Service unavailable"}']];
+const WHEN_OPS = [['equals', 'is'], ['not', 'is not'], ['contains', 'contains'], ['exists', 'is present'], ['missing', 'is missing']];
+const WHEN_SRC = [['query', 'Query'], ['header', 'Header'], ['body', 'JSON body'], ['xml', 'XML tag'], ['param', 'Path param']];
+/** One route: its own answer is the default ("Data"); extra scenarios answer failures, empty reports or specific requests. */
 function RouteEditor({ route, onChange }) {
+  const scs = route.scenarios || []; const [view, setView] = useState('');
+  const sc = scs.find((x) => x.id === view); const cur = sc || route;
+  useEffect(() => { if (view && !scs.some((x) => x.id === view)) setView(''); }, [route.id, scs.length]); // eslint-disable-line
   const set = (p) => onChange({ ...route, ...p });
-  const hs = route.headers || [];
+  const setCur = (p) => (sc ? set({ scenarios: scs.map((x) => (x.id === sc.id ? { ...x, ...p } : x)) }) : set(p));
+  const hs = cur.headers || [];
+  const active = route.activeScenario || '';
+  const addSc = (name, status, body, extra = {}) => { const base = name; let n = base, i = 2; while (scs.some((x) => x.name.toLowerCase() === n.toLowerCase())) n = `${base} ${i++}`; const id = rid(); set({ scenarios: [...scs, { id, name: n, status, headers: route.headers || [], body, delay: 0, when: [], ...extra }] }); setView(id); };
+  const addFailures = () => { const have = new Set(scs.map((x) => x.name.toLowerCase())); const add = STD_FAIL.filter(([n]) => !have.has(n.toLowerCase())).map(([name, status, body]) => ({ id: rid(), name, status, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body, delay: 0, when: [] })); if (add.length) set({ scenarios: [...scs, ...add] }); };
+  const delSc = () => { set({ scenarios: scs.filter((x) => x.id !== sc.id), activeScenario: active === sc.name ? '' : active }); setView(''); };
+  const emptyXml = () => { // same document, with the repeating records taken out: XML keeps its wrapper tags, JSON gets empty lists
+    const src = route.body || ''; let body = src;
+    try {
+      if (/^\s*</.test(src)) {
+        const decl = /^\s*<\?xml[^>]*\?>\s*/.exec(src)?.[0] || ''; const dom = new DOMParser().parseFromString(src, 'application/xml');
+        if (!dom.querySelector('parsererror')) { let n = dom.documentElement; for (;;) { const kids = [...n.children]; if (kids.length === 1 && kids[0].children.length) n = kids[0]; else break; } while (n.firstChild) n.removeChild(n.firstChild); body = decl + new XMLSerializer().serializeToString(dom.documentElement); }
+      } else if (/^\s*[{[]/.test(src)) { const v = JSON.parse(src); const walk = (o) => { if (Array.isArray(o)) return []; if (o && typeof o === 'object') { for (const k of Object.keys(o)) { if (Array.isArray(o[k])) { o[k] = []; return o; } } for (const k of Object.keys(o)) walk(o[k]); } return o; }; body = JSON.stringify(Array.isArray(v) ? [] : walk(v), null, 2); }
+    } catch { /* keep the copy as is */ }
+    addSc('No data', 200, body, { empty: true, headers: route.headers || [] });
+  };
+  const pg = route.paging || { enabled: false, style: 'offset', total: 100, size: 100 };
+  const setPg = (p) => set({ paging: { ...pg, ...p } });
+  const when = sc?.when || [];
+  const setWhen = (i, p) => setCur({ when: when.map((c, j) => (j === i ? { ...c, ...p } : c)) });
   return (
     <div className="col" style={{ gap: 10, padding: 14, overflow: 'auto', flex: 1 }}>
       <div className="row"><select value={route.method} onChange={(e) => set({ method: e.target.value })} className={'m-' + route.method} style={{ fontWeight: 700, width: 100 }} aria-label="Route method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
         <input className="grow mono" value={route.path} onChange={(e) => set({ path: e.target.value })} placeholder="/users/:id   or   /files/*" aria-label="Route path" />
-        <label className="row" title="Status code"><span className="muted">Status</span><input type="number" min="100" max="599" value={route.status} onChange={(e) => set({ status: +e.target.value })} style={{ width: 74 }} /></label>
-        <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><input type="number" min="0" max="10000" value={route.delay || 0} onChange={(e) => set({ delay: +e.target.value })} style={{ width: 80 }} /></label></div>
+        <label className="row" title="Status code"><span className="muted">Status</span><input type="number" min="100" max="599" value={cur.status} onChange={(e) => setCur({ status: +e.target.value })} style={{ width: 74 }} aria-label="Status" /></label>
+        <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><input type="number" min="0" max="10000" value={cur.delay || 0} onChange={(e) => setCur({ delay: +e.target.value })} style={{ width: 80 }} aria-label="Delay" /></label></div>
       <input value={route.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="Description (optional)" />
       <div className="row"><span className="muted" title="Match SOAP requests by the operation element inside Body and/or the SOAPAction header">SOAP match</span>
         <input className="grow mono" value={route.soapOperation || ''} onChange={(e) => set({ soapOperation: e.target.value })} placeholder="operation, e.g. GetUser (optional)" aria-label="SOAP operation" spellCheck={false} />
         <input className="grow mono" value={route.soapAction || ''} onChange={(e) => set({ soapAction: e.target.value })} placeholder="SOAPAction (optional)" aria-label="SOAPAction match" spellCheck={false} /></div>
+
+      <div className="scn" data-tour="mock-scenarios" data-testid="scenarios">
+        <div className="muted" style={{ fontSize: 12 }}>Scenarios <span title="Each answer this route can give. The one marked Active answers every call, unless a call asks for another (?mockScenario=name) or a condition matches.">(?)</span></div>
+        <div className="scn-list">
+          {[{ id: '', name: 'Data', status: route.status, def: true }, ...scs].map((x) => { const isActive = x.def ? !active || !scs.some((y) => y.name === active) : x.name === active; return (
+            <div key={x.id || 'default'} className={'scn-item' + (view === x.id ? ' sel' : '')} onClick={() => setView(x.id)} role="button" tabIndex={0} aria-label={'Scenario ' + x.name} onKeyDown={(e) => e.key === 'Enter' && setView(x.id)}>
+              <input type="radio" name={'act-' + route.id} checked={isActive} onChange={() => set({ activeScenario: x.def ? '' : x.name })} onClick={(e) => e.stopPropagation()} aria-label={'Make ' + x.name + ' active'} title="Active: answers calls by default" />
+              <span className="grow ellipsis">{x.name}{x.def && <span className="muted"> (default)</span>}{x.when?.length ? <span className="muted"> · when {x.when.length}</span> : ''}</span>
+              <span className="muted">{x.status}{x.empty ? ' · empty' : ''}</span></div>); })}
+        </div>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <button className="btn sm" onClick={() => addSc('Scenario', 200, route.body || '')}><Icon n="plus" s={12} />Add scenario</button>
+          <button className="btn sm" onClick={emptyXml} title="Copies the response as an empty report: the same root element, nothing inside">Add “No data”</button>
+          <button className="btn sm" onClick={addFailures} title="Adds 404, 429, 500 and 503 answers">Add standard failures</button>
+        </div>
+        {sc && <div className="col" style={{ gap: 6, borderLeft: '2px solid var(--line)', paddingLeft: 10 }}>
+          <div className="row"><input className="grow" value={sc.name} onChange={(e) => setCur({ name: e.target.value })} aria-label="Scenario name" maxLength={60} />
+            <label className="row" style={{ gap: 4 }} title="Used when paging runs past the last record"><input type="checkbox" checked={!!sc.empty} onChange={(e) => setCur({ empty: e.target.checked })} />Empty result</label>
+            <button className="btn sm ghost" onClick={delSc} aria-label="Delete scenario"><Icon n="trash" s={12} />Delete</button></div>
+          <div className="muted" style={{ fontSize: 12 }}>Use this scenario automatically when <b>all</b> of these are true (leave empty to use it only when chosen)</div>
+          {when.map((c, i) => <div key={i} className="row" style={{ gap: 6 }}>
+            <select value={c.src} onChange={(e) => setWhen(i, { src: e.target.value })} aria-label="Condition source">{WHEN_SRC.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <input className="grow mono" value={c.name} onChange={(e) => setWhen(i, { name: e.target.value })} placeholder={c.src === 'xml' ? 'Worker_ID' : c.src === 'body' ? 'user.id' : 'name'} aria-label="Condition name" spellCheck={false} />
+            <select value={c.op} onChange={(e) => setWhen(i, { op: e.target.value })} aria-label="Condition operator">{WHEN_OPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            {c.op !== 'exists' && c.op !== 'missing' && <input className="grow mono" value={c.value} onChange={(e) => setWhen(i, { value: e.target.value })} placeholder="value" aria-label="Condition value" spellCheck={false} />}
+            <button className="icon-btn" onClick={() => setCur({ when: when.filter((_, j) => j !== i) })} aria-label="Remove condition"><Icon n="x" s={12} /></button></div>)}
+          <div><button className="btn sm ghost" onClick={() => setCur({ when: [...when, { src: 'query', name: '', op: 'equals', value: '' }] })}><Icon n="plus" s={12} />Add condition</button></div>
+        </div>}
+        <div className="muted" style={{ fontSize: 11.5 }}>Pick one per call: <code>?mockScenario={encodeURIComponent((scs[0]?.name || 'Server error'))}</code> or header <code>X-Mock-Scenario</code>. Also <code>?mockStatus=503</code> and <code>?mockDelay=2000</code> for any call.</div>
+      </div>
+
       <div className="muted" style={{ fontSize: 12 }}>Response headers</div>
       <table className="kv"><tbody>
-        {[...hs, { key: '', value: '' }].map((h, i) => <tr key={i}><td><input placeholder="Header" value={h.key} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true }), key: e.target.value, value: n[i]?.value || '' }; set({ headers: n }); }} /></td>
-          <td><input placeholder="Value" value={h.value} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true, key: '' }), value: e.target.value }; set({ headers: n.filter(x => x.key || x.value) }); }} /></td>
-          <td className="del">{h.key && <button className="icon-btn" onClick={() => set({ headers: hs.filter((_, j) => j !== i) })}><Icon n="x" s={12} /></button>}</td></tr>)}</tbody></table>
+        {[...hs, { key: '', value: '' }].map((h, i) => <tr key={i}><td><input placeholder="Header" value={h.key} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true }), key: e.target.value, value: n[i]?.value || '' }; setCur({ headers: n }); }} /></td>
+          <td><input placeholder="Value" value={h.value} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true, key: '' }), value: e.target.value }; setCur({ headers: n.filter(x => x.key || x.value) }); }} /></td>
+          <td className="del">{h.key && <button className="icon-btn" onClick={() => setCur({ headers: hs.filter((_, j) => j !== i) })}><Icon n="x" s={12} /></button>}</td></tr>)}</tbody></table>
       <div className="muted" style={{ fontSize: 12 }}>Response body — templating: <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}}'}</code></div>
-      <textarea className="grow" style={{ minHeight: 180, width: '100%' }} spellCheck={false} value={route.body} onChange={(e) => set({ body: e.target.value })} />
+      <textarea className="grow" style={{ minHeight: 180, width: '100%' }} spellCheck={false} value={cur.body} onChange={(e) => setCur({ body: e.target.value })} aria-label="Response body" />
+
+      <div className="scn" data-tour="mock-paging" data-testid="paging">
+        <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={!!pg.enabled} onChange={(e) => setPg({ enabled: e.target.checked })} /><b style={{ fontWeight: 600 }}>Paging</b><span className="muted">Repeat part of the body for each record, a page at a time</span></label>
+        {pg.enabled && <>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <label className="row" style={{ gap: 4 }}><span className="muted">Style</span><select value={pg.style} onChange={(e) => setPg({ style: e.target.value })} aria-label="Paging style"><option value="offset">Offset and limit</option><option value="page">Page number</option></select></label>
+            <label className="row" style={{ gap: 4 }}><span className="muted">Total records</span><input type="number" min="0" max="100000" value={pg.total} onChange={(e) => setPg({ total: +e.target.value })} style={{ width: 90 }} aria-label="Total records" /></label>
+            <label className="row" style={{ gap: 4 }}><span className="muted">Default page size</span><input type="number" min="1" max="1000" value={pg.size} onChange={(e) => setPg({ size: +e.target.value })} style={{ width: 80 }} aria-label="Default page size" /></label></div>
+          <div className="muted" style={{ fontSize: 12 }}>Callers send <code>{pg.style === 'page' ? '?page=2&pageSize=100' : '?offset=100&limit=100'}</code>. In the body, wrap one record in <code>{'{{#each records}} … {{/each}}'}</code>; inside it <code>{'{{@n}}'}</code> is the record number. Also <code>{'{{page.total}} {{page.count}} {{page.hasMore}} {{page.number}} {{page.nextOffset}}'}</code>. Past the last record the scenario marked “Empty result” answers.</div>
+          <div className="muted mono" style={{ fontSize: 12 }}>{[0, 1, 2, 3].map((i) => { const size = Math.max(1, pg.size); const off = pg.style === 'page' ? i * size : i * size; const n = Math.max(0, Math.min(size, pg.total - off)); return (pg.style === 'page' ? `?page=${i + 1}` : `?offset=${off}&limit=${size}`) + ' → ' + (n ? n + ' records' : 'empty'); }).join('   ·   ')}</div>
+        </>}
+      </div>
     </div>
   );
 }
