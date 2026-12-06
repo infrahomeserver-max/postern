@@ -114,9 +114,9 @@ function RouteEditor({ route, onChange }) {
               <span className="muted">{x.status}{x.empty ? ' · empty' : ''}</span></div>); })}
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <button className="btn sm" onClick={() => addSc('Scenario', 200, route.body || '')}><Icon n="plus" s={12} />Add scenario</button>
-          <button className="btn sm" onClick={emptyXml} title="Copies the response as an empty report: the same root element, nothing inside">Add “No data”</button>
-          <button className="btn sm" onClick={addFailures} title="Adds 404, 429, 500 and 503 answers">Add standard failures</button>
+          <button data-tour="mock-add-scenario" className="btn sm" onClick={() => addSc('Scenario', 200, route.body || '')}><Icon n="plus" s={12} />Add scenario</button>
+          <button data-tour="mock-add-nodata" className="btn sm" onClick={emptyXml} title="Copies the response as an empty report: the same root element, nothing inside">Add “No data”</button>
+          <button data-tour="mock-add-failures" className="btn sm" onClick={addFailures} title="Adds 404, 429, 500 and 503 answers">Add standard failures</button>
         </div>
         {sc && <div className="col" style={{ gap: 6, borderLeft: '2px solid var(--line)', paddingLeft: 10 }}>
           <div className="row"><input className="grow" value={sc.name} onChange={(e) => setCur({ name: e.target.value })} aria-label="Scenario name" maxLength={60} />

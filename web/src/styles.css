@@ -335,3 +335,11 @@ html[data-motion="reduce"] .tip { transition: none; }
 body.resizing-y { cursor: row-resize !important; user-select: none; } body.resizing-y * { cursor: row-resize !important; }
 .set-toggle { align-items: center; gap: 12px; font-size: 14px; padding: 4px 0; } .set-toggle input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: none; }
 .scn-item input[type=radio] { width: 16px; height: 16px; }
+
+.guide-grp { margin-bottom: 6px; } .guide-grp h3 { margin-top: 12px; } .gi.walk { display: flex; align-items: center; gap: 6px; } .gi.walk svg { color: var(--accent2); flex: none; }
+
+.coach-card { transition: none !important; animation: none !important; min-height: 200px; } .coach-card.center { min-height: 0; }
+.coach-do { margin: 8px 0 6px; font-size: 12.5px; color: var(--accent2); font-weight: 600; }
+.coach-hole { transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease; }
+
+.coach-card:not(.center) { height: 252px; min-height: 0; display: flex; flex-direction: column; } .coach-card:not(.center) .coach-actions { margin-top: auto; } .coach-card:not(.center) p { margin-bottom: 4px; }

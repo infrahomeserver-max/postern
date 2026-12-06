@@ -97,7 +97,7 @@ function SitesSidebar({ panel, sites, editing, setEditing, connect, busy, reload
               <span className="acts"><button className="btn sm" disabled={busy} onClick={(e) => { e.stopPropagation(); connect(s.id); }}>Connect</button></span></div>)}</div>)}
       </div>
       <form className="col" style={{ gap: 6, padding: 10, borderTop: '1px solid var(--line)' }} onSubmit={(e) => { e.preventDefault(); connect(null, quick); }}>
-        <b style={{ fontSize: 12 }}>Quick connect</b>
+        <b data-tour="sftp-quick" style={{ fontSize: 12 }}>Quick connect</b>
         <div className="row"><input className="grow" placeholder="Host" value={quick.host} onChange={(e) => setQuick({ ...quick, host: e.target.value })} aria-label="Quick host" /><input type="number" style={{ width: 62 }} value={quick.port} onChange={(e) => setQuick({ ...quick, port: e.target.value })} aria-label="Quick port" /></div>
         <input placeholder="Username" value={quick.username} onChange={(e) => setQuick({ ...quick, username: e.target.value })} autoComplete="off" aria-label="Quick username" />
         <PasswordInput placeholder="Password" value={quick.password} onChange={(e) => setQuick({ ...quick, password: e.target.value })} autoComplete="off" aria-label="Quick password" />

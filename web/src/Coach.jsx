@@ -31,24 +31,29 @@ export default function Coach({ ready, go, openNet }) {
     return () => { clearTimeout(t0); clearTimeout(tp); clearInterval(iv); };
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (step) nextRef.current?.focus(); }, [step]);
+  useEffect(() => { // "click" steps move on when you press the ringed button yourself
+    if (!step?.click || !step.target) return undefined;
+    const h = (e) => { const f = find(step.target); if (f && f.contains(e.target)) setTimeout(() => setRun((r) => (r && r.steps[r.i] === step && r.i < r.steps.length - 1 ? { ...r, i: r.i + 1 } : r)), 450); };
+    document.addEventListener('click', h, true); return () => document.removeEventListener('click', h, true);
+  }, [step]);
   if (!run || !step) return null;
   const last = run.i === run.steps.length - 1;
-  const vw = window.innerWidth, vh = window.innerHeight, W = 340;
-  let pos = { left: Math.round(vw / 2 - W / 2), top: Math.round(vh / 2 - 100) }, side = 'center';
-  if (rect) {
-    if (rect.x + rect.w < 140) { side = 'right'; pos = { left: rect.x + rect.w + 18, top: Math.min(Math.max(8, rect.y - 8), vh - 240) }; }
-    else if (rect.y + rect.h + 230 < vh) { side = 'below'; pos = { left: Math.min(Math.max(8, rect.x), vw - W - 8), top: rect.y + rect.h + 16 }; }
-    else { side = 'above'; pos = { left: Math.min(Math.max(8, rect.x), vw - W - 8), bottom: vh - rect.y + 16 }; }
-  }
+  const vw = window.innerWidth, vh = window.innerHeight, W = 340, H = 250;
+  // The card never travels with the spotlight: it sits in a bottom corner and only switches sides when the ringed control is under it.
+  const hit = (l) => rect && rect.x < l + W + 12 && rect.x + rect.w > l - 12 && rect.y + rect.h > vh - H - 40;
+  const centre = !rect && !step.target;
+  const dock = centre ? 'center' : (!hit(vw - W - 24) ? 'right' : !hit(24) ? 'left' : 'top');
+  const pos = dock === 'center' ? { left: Math.round(vw / 2 - W / 2), top: Math.round(vh / 2 - H / 2) } : dock === 'right' ? { right: 24, bottom: 36 } : dock === 'left' ? { left: 84, bottom: 36 } : { right: 24, top: 56 };
+  const side = dock;
   const pad = 6;
   return (
     <div className="coach" role="presentation" onKeyDown={(e) => { if (e.key === 'Escape') stop(run); else if (e.key === 'ArrowRight' && !last) setRun({ ...run, i: run.i + 1 }); else if (e.key === 'ArrowLeft' && run.i > 0) setRun({ ...run, i: run.i - 1 }); }}>
       {rect ? <div className="coach-hole" style={{ left: rect.x - pad, top: rect.y - pad, width: rect.w + pad * 2, height: rect.h + pad * 2 }} aria-hidden="true"><i /></div> : <div className="coach-dim" aria-hidden="true" />}
       <div key={run.name + run.i} className={'coach-card ' + side} style={{ width: W, ...pos }} role="dialog" aria-modal="false" aria-label={run.title}>
         <div className="coach-top"><span>{run.title}</span><span>{run.i + 1} / {run.steps.length}</span></div>
-        <h2>{step.title}</h2><p>{step.text}</p>
+        <h2>{step.title}</h2><p>{step.text}</p>{step.click && <div className="coach-do">Your turn: click the highlighted button</div>}
         <div className="coach-dots" aria-hidden="true">{run.steps.map((_, k) => <i key={k} className={k === run.i ? 'on' : k < run.i ? 'done' : ''} />)}</div>
-        <div className="row" style={{ gap: 8, justifyContent: 'space-between' }}>
+        <div className="row coach-actions" style={{ gap: 8, justifyContent: 'space-between' }}>
           <button className="btn sm" onClick={() => stop(run)}>{last ? 'Close' : 'Skip'}</button>
           <div className="row" style={{ gap: 8 }}>
             {run.i > 0 && <button className="btn sm" onClick={() => setRun({ ...run, i: run.i - 1 })}>Back</button>}

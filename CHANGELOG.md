@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.14
+
+- Guide: the list is grouped by area (Getting started, Requests, Mocks, Transfer, Your data, Help) and every group starts with its walkthroughs. New walkthroughs: environments, SFTP connection, checking for updates.
+- Walkthrough card stays in one corner instead of following the ring around, with a fixed size so the buttons do not move. It switches sides only when it would cover the highlighted control.
+- Walkthroughs are more hands-on: steps marked "Your turn" move on when you press the highlighted button. Texts are shorter.
+- "Add to my workspace" in the sample ERP now shows what was added (collections and environment) and an Open Requests button.
+
 ## 0.1.13
 
 - Updates: when the system's password window cannot open because Postern was started in a restricted way ("pkexec must be setuid root"), Postern now tries PackageKit and then a terminal window where you type your password, instead of failing. The failure message explains the cause.
