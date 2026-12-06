@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.9 - 2026-12-06
+- **A guide that points at the real buttons.** The welcome tour and every walkthrough in the Guide now dim the screen, ring the actual button or box a step is about, and explain it in a small card next to it, with a gentle animation (off when "reduce animations" is on). Steps open the right screen for you; "Show me" on any step starts the walkthrough there. Use Esc to leave and the arrow keys to move.
+- **A roomier mock screen.** The mock list and the three big "From…" buttons are gone from the side. A picker in the header switches between your mocks, the sample ERP and "On the network", and a New menu offers Blank, From a collection, From a WSDL and From a sample. The editor gets about 260 px more width.
+- **A tidier bar.** The Home button is gone (the Postern logo is Home, and is highlighted while you are there). The greyed-out SSH and Database are gone from the bar (Home still says they are coming). The version moved from the status bar to under your profile icon; click it for About and updates.
+- **Better tooltips.** Hover help is one dark rounded bubble instead of the browser's plain box.
+
 ## 0.1.8 - 2026-12-06
 - **The update helper is really in the package now.** The .deb that was published (0.1.4 to 0.1.7) was built by a script that left out the small helper and its polkit policy, so the calmer password window never appeared and updates fell back to the long apt prompt. The packaging script now installs both and fails the build if either is missing.
 - **A failed update says why.** The dialog adds the last line the system printed and the exit code, next to the command to install the checked package yourself.

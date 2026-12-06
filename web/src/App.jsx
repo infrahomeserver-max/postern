@@ -15,7 +15,8 @@ const Mock = lazy(() => import('./modules/mock/index.jsx'));
 const Settings = lazy(() => import('./modules/Settings.jsx'));
 const Home = lazy(() => import('./modules/Home.jsx'));
 const Guide = lazy(() => import('./modules/Guide.jsx'));
-import Tour from './Tour.jsx';
+import Coach from './Coach.jsx';
+import Tooltips from './tooltip.jsx';
 
 const MODULES = [
   { id: 'home', label: 'Home', icon: 'home', C: Home },
@@ -39,7 +40,6 @@ function UserMenu({ user, logout, openAccount }) {
     </div>);
 }
 
-const SOON = [{ label: 'SSH', icon: 'term' }, { label: 'Database', icon: 'db' }];
 
 function AuthScreen({ onAuth, registration }) {
   const [mode, setMode] = useState('login');
@@ -100,7 +100,6 @@ function StatusBar({ user, onNet }) {
       <span className="grow" />
       <NetChip onOpen={onNet} />
       {last && <span className="ellipsis" style={{ color: last.ok ? 'var(--ok)' : 'var(--err)' }}>{last.text}</span>}
-      <span>{NAME} {VERSION}</span>
     </footer>);
 }
 
@@ -152,15 +151,16 @@ export default function App() {
       {!user ? <AuthScreen onAuth={setUser} registration={registration} /> : (
         <NetProvider><div className="shell">
           <nav className="rail" aria-label="Modules">
-            <button className="logo" onClick={() => open('home')} title="Postern home" aria-label="Postern home"><Logo s={20} /></button>
-            {MODULES.filter(m => m.id !== 'settings' && m.id !== 'guide').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}{m.id === 'mock' && <RailDot />}</button>)}
+            <button className={'logo' + (active === 'home' ? ' on' : '')} onClick={() => open('home')} title="Home (Ctrl+Shift+H)" aria-label="Home" data-tour="home"><Logo s={20} /></button>
+            {MODULES.filter(m => m.id !== 'settings' && m.id !== 'guide' && m.id !== 'home').map(m => <button key={m.id} data-tour={'nav-' + m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}{m.id === 'mock' && <RailDot />}</button>)}
             <div className="grow" />
-            {MODULES.filter(m => m.id === 'guide').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Guide and help"><Icon n={m.icon} s={20} />{m.label}</button>)}
-            {SOON.map(m => <button key={m.label} className="nav" disabled title={m.label + ' — coming soon'}><Icon n={m.icon} s={20} />{m.label}</button>)}
-            {MODULES.filter(m => m.id === 'settings').map(m => <button key={m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Settings (Ctrl+,)"><Icon n={m.icon} s={20} />{m.label}</button>)}
+            {MODULES.filter(m => m.id === 'guide').map(m => <button key={m.id} data-tour={'nav-' + m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Guide and help"><Icon n={m.icon} s={20} />{m.label}</button>)}
+            {MODULES.filter(m => m.id === 'settings').map(m => <button key={m.id} data-tour={'nav-' + m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Settings (Ctrl+,)"><Icon n={m.icon} s={20} />{m.label}</button>)}
             <UserMenu user={user} logout={logout} openAccount={() => { try { localStorage.setItem('dh.settingsTab', 'account'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'account' })); }} />
+            <button className="rail-ver" title={`Postern ${VERSION}: version and updates`} onClick={() => { try { localStorage.setItem('dh.settingsTab', 'about'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'about' })); }}>v{VERSION}</button>
           </nav>
-          <Tour ready={!!user} openGuide={() => open('guide')} />
+          <Tooltips />
+          <Coach ready={!!user} go={open} openNet={openNet} />
           <div className="main">
             <NetBanner onOpen={openNet} />
             <div className="content">
