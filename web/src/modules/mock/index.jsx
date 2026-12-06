@@ -140,7 +140,7 @@ function RouteEditor({ route, onChange }) {
           <td><input placeholder="Value" value={h.value} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true, key: '' }), value: e.target.value }; setCur({ headers: n.filter(x => x.key || x.value) }); }} /></td>
           <td className="del">{h.key && <button className="icon-btn" onClick={() => setCur({ headers: hs.filter((_, j) => j !== i) })}><Icon n="x" s={12} /></button>}</td></tr>)}</tbody></table>
       <div className="muted" style={{ fontSize: 12 }}>Response body — templating: <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}}'}</code></div>
-      <textarea className="grow" style={{ minHeight: 180, width: '100%' }} spellCheck={false} value={cur.body} onChange={(e) => setCur({ body: e.target.value })} aria-label="Response body" />
+      <textarea className="grow" style={{ minHeight: 180, width: '100%', resize: 'vertical' }} spellCheck={false} value={cur.body} onChange={(e) => setCur({ body: e.target.value })} aria-label="Response body" />
 
       <div className="scn" data-tour="mock-paging" data-testid="paging">
         <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={!!pg.enabled} onChange={(e) => setPg({ enabled: e.target.checked })} /><b style={{ fontWeight: 600 }}>Paging</b><span className="muted">Repeat part of the body for each record, a page at a time</span></label>
@@ -295,6 +295,10 @@ function ReachPill({ mock }) {
 
 export default function MockModule({ active }) {
   const mocks = useDocs('mock'); const toast = useToast(); const dlg = useDialogs();
+  const lsn = (k, d, lo, hi) => { try { const v = Number(localStorage.getItem(k)); return v >= lo && v <= hi ? v : d; } catch { return d; } };
+  const [split, setSplit] = useState(() => lsn('mockSplit', 62, 20, 85)); const [sideW, setSideW] = useState(() => lsn('mockSideW', 300, 180, 640)); const rightBox = useRef();
+  const dragY = (e) => { e.preventDefault(); const r = rightBox.current.getBoundingClientRect(); let v = split; const mv = (ev) => { v = Math.round(Math.min(85, Math.max(20, ((ev.clientY - r.top) / r.height) * 100))); setSplit(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-y'); try { localStorage.setItem('mockSplit', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-y'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
+  const dragX = (e) => { e.preventDefault(); const x0 = e.clientX, w0 = sideW; let v = w0; const mv = (ev) => { v = Math.round(Math.min(640, Math.max(180, w0 + ev.clientX - x0))); setSideW(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-x'); try { localStorage.setItem('mockSideW', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-x'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
   const [sel, setSel] = useState(null); const [rsel, setRsel] = useState(null); const [pick, setPick] = useState(false); const [smp, setSmp] = useState(false); const [wsdl, setWsdl] = useState(false);
   const mock = mocks.items?.find(m => m.id === sel) || null;
   useEffect(() => { if (!sel && mocks.items?.length) setSel(mocks.items[0].id); }, [mocks.items, sel]);
@@ -350,7 +354,7 @@ export default function MockModule({ active }) {
             </Pop>
           </div>
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
-            <div className="col" style={{ width: 300, borderRight: '1px solid var(--line)', minHeight: 0 }}>
+            <div className="col" style={{ width: sideW, flex: 'none', borderRight: '1px solid var(--line)', minHeight: 0 }}>
               <div className="row" style={{ padding: '8px 10px' }}><b className="grow">Routes</b><button className="btn sm" onClick={addRoute}><Icon n="plus" s={12} />Add route</button></div>
               <div style={{ overflow: 'auto', flex: 1, padding: '0 6px 6px' }}>
                 {ordered.map(r => (
@@ -363,9 +367,11 @@ export default function MockModule({ active }) {
                 <div className="muted" style={{ padding: '10px 6px', fontSize: 11.5 }}>Routes are matched top to bottom; the first match wins. Unmatched requests get the fallback response.</div>
               </div>
             </div>
-            <div className="col grow" style={{ minWidth: 0 }}>
-              <div className="col" style={{ flex: 3, minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} /> : <div className="empty">Select a route to edit its response</div>}</div>
-              <div style={{ flex: 2, minHeight: 0, borderTop: '1px solid var(--line)' }} className="col"><Logs mock={mock} active={active} /></div>
+            <div className="side-resizer" onMouseDown={dragX} onDoubleClick={() => { setSideW(300); try { localStorage.removeItem('mockSideW'); } catch { /* ignore */ } }} role="separator" aria-orientation="vertical" aria-label="Resize routes list" title="Drag to resize, double-click to reset" />
+            <div className="col grow" style={{ minWidth: 0 }} ref={rightBox}>
+              <div className="col" style={{ height: split + '%', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} /> : <div className="empty">Select a route to edit its response</div>}</div>
+              <div className="resizer" onMouseDown={dragY} onDoubleClick={() => { setSplit(62); try { localStorage.removeItem('mockSplit'); } catch { /* ignore */ } }} role="separator" aria-orientation="horizontal" aria-label="Resize request log" title="Drag to resize, double-click to reset" />
+              <div style={{ height: (100 - split) + '%', minHeight: 0 }} className="col"><Logs mock={mock} active={active} /></div>
             </div>
           </div>
         </div>)}
