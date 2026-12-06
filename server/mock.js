@@ -59,7 +59,7 @@ export function checkMockDoc(data, uid, id, { onConflict = 'fail' } = {}) {
       });
     }
   } catch (e) { throw httpError(400, e.message); }
-  out.shared = data.shared === true;
+  out.reach = reachOf(data); out.shared = out.reach !== 'me';   // 'shared' is kept for older clients; 'reach' is the real setting
   if (out.publicPath) {
     const o = pathIndex.get(out.publicPath);
     if (o && !(o.uid === uid && o.id === id)) { if (onConflict === 'drop') out.publicPath = ''; else throw httpError(409, 'That public path is already used by another mock'); }
@@ -147,6 +147,9 @@ export const mockRouter = Router();
 mockRouter.use(rawBody);
 
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest();
+/** How far a mock may be reached: 'me' (this computer), 'network' (people on your network) or 'internet' (anyone, with a key).
+    Mocks saved before 0.1.10 only have "shared": shared became 'network', and shared with a key required became 'internet' (which still needs the server to be set to Internet). */
+export const reachOf = (m) => (m?.reach === 'me' || m?.reach === 'network' || m?.reach === 'internet' ? m.reach : m?.shared === true ? (m.requireKey === true ? 'internet' : 'network') : 'me');
 const keyList = (mock) => {
   const l = [];
   if (Array.isArray(mock.keys)) for (const k of mock.keys) if (k && typeof k.key === 'string' && k.key) l.push({ label: String(k.label || 'key'), key: k.key });
@@ -168,8 +171,9 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   const mock = found?.doc;
   if (!mock || mock.enabled === false) return gone(res, quiet);
   // Remote callers only ever see mocks that were explicitly shared; anything else looks exactly like "not found".
-  if ((scope === 'lan' || scope === 'internet') && mock.shared !== true) return gone(res, quiet);
-  if (scope === 'internet' && !mock.requireKey) return gone(res, quiet);
+  const reach = reachOf(mock);
+  if ((scope === 'lan' || scope === 'internet') && reach === 'me') return gone(res, quiet);
+  if (scope === 'internet' && (reach !== 'internet' || !mock.requireKey)) return gone(res, quiet);
 
   const sec = Math.floor(t0 / 1000); const r = rate.get(id) || { sec, n: 0 };
   if (r.sec !== sec) { r.sec = sec; r.n = 0; } r.n++; rate.set(id, r);

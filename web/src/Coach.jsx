@@ -23,11 +23,12 @@ export default function Coach({ ready, go, openNet }) {
     if (!step) return undefined;
     if (step.go === 'sharing') openNet(); else if (step.go) go(step.go);
     setRect(null); let el = null;
+    const tp = setTimeout(() => window.dispatchEvent(new CustomEvent('postern:open-pop', { detail: step.open || 'close' })), step.go ? 250 : 0); // steps can open a drop-down panel (open: name); others close it
     const tick = () => { const f = step.target ? find(step.target) : null;
       if (f) { if (f !== el) { el = f; f.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } const b = f.getBoundingClientRect(); const n = { x: b.left, y: b.top, w: b.width, h: b.height }; setRect((p) => (same(p, n) ? p : n)); }
       else { el = null; setRect((p) => (p ? null : p)); } };
     const t0 = setTimeout(tick, 60); const iv = setInterval(tick, 150);
-    return () => { clearTimeout(t0); clearInterval(iv); };
+    return () => { clearTimeout(t0); clearTimeout(tp); clearInterval(iv); };
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (step) nextRef.current?.focus(); }, [step]);
   if (!run || !step) return null;

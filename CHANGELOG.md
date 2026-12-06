@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.10
+
+- Mock header is one line: name, sharing state, address with Copy URL, a Sharing panel and a settings menu (Enabled, CORS, cURL, Delete).
+- Sharing panel with numbered steps. Each mock now has its own **Visible to**: Only me, My network or Anyone online. The server keeps a ceiling (Nobody, This computer only, My network, Internet).
+- Anyone online always requires a key and creates one if there is none.
+- Renamed Off to Nobody and Local network to My network.
+- The server starts at Nobody on every launch unless you tick "Remember the sharing level when Postern restarts" in Settings.
+- Older mocks keep their behaviour (shared became My network; shared with a key became Anyone online).
+- Guide walkthroughs open the Sharing panel.
+
 ## 0.1.9 - 2026-12-06
 - **A guide that points at the real buttons.** The welcome tour and every walkthrough in the Guide now dim the screen, ring the actual button or box a step is about, and explain it in a small card next to it, with a gentle animation (off when "reduce animations" is on). Steps open the right screen for you; "Show me" on any step starts the walkthrough there. Use Esc to leave and the arrow keys to move.
 - **A roomier mock screen.** The mock list and the three big "From…" buttons are gone from the side. A picker in the header switches between your mocks, the sample ERP and "On the network", and a New menu offers Blank, From a collection, From a WSDL and From a sample. The editor gets about 260 px more width.

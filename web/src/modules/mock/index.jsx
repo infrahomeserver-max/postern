@@ -1,4 +1,4 @@
-import { MockNetBadge } from '../../net.jsx';
+import { MockNetBadge, useNet } from '../../net.jsx';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { api, useDocs, fmtBytes } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
@@ -6,7 +6,7 @@ import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
 import Samples from './Samples.jsx';
-import { Sharing, OnNetwork } from './Sharing.jsx';
+import { Sharing, OnNetwork, reachOf, reachActive } from './Sharing.jsx';
 import { FORMATS } from './formats.js';
 import { anonymize } from './anonymize.js';
 
@@ -203,15 +203,25 @@ function FromCollection({ onClose, onCreate }) {
   );
 }
 
-/** A small drop-down menu: closes on outside click, Escape or choosing something. */
-function Pop({ label, caret = true, icon, primary, children, tour, wide }) {
+/** A small drop-down: closes on outside click or Escape (and, unless keepOpen, when you choose something). A walkthrough can open it by name. */
+function Pop({ name, label, caret = true, icon, primary, children, tour, wide, keepOpen, right, panel, title }) {
   const [o, setO] = useState(false); const ref = useRef();
-  useEffect(() => { if (!o) return; const h = (e) => { if (!ref.current?.contains(e.target)) setO(false); }; const k = (e) => { if (e.key === 'Escape') setO(false); }; addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); }; }, [o]);
+  useEffect(() => { if (!o) return undefined; const h = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.('.coach')) setO(false); }; const k = (e) => { if (e.key === 'Escape') setO(false); }; addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); }; }, [o]);
+  useEffect(() => { if (!name) return undefined; const h = (e) => { if (e.detail === name) setO(true); else if (e.detail === 'close') setO(false); }; addEventListener('postern:open-pop', h); return () => removeEventListener('postern:open-pop', h); }, [name]);
   return (
     <div ref={ref} className="mpop" data-tour={tour}>
-      <button className={'btn' + (primary ? ' primary' : '')} aria-haspopup="menu" aria-expanded={o} onClick={() => setO(!o)}>{icon && <Icon n={icon} s={13} />}{label}{caret && <Icon n="chevd" s={12} />}</button>
-      {o && <div className="mpop-list" role="menu" style={wide ? { minWidth: 300 } : undefined} onClick={() => setO(false)}>{children}</div>}
+      <button className={'btn' + (primary ? ' primary' : '')} aria-haspopup="menu" aria-expanded={o} aria-label={label ? undefined : title} title={title} onClick={() => setO(!o)}>{icon && <Icon n={icon} s={13} />}{label}{caret && <Icon n="chevd" s={12} />}</button>
+      {o && <div className={'mpop-list' + (right ? ' right' : '') + (panel ? ' panel' : '')} role={panel ? 'dialog' : 'menu'} aria-label={panel ? label : undefined} style={wide ? { minWidth: 300 } : undefined} onClick={keepOpen ? undefined : () => setO(false)}>{children}</div>}
     </div>);
+}
+
+/** The state of a mock's sharing at a glance. */
+function ReachPill({ mock }) {
+  const { act } = useNet(); const reach = reachOf(mock); const on = !act || reachActive(reach, act.mode);
+  const label = reach === 'me' ? 'Only me' : reach === 'network' ? 'My network' : 'Anyone online';
+  const nKeys = (mock.keys?.length || 0) + (mock.key ? 1 : 0);
+  const bits = [label, reach !== 'me' && mock.publicPath ? mock.publicPath : null, reach !== 'me' && nKeys ? `${nKeys} key${nKeys === 1 ? '' : 's'}` : null].filter(Boolean);
+  return <span className={'reach-pill ' + (reach === 'me' ? 'me' : on ? 'on' : 'paused')} data-testid="reach-pill" title={reach === 'me' ? 'Only this computer can use this mock' : on ? 'Shared as set in Sharing' : 'Chosen, but the server does not allow it yet. Open Sharing, step 4.'}>{bits.join(' · ')}{reach !== 'me' && !on ? ' · not active' : ''}</span>;
 }
 
 export default function MockModule({ active }) {
@@ -255,22 +265,21 @@ export default function MockModule({ active }) {
       {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <div className="empty grow"><div><Icon n="server" s={34} c="var(--muted)" /><h3>Mock servers</h3><p className="muted" style={{ maxWidth: 420 }}>Create a mock to get a public URL that answers with the responses you define — with path parameters, templating, delays and a live request log.</p>
         <button className="btn primary" onClick={() => setPick(true)}>Create from a collection</button> <button className="btn" onClick={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }}>Blank mock</button></div></div> : (
         <div className="col grow" style={{ minWidth: 0 }}>
-          <div className="row" style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)', gap: 10, flexWrap: 'wrap' }}>
-            <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, width: 220 }} aria-label="Mock name" />
-            <label className="row" style={{ gap: 5 }}><input type="checkbox" checked={mock.enabled !== false} onChange={(e) => save({ ...mock, enabled: e.target.checked })} />Enabled</label>
-            <label className="row" style={{ gap: 5 }}><input type="checkbox" checked={mock.cors !== false} onChange={(e) => save({ ...mock, cors: e.target.checked })} />CORS</label>
-            <label data-tour="mock-requirekey" className="row" style={{ gap: 5 }}><input type="checkbox" checked={!!mock.requireKey} onChange={async (e) => { if (e.target.checked && !mock.key) { const r = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }).catch(() => null); if (r) return mocks.setItems(p => p.map(x => x.id === mock.id ? { ...x, key: r.key, requireKey: true } : x)); } save({ ...mock, requireKey: e.target.checked }); }} />Require key</label>
-            {mock.requireKey && <><code className="mono chip" title="Send as X-Mock-Key header or ?mockKey=">{mock.key}</code><button className="btn sm ghost" onClick={() => copy(mock.key, 'Key copied')}><Icon n="copy" s={12} /></button><button className="btn sm ghost" onClick={rotate}>Rotate</button></>}
-            <span className="grow" />
-            <button className="btn danger sm" onClick={async () => { if (await dlg.confirm('Delete mock server?', `“${mock.name}” and its URL will stop working.`)) { await mocks.remove(mock.id); setSel(null); } }}><Icon n="trash" s={12} />Delete</button>
-          </div>
-          <div className="row" style={{ padding: '8px 14px', background: 'var(--panel2)', borderBottom: '1px solid var(--line)' }}>
-            <span className="muted">Base URL</span><code className="mono grow ellipsis" style={{ fontSize: 12.5 }}>{url}</code>
+          <div className="row mock-head" data-testid="mock-head" style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)', gap: 8, flexWrap: 'wrap' }}>
+            <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, width: 190 }} aria-label="Mock name" />
+            <ReachPill mock={mock} />
+            <code className="mono grow ellipsis" style={{ fontSize: 12.5, minWidth: 140 }} title={url}>{url}</code>
             {ordered.some(r => r.soapOperation || r.soapAction) && <span className="chip" style={{ background: 'rgba(167,139,250,.16)', color: '#a78bfa' }} title="POST SOAP requests to the Base URL itself">SOAP endpoint</span>}
             <button data-tour="mock-copy" className="btn sm" onClick={() => copy(url, 'URL copied')}><Icon n="copy" s={12} />Copy URL</button>
-            <button className="btn sm" onClick={() => copy(`curl ${mock.requireKey ? `-H 'X-Mock-Key: ${mock.key}' ` : ''}'${url}${(ordered.find(r => r.enabled !== false && (r.method === 'GET' || r.method === 'ANY'))?.path || '/').replace(/:(\w+)/g, '1').replace('*', 'x')}'`, 'cURL copied')}>cURL</button>
+            <Pop name="mock-sharing" label="Sharing" icon="globe" tour="mock-sharing" keepOpen right panel><Sharing mock={mock} mocks={mocks} toast={toast} dlg={dlg} /></Pop>
+            <Pop name="mock-settings" label="" icon="gear" caret={false} tour="mock-settings" keepOpen right title="Mock settings">
+              <label className="mi" style={{ cursor: 'pointer' }}><input type="checkbox" checked={mock.enabled !== false} onChange={(e) => save({ ...mock, enabled: e.target.checked })} /><span className="grow"><span style={{ display: 'block' }}>Enabled</span><span className="muted" style={{ fontSize: 11 }}>Untick to pause this mock everywhere</span></span></label>
+              <label className="mi" style={{ cursor: 'pointer' }}><input type="checkbox" checked={mock.cors !== false} onChange={(e) => save({ ...mock, cors: e.target.checked })} /><span className="grow"><span style={{ display: 'block' }}>CORS</span><span className="muted" style={{ fontSize: 11 }}>Lets web pages on other addresses call it</span></span></label>
+              <button role="menuitem" className="mi" onClick={() => copy(`curl ${mock.requireKey ? `-H 'X-Mock-Key: ${mock.key}' ` : ''}'${url}${(ordered.find(r => r.enabled !== false && (r.method === 'GET' || r.method === 'ANY'))?.path || '/').replace(/:(\w+)/g, '1').replace('*', 'x')}'`, 'cURL copied')}><Icon n="copy" s={13} />Copy as cURL</button>
+              <div className="mpop-sep" />
+              <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={async () => { if (await dlg.confirm('Delete mock server?', `“${mock.name}” and its URL will stop working.`)) { await mocks.remove(mock.id); setSel(null); } }}><Icon n="trash" s={13} />Delete this mock</button>
+            </Pop>
           </div>
-          <Sharing mock={mock} mocks={mocks} toast={toast} dlg={dlg} />
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
             <div className="col" style={{ width: 300, borderRight: '1px solid var(--line)', minHeight: 0 }}>
               <div className="row" style={{ padding: '8px 10px' }}><b className="grow">Routes</b><button className="btn sm" onClick={addRoute}><Icon n="plus" s={12} />Add route</button></div>

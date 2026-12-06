@@ -6,7 +6,7 @@ import { useToast } from './ui.jsx';
 const NetCtx = createContext(null);
 export const useNet = () => useContext(NetCtx) || { act: null, mode: 'local', refresh: () => {} };
 const BASE_TITLE = 'Postern — API, SOAP & SFTP workspace';
-export const MODE_LABEL = { off: 'Off', local: 'This computer only', lan: 'Local network', internet: 'Internet' };
+export const MODE_LABEL = { off: 'Nobody', local: 'This computer only', lan: 'My network', internet: 'Internet' };
 
 /** One line for the status bar. */
 export function chipText(a) {
