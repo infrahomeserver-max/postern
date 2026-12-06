@@ -28,6 +28,7 @@ function lookup(id) {
 /* ---- public paths: an optional friendly address per mock, e.g. gltran/mock/orders (instance-wide unique) ---- */
 const pathIndex = new Map(); // publicPath -> { uid, id }
 export function refreshIndex(uid) {
+  cache.clear(); // an edited mock answers with its new routes at once
   for (const [k, v] of pathIndex) if (v.uid === uid) pathIndex.delete(k);
   for (const m of docs.list(uid, 'mock')) { if (m.publicPath) pathIndex.set(m.publicPath, { uid, id: m.id }); }
 }
@@ -59,6 +60,10 @@ export function checkMockDoc(data, uid, id, { onConflict = 'fail' } = {}) {
       });
     }
   } catch (e) { throw httpError(400, e.message); }
+  if (data.routes !== undefined) {
+    if (!Array.isArray(data.routes)) throw httpError(400, 'routes must be a list');
+    out.routes = data.routes.map((rt) => cleanRoute(rt));
+  }
   out.reach = reachOf(data); out.shared = out.reach !== 'me';   // 'shared' is kept for older clients; 'reach' is the real setting
   if (out.publicPath) {
     const o = pathIndex.get(out.publicPath);
@@ -66,6 +71,69 @@ export function checkMockDoc(data, uid, id, { onConflict = 'fail' } = {}) {
   }
   return out;
 }
+
+/* ---- scenarios, request conditions and paging (0.1.11) ----
+   A route's own status/headers/body is its default answer ("Data"). Extra scenarios (No data, 429, 500, ...) can be chosen
+   per call, by a condition on the request, or as the route's active scenario. Paging repeats {{#each records}}...{{/each}}. */
+const WHEN_SRC = ['query', 'header', 'body', 'xml', 'param'], WHEN_OP = ['equals', 'not', 'contains', 'exists', 'missing'];
+const clampInt = (v, lo, hi, d) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+function cleanRoute(rt) {
+  if (!rt || typeof rt !== 'object') return rt;
+  const out = { ...rt };
+  if (rt.scenarios !== undefined) {
+    if (!Array.isArray(rt.scenarios) || rt.scenarios.length > 20) throw httpError(400, 'At most 20 scenarios per route');
+    const names = new Set();
+    out.scenarios = rt.scenarios.map((sc) => {
+      const name = String(sc?.name ?? '').trim().slice(0, 60); if (!name) throw httpError(400, 'Every scenario needs a name');
+      if (names.has(name.toLowerCase())) throw httpError(400, 'Scenario names must be unique within a route'); names.add(name.toLowerCase());
+      const when = Array.isArray(sc.when) ? sc.when.slice(0, 8).filter((c) => c && WHEN_SRC.includes(c.src) && WHEN_OP.includes(c.op) && String(c.name || '').trim())
+        .map((c) => ({ src: c.src, name: String(c.name).trim().slice(0, 80), op: c.op, value: String(c.value ?? '').slice(0, 200) })) : [];
+      return { id: String(sc.id || name).slice(0, 40), name, status: clampInt(sc.status, 100, 599, 200), headers: Array.isArray(sc.headers) ? sc.headers.slice(0, 30) : [],
+        body: String(sc.body ?? '').slice(0, 1_000_000), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when };
+    });
+  }
+  if (rt.activeScenario !== undefined) out.activeScenario = String(rt.activeScenario || '').slice(0, 60);
+  if (rt.paging !== undefined && rt.paging !== null) {
+    const g = rt.paging; out.paging = { enabled: g.enabled === true, style: g.style === 'page' ? 'page' : 'offset', total: clampInt(g.total, 0, 100000, 100), size: clampInt(g.size, 1, 1000, 100) };
+  }
+  return out;
+}
+const sameCI = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+function whenOk(sc, ctx, rawBody) {
+  if (!sc.when?.length) return false;
+  return sc.when.every((c) => {
+    let v;
+    if (c.src === 'query') v = ctx.query?.[c.name]; else if (c.src === 'header') v = ctx.headers?.[c.name.toLowerCase()];
+    else if (c.src === 'body') v = path(ctx.body, c.name); else if (c.src === 'xml') v = xmlTag(rawBody, c.name); else v = ctx.params?.[c.name];
+    if (Array.isArray(v)) v = v[0];
+    const has = v !== undefined && v !== null && v !== '';
+    if (c.op === 'exists') return has; if (c.op === 'missing') return !has;
+    const sv = has ? String(typeof v === 'object' ? JSON.stringify(v) : v) : '';
+    if (c.op === 'equals') return has && sameCI(sv, c.value); if (c.op === 'not') return !has || !sameCI(sv, c.value);
+    return has && sv.toLowerCase().includes(c.value.toLowerCase());
+  });
+}
+/** Pick which answer a route gives: per-call override, then request conditions, then the active scenario, else the default. */
+function pickScenario(rt, req, ctx, rawBody) {
+  const list = rt.scenarios || [];
+  const asked = String(req.query?.mockScenario || req.get('x-mock-scenario') || '').trim();
+  if (asked) { const f = list.find((x) => sameCI(x.name, asked) || x.id === asked); if (f) return f; if (sameCI(asked, 'default') || sameCI(asked, 'data')) return null; }
+  const byWhen = list.find((x) => whenOk(x, ctx, rawBody)); if (byWhen) return byWhen;
+  if (rt.activeScenario) { const f = list.find((x) => sameCI(x.name, rt.activeScenario) || x.id === rt.activeScenario); if (f) return f; }
+  return null;
+}
+/** Work out which slice of the records this call asks for. */
+function pageOf(rt, req) {
+  const g = rt.paging; if (!g?.enabled) return null;
+  const q = req.query || {}; const num = (...ks) => { for (const k of ks) { const n = Math.trunc(Number(Array.isArray(q[k]) ? q[k][0] : q[k])); if (q[k] !== undefined && Number.isFinite(n) && n >= 0) return n; } return null; };
+  const size = Math.min(1000, Math.max(1, num('limit', 'pageSize', 'page_size', 'per_page', 'count', '$top') ?? g.size));
+  const offset = g.style === 'page' ? Math.max(0, ((num('page', 'pageNumber') ?? 1) - 1)) * size : (num('offset', 'start', '$skip') ?? 0);
+  const count = Math.max(0, Math.min(size, g.total - offset));
+  return { offset, limit: size, total: g.total, count, number: Math.floor(offset / size) + 1, hasMore: offset + count < g.total, nextOffset: offset + count, pages: Math.ceil(g.total / size) };
+}
+const EACH = /\{\{#each records\}\}([\s\S]*?)\{\{\/each\}\}/g;
+const expandEach = (tpl, pg) => (pg ? String(tpl).replace(EACH, (_, inner) => { let o = ''; for (let i = 0; i < pg.count; i++) o += inner.replace(/\{\{@index\}\}/g, String(pg.offset + i)).replace(/\{\{@n\}\}/g, String(pg.offset + i + 1)); return o; }) : String(tpl).replace(EACH, ''));
+const clampStatus = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) && n >= 100 && n <= 599 ? n : null; };
 
 /* ---- route matching: /users/:id, /files/*, exact paths; method ANY matches everything ---- */
 const segs = (p) => String(p).split('?')[0].split('/').filter(Boolean);
@@ -217,12 +285,19 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
     soap: { operation: soap.operation, action: soap.action, version: soap.version },
     xml: new Proxy({}, { get: (_, k) => typeof k === 'string' ? xmlTag(rawBody, k) : undefined }) };
   const unmatchedSoap = !route && soap.isSoap;
-  const resp = route || (unmatchedSoap ? { status: 500, headers: [{ key: 'Content-Type', value: soap.version === '1.2' ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8' }], body: soapFault(soap.version, `No mock operation matches ${soap.operation ? escXml(soap.operation) : 'this request'}`) } : mock.fallback || { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' });
-  const status = Math.min(599, Math.max(100, Number(resp.status) || 200));
-  const bodyText = resp.body ?? '';
+  let scenario = null, page = null;
+  if (route) {
+    scenario = pickScenario(route, req, ctx, rawBody); page = pageOf(route, req);
+    if (page) { ctx.page = page; if (!scenario && page.count === 0) scenario = (route.scenarios || []).find((x) => x.empty) || null; }
+  }
+  const resp = scenario ? { ...route, ...scenario } : route || (unmatchedSoap ? { status: 500, headers: [{ key: 'Content-Type', value: soap.version === '1.2' ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8' }], body: soapFault(soap.version, `No mock operation matches ${soap.operation ? escXml(soap.operation) : 'this request'}`) } : mock.fallback || { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' });
+  const status = clampStatus(req.query?.mockStatus ?? req.get('x-mock-status')) ?? Math.min(599, Math.max(100, Number(resp.status) || 200));
+  const bodyText = route ? expandEach(resp.body ?? '', page && page.count ? page : null) : (resp.body ?? '');
   const isJson = /^\s*[{[]/.test(bodyText) || /json/i.test(JSON.stringify(resp.headers || [])) || !resp.headers?.length;
 
-  if (resp.delay) await new Promise(r => setTimeout(r, Math.min(Math.max(Number(resp.delay) || 0, 0), 10000)));
+  const callDelay = Number(req.query?.mockDelay ?? req.get('x-mock-delay'));
+  const delay = Number.isFinite(callDelay) && callDelay >= 0 ? callDelay : Number(resp.delay) || 0;
+  if (delay) await new Promise(r => setTimeout(r, Math.min(Math.max(delay, 0), 10000)));
   let hasCt = false;
   for (const h of resp.headers || []) {
     if (!h.key || h.enabled === false || /[\r\n]/.test(h.key + h.value)) continue;
@@ -237,7 +312,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
 
   const hdr = {}; for (const [k, v] of Object.entries(req.headers)) hdr[k] = SENSITIVE.has(k) ? '••••' : String(v).slice(0, 300);
-  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: hdr, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
+  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, scenario: scenario?.name || null, matched: !!route, headers: hdr, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
   record(id, entry);
   usage.recordIn(found.uid, { mockId: id, caller: caller || ip, bytesIn: inBytes, bytesOut: outBytes, status });
   calls.emit('call', { t: Date.now(), uid: found.uid, mockId: id, ip, scope, caller: caller || null, verified: !!verified, status });

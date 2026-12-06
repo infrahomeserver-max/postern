@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.11
+
+- Route scenarios: each route keeps its own answer as the default (Data) and can have more, such as No data (empty tags), 404, 429, 500 and 503. "Add standard failures" adds the common ones. One scenario is Active; the log shows which one answered.
+- Pick a scenario per call with `?mockScenario=Name` or `X-Mock-Scenario`, and change status or delay with `?mockStatus=` and `?mockDelay=` (or `X-Mock-Status`, `X-Mock-Delay`).
+- A scenario can turn on by itself when the request matches (query, header, JSON field, XML tag or path parameter), which tells an empty 200 report from one with data.
+- Paging for JSON, XML and RAAS-style reports: offset and limit or page number, a total, `{{#each records}}`, `{{page.*}}` values, and an Empty result scenario past the last record.
+- Edited mocks answer with their new routes immediately.
+
 ## 0.1.10
 
 - Mock header is one line: name, sharing state, address with Copy URL, a Sharing panel and a settings menu (Enabled, CORS, cURL, Delete).

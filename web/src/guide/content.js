@@ -36,6 +36,15 @@ export const WALKTHROUGHS = [
     { go: 'mock', open: 'mock-sharing', target: 'mock-keys', title: 'Optional: add keys', text: 'In Sharing step 3, add one key per person, so the log shows who called. They send it as the X-Mock-Key header.' },
     { go: 'home', target: 'home-mock', title: 'Set it back to Nobody afterwards', text: 'When you are finished, set the mock server to Nobody here, in Sharing or in the status bar. Postern also starts at Nobody every time unless you ask it to remember.' },
   ] },
+  { id: 'try-failures', title: 'Test failures, empty reports and paging', time: '4 min', steps: [
+    { go: 'mock', target: 'mock-scenarios|mock-new', title: 'Scenarios', text: 'Open a mock and select a route (use New if you have none). The route\'s own answer is Data. Scenarios are the other answers the real system can give. The dot marks the Active one.' },
+    { target: 'mock-scenarios', title: 'Add the usual failures', text: 'Press "Add standard failures" for 404, 429, 500 and 503. Select one to change its status, headers or body.' },
+    { target: 'mock-scenarios', title: 'An empty report with status 200', text: 'Press "Add No data". It copies your response with the records taken out, so only the empty wrapper tags remain, like a report with no rows.' },
+    { target: 'mock-scenarios', title: 'Switch on by itself', text: 'In a scenario, Add condition, for example XML tag Worker_ID is 0. Matching requests then get that scenario; all others get the Active one.' },
+    { target: 'mock-scenarios', title: 'Or choose per call', text: 'Add ?mockScenario=Server error to any request, or the header X-Mock-Scenario. ?mockStatus=503 and ?mockDelay=2000 change one call without editing anything.' },
+    { target: 'mock-paging', title: 'Paging', text: 'Tick Paging, set the total records and page size, and put one record inside {{#each records}} … {{/each}}. The preview lists each page. The last page is short, and past it the scenario marked Empty result answers.' },
+    { target: 'mock-log', title: 'See which one answered', text: 'The log shows the scenario that answered each call.' },
+  ] },
   { id: 'share-internet', title: 'Share a mock over the internet, safely', time: '6 min', steps: [
     { go: 'mock', open: 'mock-sharing', target: 'mock-reach|mock-new', title: 'Visible to: Anyone online', text: 'Choose Anyone online. A key becomes required automatically, and only mocks set like this answer callers from the internet.' },
     { open: 'mock-sharing', target: 'mock-keys', title: 'Add a key per person', text: 'Add a key for each person you will send the address to.' },
@@ -80,6 +89,12 @@ export const TOPICS = [
     'Fastest ways to start, all in the New menu: "From a sample (anonymised)…" turns a real response into safe fake data, "From a collection…" mocks the requests you already have, and "From a WSDL (SOAP)…" mocks a SOAP service.',
     'Bodies can use {{params.id}}, {{query.q}}, {{headers.x-token}}, {{body.name}}, {{soap.operation}}, {{$guid}}, {{$timestamp}}, {{$randomInt}}, {{$randomName}} and {{$randomEmail}}.',
     'Routes are checked from the top and the first match wins. Anything that matches nothing gets the fallback response. The request log under the editor shows every call.',
+  ] },
+  { id: 'scenarios', group: 'Mocks', title: 'Scenarios, empty results and paging', keys: 'scenario failure 404 429 500 empty no data tags workday raas paging pagination offset limit page status delay condition', body: [
+    'A route\'s own answer is its default, called Data. Add scenarios for the other things the real system does: an empty report (200 with no records), 404, 429, 500 or 503. "Add standard failures" adds the common ones. The scenario marked Active answers every call.',
+    'To choose per call without editing anything, add ?mockScenario=Name or the header X-Mock-Scenario. ?mockStatus=503 and ?mockDelay=2000 change the status or delay of any call.',
+    'A scenario can switch on by itself when the request matches, for example when the XML tag Worker_ID equals 0, or a query value is missing. A 200 with only empty tags and a 200 with data are told apart by what the response body holds; the log shows which scenario answered.',
+    'Paging: tick Paging on a route, set the total records and page size, and wrap one record in {{#each records}} … {{/each}}. Callers send offset and limit (or page and pageSize). The last page is short, and calls past the end get the scenario marked Empty result.',
   ] },
   { id: 'sharing', group: 'Mocks', title: 'Sharing mocks', keys: 'share lan internet off local key public path address network team', body: [
     'Every mock has a local address that works only on this computer. To share, open the Sharing panel of the mock, choose who it is Visible to and give it a public path and a system name. Shared addresses use the mock port (18080 unless you change it) and stay the same between runs.',
