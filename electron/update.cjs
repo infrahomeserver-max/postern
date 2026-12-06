@@ -84,15 +84,29 @@ function installCommand(deb, { sha, helper = HELPER, exists = fs.existsSync } = 
   if (sha && /^[0-9a-f]{64}$/.test(sha) && DEB_PATH.test(deb) && exists(helper)) return ['/usr/bin/pkexec', helper, deb, sha];
   return ['/usr/bin/pkexec', '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive', '/usr/bin/apt-get', 'install', '-y', deb];
 }
-function installDeb(deb, { dryRun, run = execFile, sha, helper, exists } = {}) {
+// If pkexec cannot gain root because this process was started with "no new privileges" (restricted launcher, some sandboxes),
+// every setuid helper fails the same way. These routes do not need one: PackageKit asks the system over D-Bus, and a terminal
+// window started by the desktop's own terminal service lets you type the password there (Postern never sees it).
+const BLOCKED = /setuid|no_new_privs|new privileges/i;
+function fallbackCommands(deb, exists = fs.existsSync) {
+  const out = [];
+  if (exists('/usr/bin/pkcon')) out.push(['/usr/bin/pkcon', '-y', 'install-local', deb]);
+  if (exists('/usr/bin/gnome-terminal')) out.push(['/usr/bin/gnome-terminal', '--wait', '--', '/bin/bash', '-c', 'echo "Installing Postern. Your system asks for your password here."; sudo apt-get install -y "$1"; s=$?; echo; read -r -p "Press Enter to close" _; exit $s', '_', deb]);
+  return out;
+}
+const runOnce = (run, argv) => new Promise((res) => run(argv[0], argv.slice(1), { timeout: 15 * 60 * 1000 }, (err, _o, stderr) => res({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stderr: String(stderr || '').slice(-600) })));
+async function installDeb(deb, { dryRun, run = execFile, sha, helper, exists } = {}) {
   const argv = installCommand(deb, { sha, helper, exists });
-  if (dryRun) { fs.writeFileSync(dryRun, argv.join(' ') + '\n'); return Promise.resolve({ code: 0 }); }
-  return new Promise((res) => run(argv[0], argv.slice(1), { timeout: 15 * 60 * 1000 }, (err, _o, stderr) => res({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stderr: String(stderr || '').slice(-600) })));
+  if (dryRun) { fs.writeFileSync(dryRun, argv.join(' ') + '\n'); return { code: 0 }; }
+  const first = await runOnce(run, argv);
+  if (first.code === 0 || !(first.code === 127 && BLOCKED.test(first.stderr))) return first;
+  for (const alt of fallbackCommands(deb, exists)) { const r = await runOnce(run, alt); if (r.code === 0) return { code: 0, via: alt[0] }; }
+  return first;
 }
 // pkexec exit codes: 126 = the user dismissed the password dialog, 127 = no authentication agent / not authorised
-const explainInstall = (r) => (r.code === 0 ? '' : r.code === 126 ? 'The password prompt was cancelled, so nothing was installed.' : r.code === 127 ? 'The administrator password was not accepted, or this desktop could not show a password window. Nothing was installed.' : r.code === 65 ? 'The downloaded file did not match the checked copy, so nothing was installed.' : 'The package manager reported an error.' + (r.stderr ? '\n\n' + r.stderr : ''));
+const explainInstall = (r) => (r.code === 0 ? '' : r.code === 127 && BLOCKED.test(String(r.stderr || '')) ? 'This Postern was started in a restricted way (for example from a snap or sandboxed terminal), so the system could not ask for your password. Nothing was installed. Closing Postern and opening it from the applications menu usually fixes this.' : r.code === 126 ? 'The password prompt was cancelled, so nothing was installed.' : r.code === 127 ? 'The administrator password was not accepted, or this desktop could not show a password window. Nothing was installed.' : r.code === 65 ? 'The downloaded file did not match the checked copy, so nothing was installed.' : 'The package manager reported an error.' + (r.stderr ? '\n\n' + r.stderr : ''));
 
 // The last line the system printed, for the failure dialog (so a problem on one computer can be diagnosed). Plain characters only, short.
 const technicalNote = (r) => { const l = String(r?.stderr || '').split('\n').map((x) => x.replace(/[^\x20-\x7e]/g, '').trim()).filter(Boolean).pop() || ''; return l ? `System message: ${l.slice(0, 160)} (exit code ${r.code})` : `Exit code ${r?.code}`; };
 
-module.exports = { technicalNote, formatNotes, HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };
+module.exports = { fallbackCommands, technicalNote, formatNotes, HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- Updates: when the system's password window cannot open because Postern was started in a restricted way ("pkexec must be setuid root"), Postern now tries PackageKit and then a terminal window where you type your password, instead of failing. The failure message explains the cause.
+
 ## 0.1.12
 
 - The routes list and the request log in the mock editor can be resized by dragging the dividers (double-click resets). Sizes are remembered. The response body box can be dragged taller.
