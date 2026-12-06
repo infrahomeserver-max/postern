@@ -252,7 +252,7 @@ export default function ApiTester({ active }) {
         </div>
         {cur.kind === 'none' ? (
           <div className="empty grow"><div><Icon n="send" s={34} c="var(--muted)" /><h3>No open requests</h3><p className="muted">Open one from Collections, or start a new one.</p>
-            <button className="btn primary" onClick={() => openTab(mkTab())}><Icon n="plus" s={13} />New request <span className="muted">Ctrl+T</span></button></div></div>
+            <button data-tour="req-new" className="btn primary" onClick={() => openTab(mkTab())}><Icon n="plus" s={13} />New request <span className="muted">Ctrl+T</span></button></div></div>
         ) : isEnvTab ? (() => {
           const isG = cur.envId === '__globals';
           const e = isG ? { id: '__globals', name: 'Globals', values: Object.entries(globals).map(([key, value]) => ({ key, value, enabled: true })) } : envs.items?.find(x => x.id === cur.envId);

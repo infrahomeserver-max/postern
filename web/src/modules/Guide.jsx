@@ -2,14 +2,12 @@ import { useMemo, useState } from 'react';
 import { Icon } from '../ui.jsx';
 import { TOPICS, WALKTHROUGHS, searchGuide } from '../guide/content.js';
 
-const GOTO = { home: 'Home', api: 'Requests', sftp: 'Transfer', mock: 'Mocks', settings: 'Settings', sharing: 'Mock sharing settings' };
-
 /** Help pages and walkthroughs, searchable, with "Take me there" buttons that jump to the right screen. */
-export default function Guide({ go, openNet }) {
+export default function Guide() {
   const [q, setQ] = useState(''); const [sel, setSel] = useState('walk:first-request');
   const found = useMemo(() => searchGuide(q), [q]);
   const groups = useMemo(() => { const g = new Map(); for (const t of found.topics) g.set(t.group, [...(g.get(t.group) || []), t]); return [...g]; }, [found]);
-  const there = (id) => (id === 'sharing' ? openNet() : go(id));
+  const show = (walk, from = 0) => dispatchEvent(new CustomEvent('postern:coach', { detail: { walk, from } }));
   const kind = sel.split(':')[0], id = sel.split(':')[1];
   const walk = kind === 'walk' ? WALKTHROUGHS.find((w) => w.id === id) : null;
   const topic = kind === 'topic' ? TOPICS.find((t) => t.id === id) : null;
@@ -25,8 +23,9 @@ export default function Guide({ go, openNet }) {
       </aside>
       <article className="guide-body" aria-live="polite">
         {walk && <>
-          <h1>{walk.title}</h1><p className="muted">About {walk.time}. Press “Take me there” to open the right screen, then come back with the Guide button.</p>
-          <ol className="guide-steps">{walk.steps.map((s, i) => <li key={i}><span>{s.text}</span>{s.go && <button className="btn" onClick={() => there(s.go)}>Take me there<span className="muted" style={{ marginLeft: 6 }}>{GOTO[s.go]}</span></button>}</li>)}</ol>
+          <h1>{walk.title}</h1><p className="muted">About {walk.time}. The walkthrough opens the real screens and points at each button.</p>
+          <button className="btn primary" onClick={() => show(walk.id)}><Icon n="play" s={13} />Start the guided walkthrough</button>
+          <ol className="guide-steps">{walk.steps.map((s, i) => <li key={i}><span><b>{s.title}.</b> {s.text}</span><button className="btn" onClick={() => show(walk.id, i)}>Show me</button></li>)}</ol>
         </>}
         {topic && <><h1>{topic.title}</h1>{topic.body.map((p, i) => <p key={i}>{p}</p>)}
           <p className="muted" style={{ marginTop: 22 }}>More detail: the full user manual is in Help → User manual.</p></>}

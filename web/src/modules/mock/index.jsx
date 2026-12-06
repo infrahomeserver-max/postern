@@ -1,5 +1,4 @@
 import { MockNetBadge } from '../../net.jsx';
-import { useSidePanel, SideResizer, SideRestore } from '../../ui.jsx';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { api, useDocs, fmtBytes } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
@@ -45,7 +44,7 @@ function Logs({ mock, active }) {
   return (
     <div className="col" style={{ minHeight: 0, flex: 1 }}>
       <div className="row" style={{ padding: '6px 12px', borderBottom: '1px solid var(--line)' }}>
-        <b>Request log</b><span className="muted">live · last 100</span><span className="grow" />
+        <b data-tour="mock-log">Request log</b><span className="muted">live · last 100</span><span className="grow" />
         <button className="btn sm ghost" onClick={() => api(`/mocks/${mock.id}/logs`, { method: 'DELETE' }).then(load)}>Clear</button>
       </div>
       <div style={{ overflow: 'auto', flex: 1 }}>
@@ -204,10 +203,20 @@ function FromCollection({ onClose, onCreate }) {
   );
 }
 
+/** A small drop-down menu: closes on outside click, Escape or choosing something. */
+function Pop({ label, caret = true, icon, primary, children, tour, wide }) {
+  const [o, setO] = useState(false); const ref = useRef();
+  useEffect(() => { if (!o) return; const h = (e) => { if (!ref.current?.contains(e.target)) setO(false); }; const k = (e) => { if (e.key === 'Escape') setO(false); }; addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); }; }, [o]);
+  return (
+    <div ref={ref} className="mpop" data-tour={tour}>
+      <button className={'btn' + (primary ? ' primary' : '')} aria-haspopup="menu" aria-expanded={o} onClick={() => setO(!o)}>{icon && <Icon n={icon} s={13} />}{label}{caret && <Icon n="chevd" s={12} />}</button>
+      {o && <div className="mpop-list" role="menu" style={wide ? { minWidth: 300 } : undefined} onClick={() => setO(false)}>{children}</div>}
+    </div>);
+}
+
 export default function MockModule({ active }) {
   const mocks = useDocs('mock'); const toast = useToast(); const dlg = useDialogs();
   const [sel, setSel] = useState(null); const [rsel, setRsel] = useState(null); const [pick, setPick] = useState(false); const [smp, setSmp] = useState(false); const [wsdl, setWsdl] = useState(false);
-  const panel = useSidePanel('mock', 270, active);
   const mock = mocks.items?.find(m => m.id === sel) || null;
   useEffect(() => { if (!sel && mocks.items?.length) setSel(mocks.items[0].id); }, [mocks.items, sel]);
   useEffect(() => { setRsel(mock?.routes?.[0]?.id || null); }, [sel]); // eslint-disable-line
@@ -223,24 +232,26 @@ export default function MockModule({ active }) {
 
   return (
     <>
-      {panel.collapsed ? <SideRestore p={panel} /> : <><aside className="side" style={{ width: panel.w }}>
-        <div className="row" style={{ padding: 10 }}><b className="grow">Mock servers</b>
-          <button className="icon-btn" title="Hide side panel (Ctrl+B)" aria-label="Hide side panel" onClick={panel.toggle}><Icon n="panel" /></button>
-          <button className="btn sm" onClick={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }}><Icon n="plus" s={12} />New</button></div>
-        <div className="col" style={{ overflow: 'auto', padding: 6, flex: 1 }}>
+      <div className="col grow" style={{ minWidth: 0 }}>
+      <div className="row mock-top" data-testid="mock-top">
+        <Pop label={<span className="ellipsis" style={{ maxWidth: 260 }}>{sel === '__samples' ? 'Workday-Mock ERP' : sel === '__network' ? 'On the network' : mock ? mock.name : 'Mock servers'}</span>} wide tour="mock-picker">
           {mocks.items === null ? <div className="skeleton" style={{ height: 40, margin: 4 }} /> : mocks.items.map(m => (
-            <div key={m.id} className={'tree-item' + (sel === m.id ? ' active' : '')} onClick={() => setSel(m.id)} style={{ padding: '8px 8px' }}>
+            <button key={m.id} role="menuitem" className={'mi' + (sel === m.id ? ' on' : '')} onClick={() => setSel(m.id)}>
               <span className="dot" style={{ background: m.enabled === false ? 'var(--muted)' : 'var(--ok)' }} />
-              <div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">{m.name}</div><div className="muted" style={{ fontSize: 11 }}>{m.routes?.length || 0} routes<MockNetBadge mock={m} /></div></div></div>))}
-          <div className={'tree-item' + (sel === '__samples' ? ' active' : '')} onClick={() => setSel('__samples')} style={{ padding: '8px 8px', marginTop: 6 }}><Icon n="box" s={14} c="var(--accent2)" /><div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">Workday-Mock ERP</div><div className="muted" style={{ fontSize: 11 }}>dummy data · REST + SOAP</div></div></div>
-          <div className={'tree-item' + (sel === '__network' ? ' active' : '')} onClick={() => setSel('__network')} style={{ padding: '8px 8px', marginTop: 6 }}><Icon n="globe" s={14} c="var(--accent2)" /><div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">On the network</div><div className="muted" style={{ fontSize: 11 }}>shared mocks · all machines</div></div></div>
-          {mocks.items?.length === 0 && <div className="empty"><div><Icon n="server" s={28} c="var(--muted)" /><p>Fake an API while the real one is being built.</p></div></div>}
-        </div>
-        <div style={{ padding: 10, borderTop: '1px solid var(--line)' }}><div className="col" style={{ gap: 6 }}><button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setPick(true)}><Icon n="box" s={13} />From a collection…</button>
-          <button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setWsdl(true)}><Icon n="code" s={13} />From a WSDL (SOAP)…</button>
-          <button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setSmp(true)} title="Fake data with the structure of a real JSON/XML response"><Icon n="shield" s={13} />From a sample (anonymised)…</button></div></div>
-      </aside><SideResizer p={panel} /></>}
-
+              <span className="grow" style={{ minWidth: 0 }}><span className="ellipsis" style={{ display: 'block' }}>{m.name}</span><span className="muted" style={{ fontSize: 11 }}>{m.routes?.length || 0} routes<MockNetBadge mock={m} /></span></span></button>))}
+          {mocks.items?.length === 0 && <div className="muted" style={{ padding: '8px 10px' }}>No mocks yet. Use New.</div>}
+          <div className="mpop-sep" />
+          <button role="menuitem" className={'mi' + (sel === '__samples' ? ' on' : '')} onClick={() => setSel('__samples')}><Icon n="box" s={14} c="var(--accent2)" /><span className="grow"><span style={{ display: 'block' }}>Workday-Mock ERP</span><span className="muted" style={{ fontSize: 11 }}>dummy data · REST + SOAP</span></span></button>
+          <button role="menuitem" className={'mi' + (sel === '__network' ? ' on' : '')} onClick={() => setSel('__network')}><Icon n="globe" s={14} c="var(--accent2)" /><span className="grow"><span style={{ display: 'block' }}>On the network</span><span className="muted" style={{ fontSize: 11 }}>shared mocks · all machines</span></span></button>
+        </Pop>
+        <Pop label="New" icon="plus" tour="mock-new">
+          <button role="menuitem" className="mi" onClick={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }}><Icon n="plus" s={13} />Blank mock…</button>
+          <button role="menuitem" className="mi" onClick={() => setPick(true)}><Icon n="box" s={13} />From a collection…</button>
+          <button role="menuitem" className="mi" onClick={() => setWsdl(true)}><Icon n="code" s={13} />From a WSDL (SOAP)…</button>
+          <button role="menuitem" className="mi" onClick={() => setSmp(true)} title="Fake data with the structure of a real JSON/XML response"><Icon n="shield" s={13} />From a sample (anonymised)…</button>
+        </Pop>
+        <span className="muted" style={{ fontSize: 12 }}>{mocks.items?.length ? `${mocks.items.length} mock${mocks.items.length === 1 ? '' : 's'}` : ''}</span>
+      </div>
       {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <div className="empty grow"><div><Icon n="server" s={34} c="var(--muted)" /><h3>Mock servers</h3><p className="muted" style={{ maxWidth: 420 }}>Create a mock to get a public URL that answers with the responses you define — with path parameters, templating, delays and a live request log.</p>
         <button className="btn primary" onClick={() => setPick(true)}>Create from a collection</button> <button className="btn" onClick={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }}>Blank mock</button></div></div> : (
         <div className="col grow" style={{ minWidth: 0 }}>
@@ -248,7 +259,7 @@ export default function MockModule({ active }) {
             <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, width: 220 }} aria-label="Mock name" />
             <label className="row" style={{ gap: 5 }}><input type="checkbox" checked={mock.enabled !== false} onChange={(e) => save({ ...mock, enabled: e.target.checked })} />Enabled</label>
             <label className="row" style={{ gap: 5 }}><input type="checkbox" checked={mock.cors !== false} onChange={(e) => save({ ...mock, cors: e.target.checked })} />CORS</label>
-            <label className="row" style={{ gap: 5 }}><input type="checkbox" checked={!!mock.requireKey} onChange={async (e) => { if (e.target.checked && !mock.key) { const r = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }).catch(() => null); if (r) return mocks.setItems(p => p.map(x => x.id === mock.id ? { ...x, key: r.key, requireKey: true } : x)); } save({ ...mock, requireKey: e.target.checked }); }} />Require key</label>
+            <label data-tour="mock-requirekey" className="row" style={{ gap: 5 }}><input type="checkbox" checked={!!mock.requireKey} onChange={async (e) => { if (e.target.checked && !mock.key) { const r = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }).catch(() => null); if (r) return mocks.setItems(p => p.map(x => x.id === mock.id ? { ...x, key: r.key, requireKey: true } : x)); } save({ ...mock, requireKey: e.target.checked }); }} />Require key</label>
             {mock.requireKey && <><code className="mono chip" title="Send as X-Mock-Key header or ?mockKey=">{mock.key}</code><button className="btn sm ghost" onClick={() => copy(mock.key, 'Key copied')}><Icon n="copy" s={12} /></button><button className="btn sm ghost" onClick={rotate}>Rotate</button></>}
             <span className="grow" />
             <button className="btn danger sm" onClick={async () => { if (await dlg.confirm('Delete mock server?', `“${mock.name}” and its URL will stop working.`)) { await mocks.remove(mock.id); setSel(null); } }}><Icon n="trash" s={12} />Delete</button>
@@ -256,7 +267,7 @@ export default function MockModule({ active }) {
           <div className="row" style={{ padding: '8px 14px', background: 'var(--panel2)', borderBottom: '1px solid var(--line)' }}>
             <span className="muted">Base URL</span><code className="mono grow ellipsis" style={{ fontSize: 12.5 }}>{url}</code>
             {ordered.some(r => r.soapOperation || r.soapAction) && <span className="chip" style={{ background: 'rgba(167,139,250,.16)', color: '#a78bfa' }} title="POST SOAP requests to the Base URL itself">SOAP endpoint</span>}
-            <button className="btn sm" onClick={() => copy(url, 'URL copied')}><Icon n="copy" s={12} />Copy URL</button>
+            <button data-tour="mock-copy" className="btn sm" onClick={() => copy(url, 'URL copied')}><Icon n="copy" s={12} />Copy URL</button>
             <button className="btn sm" onClick={() => copy(`curl ${mock.requireKey ? `-H 'X-Mock-Key: ${mock.key}' ` : ''}'${url}${(ordered.find(r => r.enabled !== false && (r.method === 'GET' || r.method === 'ANY'))?.path || '/').replace(/:(\w+)/g, '1').replace('*', 'x')}'`, 'cURL copied')}>cURL</button>
           </div>
           <Sharing mock={mock} mocks={mocks} toast={toast} dlg={dlg} />
@@ -280,6 +291,7 @@ export default function MockModule({ active }) {
             </div>
           </div>
         </div>)}
+      </div>
       {wsdl && <FromWsdl onClose={() => setWsdl(false)} onCreate={async (m, ep) => { setWsdl(false); const x = await create(`${m.title} (SOAP mock)`, routesFromWsdl(ep)); toast(`Created ${x.routes.length} SOAP routes — POST to the mock URL`, 'success'); }} />}
       {smp && <FromSample hasMock={!!mock && sel !== '__samples' && sel !== '__network'} onClose={() => setSmp(false)} onCreate={async (o) => {
         setSmp(false);

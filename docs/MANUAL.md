@@ -22,9 +22,9 @@ On first launch choose **Create account** and enter a username and password (at 
 - Change your password in **Settings → Account**. Sign out from the menu (File → Sign out now, Ctrl/Cmd+L).
 
 ## 2. The workspace
-Postern has a built-in **Guide** (Help → Guide, F1 in the desktop app, the Guide button in the bar, or on Home): searchable help pages, short walkthroughs with "Take me there" buttons, and the welcome tour, which opens once on first start and can be replayed from the Guide.
+Postern has a built-in **Guide** (Help → Guide, F1 in the desktop app, the Guide button in the bar, or on Home): searchable help pages, short walkthroughs with "Show me" buttons, and the welcome tour, which opens once on first start and can be replayed from the Guide. The tour and the walkthroughs dim the screen and ring the real button each step is about.
 
-Postern opens on **Home**: tiles for every part, a switch for the mock server, quick actions and your recent requests. The Postern logo (and Ctrl/⌘+Shift+H) takes you back to it; Settings → Interface → *When Postern starts* can reopen the page you were on instead. The bar on the left switches between **Home**, **Requests** (API tester), **Transfer** (SFTP), **Mocks** and **Settings**. Each opens as its own area with its own tabs; the bottom bar shows the version and connection state.
+Postern opens on **Home**: tiles for every part, a switch for the mock server, quick actions and your recent requests. The Postern logo (and Ctrl/⌘+Shift+H) takes you back to it (it is highlighted while you are there); Settings → Interface → *When Postern starts* can reopen the page you were on instead. The bar on the left switches between **Requests** (API tester), **Transfer** (SFTP), **Mocks** and **Settings**. Each opens as its own area with its own tabs; the bottom bar shows the version and connection state.
 
 ## 3. API Tester
 **Sending a request.** Click **+ → REST request**, choose the method, enter the URL, press **Send** (Ctrl/Cmd+Enter). The response shows status, time, size, headers, body (pretty-printed, raw, or preview) and test results.
@@ -59,7 +59,7 @@ Postern opens on **Home**: tiles for every part, a switch for the mock server, q
 **+ → Import WSDL**, then give a URL, choose a file or paste XML. Postern follows `wsdl:import` and `xsd:import`, and creates a collection with one ready-to-send request per operation with a sample envelope. Fill in the values, set SOAP version/action if needed, and Send. Authentication options (Basic, Bearer, WS-Security UsernameToken) are in the Auth tab. SOAP faults are shown clearly.
 
 ## 5. Mock Servers and the sample Workday-style ERP
-**Mock Servers → New mock** creates a public URL `http://127.0.0.1:<port>/mock/<random-id>`. Add routes (method + path with `:params` and `*`), set status, headers, delay and a body template (`{{params.id}}`, `{{query.q}}`, `{{body.x}}`, `{{$guid}}`). Mocks answer without sign-in, so they can be called from other tools on the same machine.
+In the **Mocks** screen a picker in the header switches between your mocks, the sample ERP and *On the network*, and the **New** menu offers Blank, From a collection, From a WSDL and From a sample. **New → Blank mock** creates a public URL `http://127.0.0.1:<port>/mock/<random-id>`. Add routes (method + path with `:params` and `*`), set status, headers, delay and a body template (`{{params.id}}`, `{{query.q}}`, `{{body.x}}`, `{{$guid}}`). Mocks answer without sign-in, so they can be called from other tools on the same machine.
 
 **Workday-Mock ERP** is a fake finance system with deterministic synthetic data (4 companies, accounts, periods FY2024–26, journals, trial balances, FX rates, fixed assets). It is served over REST, report-as-a-service (JSON/CSV/XML) and SOAP with a WSDL.
 1. Open Mock Servers → **Workday-Mock ERP**.

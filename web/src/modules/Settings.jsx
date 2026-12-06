@@ -234,7 +234,7 @@ export default function Settings({ user }) {
   return (
     <div className="set-wrap">
       <nav className="set-nav" aria-label="Settings sections">
-        {SECTIONS.map((x) => typeof x === 'string' ? <div key={x} className="set-group">{x}</div> : <button key={x[0]} className={'set-item' + (tab === x[0] ? ' active' : '')} aria-current={tab === x[0] ? 'page' : undefined} onClick={() => pickTab(x[0])}><Icon n={x[1]} s={16} />{x[2]}</button>)}
+        {SECTIONS.map((x) => typeof x === 'string' ? <div key={x} className="set-group">{x}</div> : <button key={x[0]} data-tour={'set-' + x[0]} className={'set-item' + (tab === x[0] ? ' active' : '')} aria-current={tab === x[0] ? 'page' : undefined} onClick={() => pickTab(x[0])}><Icon n={x[1]} s={16} />{x[2]}</button>)}
       </nav>
       <div className="set-body">
       <div style={{ maxWidth: 1240 }}>

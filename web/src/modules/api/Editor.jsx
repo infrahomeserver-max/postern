@@ -217,10 +217,10 @@ export default function Editor({ tab, set, onSend, onSave, onCode, running, vars
       <div className="urlbar">
         {soap ? <span className="soap-badge" title="SOAP requests are always sent with HTTP POST">SOAP · POST</span>
           : <MethodSelect value={req.method} methods={METHODS} onChange={(m) => set({ method: m })} />}
-        <input value={req.url} placeholder={soap ? 'SOAP endpoint — e.g. https://host/service' : "Enter URL or paste cURL — e.g. https://api.example.com/users/{{id}}"} spellCheck={false} aria-label="Request URL"
+        <input data-tour="req-url" value={req.url} placeholder={soap ? 'SOAP endpoint — e.g. https://host/service' : "Enter URL or paste cURL — e.g. https://api.example.com/users/{{id}}"} spellCheck={false} aria-label="Request URL"
           onChange={(e) => onUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onSend()} />
-        {running ? <button className="btn danger" onClick={onCancel}>Cancel</button> : <button className="btn primary" onClick={onSend} style={{ paddingInline: 22 }}><Icon n="send" s={14} />Send</button>}
-        <button className="btn" onClick={onSave} title="Save (Ctrl+S)"><Icon n="save" s={14} />Save</button>
+        {running ? <button className="btn danger" onClick={onCancel}>Cancel</button> : <button data-tour="req-send" className="btn primary" onClick={onSend} style={{ paddingInline: 22 }}><Icon n="send" s={14} />Send</button>}
+        <button data-tour="req-save" className="btn" onClick={onSave} title="Save (Ctrl+S)"><Icon n="save" s={14} />Save</button>
         <button className="btn" onClick={onCode} title="Generate code"><Icon n="code" s={14} /></button>
       </div>
       {unresolved.length > 0 && <div style={{ padding: '0 14px 6px', fontSize: 12 }} className="muted"><span style={{ color: 'var(--warn)' }}>⚠ Unresolved variables:</span> {unresolved.map(u => <code key={u} style={{ marginRight: 6 }}>{`{{${u}}}`}</code>)} — select an environment or define them.</div>}

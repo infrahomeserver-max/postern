@@ -133,17 +133,17 @@ export default function PublicServer() {
         <label htmlFor="pub-host">Internet address</label>
         <div className="col" style={{ gap: 4 }}>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <input id="pub-host" value={ph} onChange={(e) => setPh(e.target.value)} onBlur={() => savePub()} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} disabled={!admin} placeholder="public IP or name, e.g. 203.0.113.7" aria-label="Public address" className="mono" style={{ width: 230 }} />
+            <input data-tour="net-address" id="pub-host" value={ph} onChange={(e) => setPh(e.target.value)} onBlur={() => savePub()} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} disabled={!admin} placeholder="public IP or name, e.g. 203.0.113.7" aria-label="Public address" className="mono" style={{ width: 230 }} />
             <span className="muted">:</span>
             <input id="pub-port" value={pp} onChange={(e) => setPp(e.target.value.replace(/\D/g, '').slice(0, 5))} onBlur={() => savePub()} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} disabled={!admin} placeholder={String(info.port)} aria-label="Public port" className="mono" style={{ width: 80 }} />
-            <button className="btn" onClick={detect} disabled={!admin || detecting}>{detecting ? 'Looking…' : 'Detect'}</button>
+            <button data-tour="net-detect" className="btn" onClick={detect} disabled={!admin || detecting}>{detecting ? 'Looking…' : 'Detect'}</button>
           </div>
           {info.publicBase ? <span className="row" style={{ gap: 6 }}><code className="mono">{info.publicBase}</code><button className="btn sm ghost" onClick={() => copy(info.publicBase, 'Internet address copied')} aria-label={'Copy ' + info.publicBase}><Icon n="copy" s={12} /></button></span> : <span className="muted">Not set. Detect asks api.ipify.org once for the address the internet sees.</span>}
           <span className="muted">The address people outside your network use. The port is the one your router forwards to this computer's {info.port}; leave it empty if both are the same. Only mocks that require a key answer there, and only while Internet is switched on.</span>
           {pubMsg && <span className={pubMsg.err ? 'err-text' : 'muted'} role={pubMsg.err ? 'alert' : 'status'}>{pubMsg.text}</span>}
         </div>
         <label>Shared mocks</label><span>{info.sharedCount} <span className="muted">(a mock is listed when it is shared and has a public path)</span></span>
-        <span /><div className="row" style={{ gap: 8 }}><button className="btn" onClick={runTest} disabled={test === 'running' || off} title={off ? 'Turn the mock server on first' : undefined}>Test my address</button></div>
+        <span /><div className="row" style={{ gap: 8 }}><button data-tour="net-test" className="btn" onClick={runTest} disabled={test === 'running' || off} title={off ? 'Turn the mock server on first' : undefined}>Test my address</button></div>
         {Array.isArray(test) && <><span /><div className="col" style={{ gap: 4 }} role="status">{test.map((t) => <span key={t.ip}><span style={{ color: t.ok ? 'var(--ok)' : 'var(--err, #e5484d)' }}>{t.ok ? '✓' : '✗'}</span> <code className="mono">{t.ip}</code> <span className="muted">{t.label}</span> {t.ok ? `${t.ms} ms` : <span className="err-text">{t.error}</span>}</span>)}
           {test.some((t) => !t.ok && t.ip !== '127.0.0.1') && <span className="muted">{lan ? `If it still fails, the firewall may block the port. On Ubuntu: sudo ufw allow ${info.port}/tcp` : 'Choose “Local network” above first: until then only this computer can reach the mocks.'}</span>}</div></>}
         {typeof test === 'string' && test !== 'running' && <><span /><span className="err-text" role="alert">{test}</span></>}

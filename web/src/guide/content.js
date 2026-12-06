@@ -2,55 +2,62 @@
    A step's `go` names the screen its "Take me there" button opens: a module id, or 'sharing' for Settings → Mock sharing. */
 
 export const TOUR = [
-  { icon: 'home', title: 'Welcome to Postern', text: 'One workspace for testing APIs, sending files over SFTP and running mock servers. Everything you save stays on this computer, encrypted.' },
-  { icon: 'api', title: 'Requests', text: 'Send REST and SOAP requests, keep them in collections, and use environments for things that change, such as the server address or a token.' },
-  { icon: 'mock', title: 'Mocks', text: 'A mock is a stand-in server that answers like the real one. Build it from a sample response, a collection or a WSDL, and share it with your team when you need to.' },
-  { icon: 'transfer', title: 'Transfer', text: 'Browse and move files over SFTP. Save servers as sites and Postern remembers each server\'s key, so a changed server is flagged.' },
-  { icon: 'help', title: 'Help is always here', text: 'Open Help → Guide (or the Guide button on Home) for help pages, a search box and step-by-step walkthroughs. You can replay this tour from there too.' },
+  { title: 'Welcome to Postern', text: 'One workspace for testing APIs, sending files over SFTP and running mock servers. Everything you save stays on this computer, encrypted. This 1-minute tour points at the real buttons.' },
+  { target: 'home', title: 'The Postern logo is Home', text: 'Click it any time to come back to the start page: your parts, the mock server switch and recent requests.' },
+  { go: 'api', target: 'nav-api', title: 'Requests', text: 'Send REST and SOAP requests here, keep them in collections, and use environments for things that change, such as the server address or a token.' },
+  { go: 'mock', target: 'nav-mock', title: 'Mocks', text: 'A mock is a stand-in server that answers like the real one. You can share it with your team when you need to.' },
+  { target: 'mock-new', title: 'Make a mock', text: 'New offers a blank mock, one made from a collection, a WSDL, or a sample response with the private data replaced by fake values.' },
+  { target: 'mock-picker', title: 'Switch between mocks', text: 'This menu lists your mocks, the sample ERP and the mocks other people share on your network.' },
+  { go: 'sftp', target: 'nav-sftp', title: 'Transfer', text: 'Browse and move files over SFTP. Save servers as sites; Postern remembers each server\'s key, so a changed server is flagged.' },
+  { target: 'nav-guide', title: 'Help is always here', text: 'The Guide has searchable help pages and walkthroughs that point at the real buttons, like this tour. You can replay this tour from there.' },
+  { go: 'home', target: 'home-mock', title: 'The mock server switch', text: 'Off, This computer only, Local network or Internet. Keep it Off when you are not sharing anything. That is all for now.' },
 ];
 
+/* Each step: go = screen to open first ('sharing' = Settings → Mock sharing), target = name(s) of the element to point at (a|b = first one found). */
 export const WALKTHROUGHS = [
   { id: 'first-request', title: 'Send your first request', time: '2 min', steps: [
-    { text: 'Open Requests and click New request (Ctrl+T).', go: 'api' },
-    { text: 'Choose a method, type the address, for example https://httpbin.org/get, and press Send (Ctrl+Enter).' },
-    { text: 'Read the answer: status, time, size, headers and body. Use the tabs under the address for parameters, headers, authentication and a body.' },
-    { text: 'Press Ctrl+S to save it into a collection so you can run it again later.' },
+    { go: 'api', target: 'req-new|req-url', title: 'Open a request', text: 'Open Requests and click New request (Ctrl+T).' },
+    { target: 'req-url', title: 'Type the address', text: 'Choose a method and type the address, for example https://httpbin.org/get.' },
+    { target: 'req-send', title: 'Send it', text: 'Press Send (Ctrl+Enter). The answer shows status, time, size, headers and body. The tabs under the address hold parameters, headers, authentication and a body.' },
+    { target: 'req-save', title: 'Keep it', text: 'Press Save (Ctrl+S) to put it in a collection so you can run it again later.' },
   ] },
   { id: 'sample-mock', title: 'Make a mock from a sample response', time: '3 min', steps: [
-    { text: 'Open Mocks and choose "From a sample (anonymised)…" at the bottom of the list.', go: 'mock' },
-    { text: 'Paste a real JSON or XML response. Names, numbers and text are replaced with realistic fake values, so nothing confidential is kept.' },
-    { text: 'Create it. You get a mock with one route and a web address that starts with http://127.0.0.1.' },
-    { text: 'Press Copy URL, then call it from Requests or any other tool. The request log at the bottom of the mock shows each call.' },
+    { go: 'mock', target: 'mock-new', title: 'Open the New menu', text: 'Press New and choose "From a sample (anonymised)…".' },
+    { title: 'Paste a real response', text: 'Paste a real JSON or XML response. Names, numbers and text are replaced with realistic fake values, so nothing confidential is kept. Press "Generate preview", check it, then create the mock.' },
+    { target: 'mock-copy', title: 'Copy its address', text: 'The new mock has an address starting with http://127.0.0.1. Press Copy URL and call it from Requests or any other tool.' },
+    { target: 'mock-log', title: 'Watch the calls', text: 'The request log shows each call as it arrives.' },
   ] },
   { id: 'share-lan', title: 'Share a mock with people on your network', time: '4 min', steps: [
-    { text: 'Open the mock. Give it a public path (for example orders/demo) and a system name, and tick "Share this mock".', go: 'mock' },
-    { text: 'Under "Who can connect" choose Local network. People on the same network can now reach it.', go: 'sharing' },
-    { text: 'Settings → Mock sharing shows the address to give them. Press Copy on it.', go: 'sharing' },
-    { text: 'Optional: open Keys on the mock and add one key per person, so the log shows who called. They send it as the X-Mock-Key header.' },
-    { text: 'When you are finished, switch the mock server to Off (Home or the status bar).', go: 'home' },
+    { go: 'mock', target: 'mock-path|mock-new', title: 'Give it a public path', text: 'Open a mock (use New if you have none) and type a public path, for example orders/demo, and a system name. The path is what others add to your address.' },
+    { target: 'mock-share', title: 'Tick Share this mock', text: 'Only mocks with this ticked can be reached by other computers.' },
+    { target: 'mock-mode', title: 'Choose who can connect', text: 'Pick Local network. People on the same network can now reach the mock.' },
+    { go: 'sharing', target: 'net-address|net-test', title: 'The address to give them', text: 'Settings → Mock sharing shows your addresses with Copy buttons. "Test my address" checks that they answer.' },
+    { go: 'mock', target: 'mock-keys', title: 'Optional: add keys', text: 'Open Keys and add one key per person, so the log shows who called. They send it as the X-Mock-Key header.' },
+    { go: 'home', target: 'home-mock', title: 'Switch it Off afterwards', text: 'When you are finished, set the mock server to Off here, on Home or in the status bar.' },
   ] },
   { id: 'share-internet', title: 'Share a mock over the internet, safely', time: '6 min', steps: [
-    { text: 'Open the mock, tick "Require key", and add a key under Keys. Only mocks that require a key answer from the internet.', go: 'mock' },
-    { text: 'Settings → Mock sharing → Internet address: press Detect to fill in your public address (one lookup, only when you press it). You can edit it.', go: 'sharing' },
-    { text: 'Choose Internet and pick how long it should stay open. It switches itself off afterwards.', go: 'sharing' },
-    { text: 'Postern cannot open your router for you. Forward the mock port (18080 unless you changed it) to this computer in your router settings.' },
-    { text: 'Send the person the address and their key. Use "Test my address" to check that the address answers.' },
+    { go: 'mock', target: 'mock-requirekey|mock-new', title: 'Require a key', text: 'Tick Require key. Only mocks that require a key answer callers from the internet.' },
+    { target: 'mock-keys', title: 'Add a key per person', text: 'Open Keys and add a key for each person you will send the address to.' },
+    { go: 'sharing', target: 'net-detect|net-address', title: 'Find your public address', text: 'Press Detect to fill in your public address. This is the only time Postern looks it up, and only when you press it. You can edit it.' },
+    { go: 'mock', target: 'mock-mode', title: 'Choose Internet', text: 'Pick Internet and choose how long it stays open. It switches itself off afterwards.' },
+    { title: 'Open your router', text: 'Postern cannot open your router for you. In your router settings, forward the mock port (18080 unless you changed it) to this computer.' },
+    { go: 'sharing', target: 'net-test', title: 'Test the address', text: 'Press "Test my address". Then send the person the address and their key.' },
   ] },
   { id: 'sample-erp', title: 'Try the sample ERP', time: '3 min', steps: [
-    { text: 'Open Mocks and choose Workday-Mock ERP.', go: 'mock' },
-    { text: 'Press "Add to my workspace". A collection and an environment appear in Requests.' },
-    { text: 'In Requests, pick the new environment and send any extractor. Add simulate=500 or latency=2000 to the address to rehearse failures.', go: 'api' },
+    { go: 'mock', target: 'mock-picker', title: 'Open the sample', text: 'Open this menu and choose Workday-Mock ERP.' },
+    { title: 'Add it to your workspace', text: 'Press "Add to my workspace". A collection and an environment appear in Requests.' },
+    { go: 'api', target: 'nav-api', title: 'Use it in Requests', text: 'Pick the new environment and send any extractor. Add simulate=500 or latency=2000 to the address to rehearse failures.' },
   ] },
   { id: 'backup', title: 'Back up your work', time: '1 min', steps: [
-    { text: 'Open Settings → Backup & restore and download the backup file.', go: 'settings' },
-    { text: 'Keep it somewhere safe. It holds collections, environments and site definitions. Saved passwords and keys are not included, so enter them again after a restore.' },
+    { go: 'settings', target: 'set-backup', title: 'Open Backup & restore', text: 'Download the backup file here.' },
+    { title: 'Keep it safe', text: 'It holds collections, environments and site definitions. Saved passwords and keys are not included, so enter them again after a restore.' },
   ] },
 ];
 
 export const TOPICS = [
   { id: 'start', group: 'Basics', title: 'The workspace', keys: 'home tiles rail menu layout', body: [
-    'Postern opens on Home: tiles for every part, a switch for the mock server, quick actions and your recent requests. The Postern logo (or Ctrl+Shift+H) takes you back.',
-    'The bar on the left switches between Home, Requests, Transfer, Mocks and Settings. SSH and Database are marked as coming soon.',
+    'Postern opens on Home: tiles for every part, a switch for the mock server, quick actions and your recent requests. The Postern logo (or Ctrl+Shift+H) takes you back to Home.',
+    'The bar on the left switches between Requests, Transfer, Mocks, the Guide and Settings. The version number under your profile icon opens About and updates. SSH and a Database client are planned.',
     'Settings → Interface lets Postern reopen the page you were on instead of Home.',
   ] },
   { id: 'requests', group: 'Requests', title: 'Sending requests', keys: 'rest send method url headers params body auth bearer basic oauth jwt', body: [
@@ -68,8 +75,8 @@ export const TOPICS = [
     'Use New → Import WSDL with a web address, a file or pasted XML. Postern follows the imports and creates a collection with one ready-to-send request per operation, each with a sample envelope. Fill in the values and press Send.',
   ] },
   { id: 'mocks', group: 'Mocks', title: 'Creating mocks', keys: 'mock route template response status delay collection wsdl sample anonymised', body: [
-    'Mocks → New creates an address such as http://127.0.0.1:<port>/mock/<id>. Add routes: a method and a path (use :name for a part that varies and * for anything), a status, headers, a delay and a body.',
-    'Fastest ways to start: "From a sample (anonymised)…" turns a real response into safe fake data, "From a collection…" mocks the requests you already have, and "From a WSDL (SOAP)…" mocks a SOAP service.',
+    'Mocks → New → Blank mock creates an address such as http://127.0.0.1:<port>/mock/<id>. Add routes: a method and a path (use :name for a part that varies and * for anything), a status, headers, a delay and a body.',
+    'Fastest ways to start, all in the New menu: "From a sample (anonymised)…" turns a real response into safe fake data, "From a collection…" mocks the requests you already have, and "From a WSDL (SOAP)…" mocks a SOAP service.',
     'Bodies can use {{params.id}}, {{query.q}}, {{headers.x-token}}, {{body.name}}, {{soap.operation}}, {{$guid}}, {{$timestamp}}, {{$randomInt}}, {{$randomName}} and {{$randomEmail}}.',
     'Routes are checked from the top and the first match wins. Anything that matches nothing gets the fallback response. The request log under the editor shows every call.',
   ] },
