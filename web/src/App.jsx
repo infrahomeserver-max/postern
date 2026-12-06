@@ -134,6 +134,7 @@ export default function App() {
   useEffect(() => { try { window.posternShell?.setAuth(!!user); } catch { /* not the desktop app */ } }, [user]);
   const open = (id) => { setActive(id); setVisited(v => new Set(v).add(id)); localStorage.setItem('dh.module', id); };
   const openNet = () => { try { localStorage.setItem('dh.settingsTab', 'sharing'); } catch { /* ignore */ } open('settings'); setTimeout(() => dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'sharing' })), 50); };
+  useEffect(() => { const h = (e) => { if (e.detail) open(e.detail); }; addEventListener('postern:goto', h); return () => removeEventListener('postern:goto', h); }); // eslint-disable-line
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); setVisited(new Set([active])); };
   const cmdRef = useRef(); cmdRef.current = (c) => {   // commands from the desktop app's native menu
     if (c.startsWith('nav:')) return open(c.slice(4));

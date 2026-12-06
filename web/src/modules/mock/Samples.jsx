@@ -12,9 +12,10 @@ const ENDPOINTS = [
   ['Fixed assets', 'assets · asset-depreciation', 'Register with NBV, and monthly depreciation'],
 ];
 
+let lastDone = null; // kept at module level: the list of what was added survives this view being rebuilt
 export default function Samples() {
   const toast = useToast(); const cols = useDocs('collection'); const envs = useDocs('environment');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); const [done, setDoneState] = useState(lastDone); const setDone = (v) => { lastDone = v; setDoneState(v); };
   const copy = (t) => copyWithToast(t, toast);
   const setup = async () => {
     setBusy(true);
@@ -31,7 +32,8 @@ export default function Samples() {
       const env = envFromPostman(await get(`${ROOT}/postman/environment.json`));
       await cols.save(rest, { immediate: true }); await cols.save(soap, { immediate: true }); await envs.save(env, { immediate: true }); docsChanged('collection'); docsChanged('environment');
       try { localStorage.setItem('dh.env', env.id); const m = JSON.parse(localStorage.getItem('dh.envByColl') || '{}'); m[rest.id] = env.id; m[soap.id] = env.id; localStorage.setItem('dh.envByColl', JSON.stringify(m)); } catch { /* private mode */ } dispatchEvent(new CustomEvent('postern:env-chosen', { detail: env.id })); // pick it so {{baseUrl}} etc. resolve straight away
-      toast('Added 2 collections and an environment. The environment is already selected: run “Get token”, then any request.', 'success');
+      setDone({ cols: [rest.name, soap.name], env: env.name });
+      toast('Added to your workspace', 'success');
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
   return (
@@ -40,10 +42,16 @@ export default function Samples() {
         <h2 style={{ margin: '0 0 4px' }}>Workday-Mock ERP</h2>
         <p className="muted" style={{ marginTop: 0 }}>A ready-made test server with <b>generated dummy data</b> (no real data, not Workday) for building and testing extractors: REST, report (RaaS-style) and SOAP, each with optional pagination.</p>
         <div className="row" style={{ gap: 8, margin: '12px 0' }}>
-          <button className="btn primary" onClick={setup} disabled={busy}>{busy ? <Spinner /> : <Icon n="plus" s={13} />} Add to my workspace</button>
+          <button data-tour="sample-add" className="btn primary" onClick={setup} disabled={busy}>{busy ? <><Spinner /> Adding…</> : done ? <><Icon n="check" s={13} /> Added</> : <><Icon n="plus" s={13} /> Add to my workspace</>}</button>
           <a className="btn" style={{ textDecoration: 'none', color: 'inherit' }} href={`${ROOT}/postman/collection.json`} download="workday-dummy.postman_collection.json"><Icon n="download" s={13} />Postman collection</a>
           <a className="btn" style={{ textDecoration: 'none', color: 'inherit' }} href={`${ROOT}/ccx/service/dummy/Financial_Management/v1`} target="_blank" rel="noreferrer"><Icon n="code" s={13} />WSDL</a>
         </div>
+        {done && <section data-testid="sample-added" style={{ border: '1px solid var(--ok)', borderRadius: 12, padding: 14, marginBottom: 14 }}>
+          <b>Added to your workspace</b>
+          <ul style={{ margin: '8px 0', paddingLeft: 18 }}>{done.cols.map((n) => <li key={n}>Collection: <b>{n}</b></li>)}<li>Environment: <b>{done.env}</b> (already selected)</li></ul>
+          <div className="muted" style={{ marginBottom: 8 }}>Next: open Requests, run “Get token”, then any extractor.</div>
+          <button className="btn primary" onClick={() => dispatchEvent(new CustomEvent('postern:goto', { detail: 'api' }))}>Open Requests</button>
+        </section>}
         <div className="row" style={{ gap: 8, marginBottom: 14 }}><span className="muted">Base URL</span><code className="mono chip">{ROOT}</code><button className="btn sm ghost" onClick={() => copy(ROOT)}>Copy</button></div>
         <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 16, marginBottom: 14 }}>
           <b>Extractors</b>

@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../ui.jsx';
-import { TOPICS, WALKTHROUGHS, searchGuide } from '../guide/content.js';
+import { GROUPS, TOPICS, WALKTHROUGHS, searchGuide } from '../guide/content.js';
 
 /** Help pages and walkthroughs, searchable, with "Take me there" buttons that jump to the right screen. */
 export default function Guide() {
   const [q, setQ] = useState(''); const [sel, setSel] = useState('walk:first-request');
   const found = useMemo(() => searchGuide(q), [q]);
-  const groups = useMemo(() => { const g = new Map(); for (const t of found.topics) g.set(t.group, [...(g.get(t.group) || []), t]); return [...g]; }, [found]);
+  const groups = useMemo(() => GROUPS.map((n) => [n, found.walks.filter((w) => w.group === n), found.topics.filter((t) => t.group === n)]).filter(([n, w, t]) => w.length || t.length || (n === 'Getting started' && !q)), [found, q]);
   const show = (walk, from = 0) => dispatchEvent(new CustomEvent('postern:coach', { detail: { walk, from } }));
   const kind = sel.split(':')[0], id = sel.split(':')[1];
   const walk = kind === 'walk' ? WALKTHROUGHS.find((w) => w.id === id) : null;
@@ -16,16 +16,17 @@ export default function Guide() {
     <div className="guide" data-testid="guide">
       <aside className="guide-nav" aria-label="Guide contents">
         <div className="guide-search"><Icon n="search" s={14} /><input type="search" placeholder="Search the guide" aria-label="Search the guide" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <button className="btn guide-tour" onClick={() => dispatchEvent(new Event('postern:tour'))}><Icon n="play" s={13} />Replay the tour</button>
         {none && <p className="muted" style={{ padding: '4px 10px' }}>Nothing matches “{q}”.</p>}
-        {found.walks.length > 0 && <><h3>Walkthroughs</h3>{found.walks.map((w) => <button key={w.id} className={'gi' + (sel === 'walk:' + w.id ? ' on' : '')} onClick={() => setSel('walk:' + w.id)}>{w.title}</button>)}</>}
-        {groups.map(([g, ts]) => <div key={g}><h3>{g}</h3>{ts.map((t) => <button key={t.id} className={'gi' + (sel === 'topic:' + t.id ? ' on' : '')} onClick={() => setSel('topic:' + t.id)}>{t.title}</button>)}</div>)}
+        {groups.map(([n, ws, ts]) => <div key={n} className="guide-grp"><h3>{n}</h3>
+          {n === 'Getting started' && !q && <button className="gi walk" onClick={() => dispatchEvent(new Event('postern:tour'))}><Icon n="play" s={11} />Welcome tour</button>}
+          {ws.map((w) => <button key={w.id} className={'gi walk' + (sel === 'walk:' + w.id ? ' on' : '')} onClick={() => setSel('walk:' + w.id)}><Icon n="play" s={11} />{w.title}</button>)}
+          {ts.map((t) => <button key={t.id} className={'gi' + (sel === 'topic:' + t.id ? ' on' : '')} onClick={() => setSel('topic:' + t.id)}>{t.title}</button>)}</div>)}
       </aside>
       <article className="guide-body" aria-live="polite">
         {walk && <>
-          <h1>{walk.title}</h1><p className="muted">About {walk.time}. The walkthrough opens the real screens and points at each button.</p>
+          <h1>{walk.title}</h1><p className="muted">About {walk.time}. It opens the real screens and points at each button. Steps marked "click" move on when you press the button yourself.</p>
           <button className="btn primary" onClick={() => show(walk.id)}><Icon n="play" s={13} />Start the guided walkthrough</button>
-          <ol className="guide-steps">{walk.steps.map((s, i) => <li key={i}><span><b>{s.title}.</b> {s.text}</span><button className="btn" onClick={() => show(walk.id, i)}>Show me</button></li>)}</ol>
+          <ol className="guide-steps">{walk.steps.map((s, i) => <li key={i}><span><b>{s.title}.</b> {s.text}{s.click && <span className="chip" style={{ marginLeft: 6 }}>you click</span>}</span><button className="btn" onClick={() => show(walk.id, i)}>Show me</button></li>)}</ol>
         </>}
         {topic && <><h1>{topic.title}</h1>{topic.body.map((p, i) => <p key={i}>{p}</p>)}
           <p className="muted" style={{ marginTop: 22 }}>More detail: the full user manual is in Help → User manual.</p></>}
