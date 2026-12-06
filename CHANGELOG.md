@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.12
+
+- The routes list and the request log in the mock editor can be resized by dragging the dividers (double-click resets). Sizes are remembered. The response body box can be dragged taller.
+- Calmer selection colour in the scenario list.
+- Bigger checkboxes for options in Settings, such as "Remember the sharing level when Postern restarts".
+
 ## 0.1.11
 
 - Route scenarios: each route keeps its own answer as the default (Data) and can have more, such as No data (empty tags), 404, 429, 500 and 503. "Add standard failures" adds the common ones. One scenario is Active; the log shows which one answered.
