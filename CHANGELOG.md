@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+Mock servers, simpler:
+
+- **Create a mock from a sample.** Paste a real JSON or XML response (or press **Mock this response** under any response in Requests). Postern shows every field and what it becomes: full/first/last name, email, phone, company, city, date, amount, whole number, ID pattern, one of the sample values, words, or kept as is. You can change any of them, choose Indian / US / European / mixed names, and see how many were replaced or kept and whether a kept value looks real. Nothing from the sample is stored or sent anywhere.
+- **Lists become records.** A repeating list is detected; the mock returns as many records as you ask for (for example 250 in pages of 100), with paging, a "No data" example and the common errors added in the same step. "Same data every call" makes results repeatable. Works for JSON and XML (SOAP).
+- New fake-data values for any body: `{{$name}}`, `{{$firstName}}`, `{{$lastName}}`, `{{$email}}`, `{{$company}}`, `{{$city}}`, `{{$phone}}`, `{{$date from to}}`, `{{$amount min max decimals}}`, `{{$int min max}}`, `{{$pick a|b|c}}`; add a region (`{{$name indian}}`). Record templates also get `{{@n:6}}` (padded number) and `{{@comma}}`.
+- Wording: scenarios are now **Examples** ("Add example", "Add common errors"); who can reach a mock is **Private / My network / Public**; the header shows **Running**, the sharing level, the **Mock URL** (the shared address when the mock is shared, with a **Local** copy button) and **Share / Settings / Logs** buttons. Paging and SOAP matching moved into **Advanced**. `?mockExample=` and `X-Mock-Example` work like the old `?mockScenario=` (both are accepted).
+- Guide texts and walkthroughs updated.
+
 ## 0.1.14
 
 - Guide: the list is grouped by area (Getting started, Requests, Mocks, Transfer, Your data, Help) and every group starts with its walkthroughs. New walkthroughs: environments, SFTP connection, checking for updates.

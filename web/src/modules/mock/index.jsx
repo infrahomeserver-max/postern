@@ -6,9 +6,11 @@ import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
 import Samples from './Samples.jsx';
-import { Sharing, OnNetwork, reachOf, reachActive } from './Sharing.jsx';
+import { Sharing, OnNetwork, reachOf, reachActive, sharedUrl } from './Sharing.jsx';
 import { FORMATS } from './formats.js';
 import { anonymize } from './anonymize.js';
+import SampleStep from './SampleStep.jsx';
+import { takePendingMock } from './pending.js';
 
 const METHODS = ['ANY', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 const newId = () => { const b = crypto.getRandomValues(new Uint8Array(16)); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -64,6 +66,8 @@ function Logs({ mock, active }) {
   );
 }
 
+/** The "No data" answer for a generated template: the same document without its records. */
+export const emptyFromTemplate = (body) => String(body).replace(/\{\{#each records\}\}[\s\S]*?\{\{\/each\}\}/g, '').replace(/\{\{page\.(total|count|pages|number)\}\}/g, '0');
 const STD_FAIL = [['Not found', 404, '{"error":"Not found"}'], ['Too many requests', 429, '{"error":"Too many requests"}'], ['Server error', 500, '{"error":"Internal server error"}'], ['Unavailable', 503, '{"error":"Service unavailable"}']];
 const WHEN_OPS = [['equals', 'is'], ['not', 'is not'], ['contains', 'contains'], ['exists', 'is present'], ['missing', 'is missing']];
 const WHEN_SRC = [['query', 'Query'], ['header', 'Header'], ['body', 'JSON body'], ['xml', 'XML tag'], ['param', 'Path param']];
@@ -89,6 +93,7 @@ function RouteEditor({ route, onChange }) {
     } catch { /* keep the copy as is */ }
     addSc('No data', 200, body, { empty: true, headers: route.headers || [] });
   };
+  const [advOpen, setAdvOpen] = useState(false);
   const pg = route.paging || { enabled: false, style: 'offset', total: 100, size: 100 };
   const setPg = (p) => set({ paging: { ...pg, ...p } });
   const when = sc?.when || [];
@@ -100,29 +105,25 @@ function RouteEditor({ route, onChange }) {
         <label className="row" title="Status code"><span className="muted">Status</span><input type="number" min="100" max="599" value={cur.status} onChange={(e) => setCur({ status: +e.target.value })} style={{ width: 74 }} aria-label="Status" /></label>
         <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><input type="number" min="0" max="10000" value={cur.delay || 0} onChange={(e) => setCur({ delay: +e.target.value })} style={{ width: 80 }} aria-label="Delay" /></label></div>
       <input value={route.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="Description (optional)" />
-      <div className="row"><span className="muted" title="Match SOAP requests by the operation element inside Body and/or the SOAPAction header">SOAP match</span>
-        <input className="grow mono" value={route.soapOperation || ''} onChange={(e) => set({ soapOperation: e.target.value })} placeholder="operation, e.g. GetUser (optional)" aria-label="SOAP operation" spellCheck={false} />
-        <input className="grow mono" value={route.soapAction || ''} onChange={(e) => set({ soapAction: e.target.value })} placeholder="SOAPAction (optional)" aria-label="SOAPAction match" spellCheck={false} /></div>
-
       <div className="scn" data-tour="mock-scenarios" data-testid="scenarios">
-        <div className="muted" style={{ fontSize: 12 }}>Scenarios <span title="Each answer this route can give. The one marked Active answers every call, unless a call asks for another (?mockScenario=name) or a condition matches.">(?)</span></div>
+        <div className="muted" style={{ fontSize: 12 }}>Example responses <span title="Each answer this route can give. The one marked Active answers every call, unless a call asks for another (?mockExample=name) or a condition matches.">(?)</span></div>
         <div className="scn-list">
           {[{ id: '', name: 'Data', status: route.status, def: true }, ...scs].map((x) => { const isActive = x.def ? !active || !scs.some((y) => y.name === active) : x.name === active; return (
-            <div key={x.id || 'default'} className={'scn-item' + (view === x.id ? ' sel' : '')} onClick={() => setView(x.id)} role="button" tabIndex={0} aria-label={'Scenario ' + x.name} onKeyDown={(e) => e.key === 'Enter' && setView(x.id)}>
+            <div key={x.id || 'default'} className={'scn-item' + (view === x.id ? ' sel' : '')} onClick={() => setView(x.id)} role="button" tabIndex={0} aria-label={'Example ' + x.name} onKeyDown={(e) => e.key === 'Enter' && setView(x.id)}>
               <input type="radio" name={'act-' + route.id} checked={isActive} onChange={() => set({ activeScenario: x.def ? '' : x.name })} onClick={(e) => e.stopPropagation()} aria-label={'Make ' + x.name + ' active'} title="Active: answers calls by default" />
               <span className="grow ellipsis">{x.name}{x.def && <span className="muted"> (default)</span>}{x.when?.length ? <span className="muted"> · when {x.when.length}</span> : ''}</span>
               <span className="muted">{x.status}{x.empty ? ' · empty' : ''}</span></div>); })}
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <button data-tour="mock-add-scenario" className="btn sm" onClick={() => addSc('Scenario', 200, route.body || '')}><Icon n="plus" s={12} />Add scenario</button>
+          <button data-tour="mock-add-scenario" className="btn sm" onClick={() => addSc('Example', 200, route.body || '')}><Icon n="plus" s={12} />Add example</button>
           <button data-tour="mock-add-nodata" className="btn sm" onClick={emptyXml} title="Copies the response as an empty report: the same root element, nothing inside">Add “No data”</button>
-          <button data-tour="mock-add-failures" className="btn sm" onClick={addFailures} title="Adds 404, 429, 500 and 503 answers">Add standard failures</button>
+          <button data-tour="mock-add-failures" className="btn sm" onClick={addFailures} title="Adds 404, 429, 500 and 503 answers">Add common errors</button>
         </div>
         {sc && <div className="col" style={{ gap: 6, borderLeft: '2px solid var(--line)', paddingLeft: 10 }}>
-          <div className="row"><input className="grow" value={sc.name} onChange={(e) => setCur({ name: e.target.value })} aria-label="Scenario name" maxLength={60} />
+          <div className="row"><input className="grow" value={sc.name} onChange={(e) => setCur({ name: e.target.value })} aria-label="Example name" maxLength={60} />
             <label className="row" style={{ gap: 4 }} title="Used when paging runs past the last record"><input type="checkbox" checked={!!sc.empty} onChange={(e) => setCur({ empty: e.target.checked })} />Empty result</label>
-            <button className="btn sm ghost" onClick={delSc} aria-label="Delete scenario"><Icon n="trash" s={12} />Delete</button></div>
-          <div className="muted" style={{ fontSize: 12 }}>Use this scenario automatically when <b>all</b> of these are true (leave empty to use it only when chosen)</div>
+            <button className="btn sm ghost" onClick={delSc} aria-label="Delete example"><Icon n="trash" s={12} />Delete</button></div>
+          <div className="muted" style={{ fontSize: 12 }}>Use this example automatically when <b>all</b> of these are true (leave empty to use it only when chosen)</div>
           {when.map((c, i) => <div key={i} className="row" style={{ gap: 6 }}>
             <select value={c.src} onChange={(e) => setWhen(i, { src: e.target.value })} aria-label="Condition source">{WHEN_SRC.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             <input className="grow mono" value={c.name} onChange={(e) => setWhen(i, { name: e.target.value })} placeholder={c.src === 'xml' ? 'Worker_ID' : c.src === 'body' ? 'user.id' : 'name'} aria-label="Condition name" spellCheck={false} />
@@ -131,7 +132,7 @@ function RouteEditor({ route, onChange }) {
             <button className="icon-btn" onClick={() => setCur({ when: when.filter((_, j) => j !== i) })} aria-label="Remove condition"><Icon n="x" s={12} /></button></div>)}
           <div><button className="btn sm ghost" onClick={() => setCur({ when: [...when, { src: 'query', name: '', op: 'equals', value: '' }] })}><Icon n="plus" s={12} />Add condition</button></div>
         </div>}
-        <div className="muted" style={{ fontSize: 11.5 }}>Pick one per call: <code>?mockScenario={encodeURIComponent((scs[0]?.name || 'Server error'))}</code> or header <code>X-Mock-Scenario</code>. Also <code>?mockStatus=503</code> and <code>?mockDelay=2000</code> for any call.</div>
+        <div className="muted" style={{ fontSize: 11.5 }}>Pick one per call: <code>?mockExample={encodeURIComponent((scs[0]?.name || 'Server error'))}</code> or header <code>X-Mock-Scenario</code>. Also <code>?mockStatus=503</code> and <code>?mockDelay=2000</code> for any call.</div>
       </div>
 
       <div className="muted" style={{ fontSize: 12 }}>Response headers</div>
@@ -141,6 +142,12 @@ function RouteEditor({ route, onChange }) {
           <td className="del">{h.key && <button className="icon-btn" onClick={() => setCur({ headers: hs.filter((_, j) => j !== i) })}><Icon n="x" s={12} /></button>}</td></tr>)}</tbody></table>
       <div className="muted" style={{ fontSize: 12 }}>Response body — templating: <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}}'}</code></div>
       <textarea className="grow" style={{ minHeight: 180, width: '100%', resize: 'vertical' }} spellCheck={false} value={cur.body} onChange={(e) => setCur({ body: e.target.value })} aria-label="Response body" />
+
+      <details className="adv" data-testid="advanced" data-tour="mock-advanced" open={!!(pg.enabled || route.soapOperation || route.soapAction || advOpen)} onToggle={(e) => setAdvOpen(e.currentTarget.open)}>
+        <summary className="muted" style={{ cursor: 'pointer', fontSize: 12.5 }}>Advanced <span style={{ fontWeight: 400 }}>· paging, request matching, SOAP</span></summary>
+      <div className="row"><span className="muted" title="Match SOAP requests by the operation element inside Body and/or the SOAPAction header">SOAP match</span>
+        <input className="grow mono" value={route.soapOperation || ''} onChange={(e) => set({ soapOperation: e.target.value })} placeholder="operation, e.g. GetUser (optional)" aria-label="SOAP operation" spellCheck={false} />
+        <input className="grow mono" value={route.soapAction || ''} onChange={(e) => set({ soapAction: e.target.value })} placeholder="SOAPAction (optional)" aria-label="SOAPAction match" spellCheck={false} /></div>
 
       <div className="scn" data-tour="mock-paging" data-testid="paging">
         <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={!!pg.enabled} onChange={(e) => setPg({ enabled: e.target.checked })} /><b style={{ fontWeight: 600 }}>Paging</b><span className="muted">Repeat part of the body for each record, a page at a time</span></label>
@@ -153,6 +160,7 @@ function RouteEditor({ route, onChange }) {
           <div className="muted mono" style={{ fontSize: 12 }}>{[0, 1, 2, 3].map((i) => { const size = Math.max(1, pg.size); const off = pg.style === 'page' ? i * size : i * size; const n = Math.max(0, Math.min(size, pg.total - off)); return (pg.style === 'page' ? `?page=${i + 1}` : `?offset=${off}&limit=${size}`) + ' → ' + (n ? n + ' records' : 'empty'); }).join('   ·   ')}</div>
         </>}
       </div>
+      </details>
     </div>
   );
 }
@@ -225,18 +233,20 @@ function Preview({ res, original }) {
   </div>;
 }
 
-function FromSample({ onClose, onCreate, hasMock }) {
-  const [text, setText] = useState(''); const [keep, setKeep] = useState(''); const [items, setItems] = useState(3);
-  const [method, setMethod] = useState('GET'); const [path, setPath] = useState('/records'); const [status, setStatus] = useState(200); const [target, setTarget] = useState(hasMock ? 'add' : 'new');
+function FromSample({ onClose, onCreate, hasMock, initial }) {
+  const [text, setText] = useState(initial?.text || ''); const [gen, setGen] = useState(null); const [typed, setTyped] = useState(false); const [keep, setKeep] = useState(''); const [items, setItems] = useState(3);
+  const [method, setMethod] = useState(initial?.method || 'GET'); const [path, setPath] = useState(initial?.path || '/records'); const [status, setStatus] = useState(initial?.status || 200); const [target, setTarget] = useState(hasMock ? 'add' : 'new');
   const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [tpl, setTpl] = useState(null); const [asIs, setAsIs] = useState(true);
   const useTemplate = (id) => { const t = FORMATS.flatMap(g => g.items).find(x => x.id === id); if (!t) { setTpl(null); return; } setTpl(t); setAsIs(true); setText(t.body); setMethod(t.method); setPath(t.path); setStatus(t.status); setKeep(''); };
-  const run = () => { setErr(''); try { setRes(anonymize(text, { keep: keep.split(/[,\s]+/), maxItems: items, verbatim: !!tpl && asIs && text === tpl.body })); } catch (e) { setRes(null); setErr(e.message); } };
+  const run = () => { setErr(''); if (!(tpl && asIs && text === tpl.body)) { setTyped(true); return; } try { setRes(anonymize(text, { keep: keep.split(/[,\s]+/), maxItems: items, verbatim: !!tpl && asIs && text === tpl.body })); } catch (e) { setRes(null); setErr(e.message); } };
   return (
-    <Modal title="Generate a mock response from a sample" onClose={onClose} expandable wide={!!res} footer={res
+    <Modal title="Create a mock from a sample" onClose={onClose} expandable wide={!!res || typed} footer={typed
+      ? <><button className="btn" onClick={() => setTyped(false)}>Back</button><button className="btn primary" data-testid="typed-create" disabled={!gen} onClick={() => onCreate({ method, path, status, gen, target })}>{target === 'add' ? 'Add to this mock' : 'Create mock server'}</button></>
+      : res
       ? <><button className="btn" onClick={() => setRes(null)}>Back</button><button className="btn primary" disabled={res.leaks.length > 0} onClick={() => onCreate({ method, path, status, body: res.output, kind: res.kind, target })}>{target === 'add' ? 'Add route to this mock' : 'Create mock'}</button></>
       : <button className="btn" onClick={onClose}>Cancel</button>}>
-      {!res ? <>
-        <p className="muted" style={{ marginTop: 0 }}>Paste or choose a real JSON or XML response. You get the <b>same structure with fake values</b>: names, ids, amounts, dates and e-mails are replaced, nothing from your sample is stored or sent anywhere. Everything runs in this window.</p>
+      {typed ? <SampleStep text={text} onChange={setGen} /> : !res ? <>
+        <p className="muted" style={{ marginTop: 0 }}>Paste or choose a real JSON or XML response. You get the <b>same structure with fake values</b>, and a list becomes as many records as you want. You review every field before anything is created. Nothing from your sample is stored or sent anywhere.</p>
         <div className="row" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
           <select value={tpl?.id || ''} onChange={(e) => useTemplate(e.target.value)} aria-label="Start from a known system" style={{ maxWidth: 260 }}>
             <option value="">Start from a known system…</option>
@@ -245,16 +255,12 @@ function FromSample({ onClose, onCreate, hasMock }) {
         {tpl && text === tpl.body && <label className="row" style={{ marginBottom: 8, fontSize: 12.5 }}><input type="checkbox" checked={asIs} onChange={(e) => setAsIs(e.target.checked)} />Use this template’s values exactly as shown (untick to generate fresh random values)</label>}
         <div className="row" style={{ marginBottom: 8 }}><button className="btn sm" onClick={async () => { const f = await pickFile('.json,.xml,.txt'); if (f) setText(await f.text()); }}>Choose a file…</button><span className="muted">or paste below</span></div>
         <textarea value={text} onChange={(e) => setText(e.target.value)} style={{ width: '100%', height: 150 }} spellCheck={false} placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' aria-label="Sample response" />
-        <div className="row" style={{ margin: '8px 0', flexWrap: 'wrap' }}>
-          <label className="row"><span className="muted" title="If the sample has a list with more entries, only this many are kept in the mock">Max items per list</span><input type="number" min="1" max="1000" value={items} onChange={(e) => setItems(+e.target.value)} style={{ width: 64 }} aria-label="Max items per list" /></label>
-          <label className="row grow"><span className="muted">Keep these values as-is</span><input className="grow" value={keep} onChange={(e) => setKeep(e.target.value)} placeholder="field names or exact values, e.g. status, USD, WID" spellCheck={false} /></label></div>
-        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>“Keep” is for harmless codes (status, currency): type a field name or an exact value, separated by commas. XML attributes like <code>type</code> and <code>version</code> are always kept. Leave it empty if unsure.</div>
         <div className="row" style={{ flexWrap: 'wrap' }}><span className="muted" title="The mock answers this method + path">Route</span><select value={method} onChange={(e) => setMethod(e.target.value)} style={{ width: 96 }} aria-label="Method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
           <input className="grow mono" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Route path" /><input type="number" value={status} onChange={(e) => setStatus(+e.target.value)} style={{ width: 70 }} aria-label="Status" title="HTTP status the mock returns (200 = OK, 201 = created, 404 = not found, 500 = server error)" /></div>
         <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>The route is what a client calls (method + path); the number on the right is the HTTP status the mock replies with (200 = OK).</div>
         {hasMock && <div className="row" style={{ marginTop: 8 }}><label className="row"><input type="radio" checked={target === 'add'} onChange={() => setTarget('add')} />Add to the open mock</label><label className="row"><input type="radio" checked={target === 'new'} onChange={() => setTarget('new')} />New mock</label></div>}
         {err && <div className="err-text" role="alert" style={{ marginTop: 8 }}>{err}</div>}
-        <button className="btn primary" style={{ marginTop: 10 }} disabled={!text.trim()} onClick={run}>Generate preview</button></>
+        <button className="btn primary" style={{ marginTop: 10 }} disabled={!text.trim()} onClick={run}>Review fields</button></>
       : <>
         <Preview res={res} original={text} /></>}
     </Modal>
@@ -287,10 +293,10 @@ function Pop({ name, label, caret = true, icon, primary, children, tour, wide, k
 /** The state of a mock's sharing at a glance. */
 function ReachPill({ mock }) {
   const { act } = useNet(); const reach = reachOf(mock); const on = !act || reachActive(reach, act.mode);
-  const label = reach === 'me' ? 'Only me' : reach === 'network' ? 'My network' : 'Anyone online';
+  const label = reach === 'me' ? 'Private' : reach === 'network' ? 'My network' : 'Public';
   const nKeys = (mock.keys?.length || 0) + (mock.key ? 1 : 0);
   const bits = [label, reach !== 'me' && mock.publicPath ? mock.publicPath : null, reach !== 'me' && nKeys ? `${nKeys} key${nKeys === 1 ? '' : 's'}` : null].filter(Boolean);
-  return <span className={'reach-pill ' + (reach === 'me' ? 'me' : on ? 'on' : 'paused')} data-testid="reach-pill" title={reach === 'me' ? 'Only this computer can use this mock' : on ? 'Shared as set in Sharing' : 'Chosen, but the server does not allow it yet. Open Sharing, step 4.'}>{bits.join(' · ')}{reach !== 'me' && !on ? ' · not active' : ''}</span>;
+  return <span className={'reach-pill ' + (reach === 'me' ? 'me' : on ? 'on' : 'paused')} data-testid="reach-pill" title={reach === 'me' ? 'Private: only this computer can use this mock' : on ? 'Shared as set in Sharing' : 'Chosen, but the server does not allow it yet. Open Sharing, step 4.'}>{bits.join(' · ')}{reach !== 'me' && !on ? ' · not active' : ''}</span>;
 }
 
 export default function MockModule({ active }) {
@@ -305,9 +311,13 @@ export default function MockModule({ active }) {
   useEffect(() => { setRsel(mock?.routes?.[0]?.id || null); }, [sel]); // eslint-disable-line
   const save = (m) => mocks.save(m);
   const create = async (name, routes = []) => { const m = { id: newId(), name, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
+  useEffect(() => { const take = () => { const p = takePendingMock(); if (p) { setSel(null); setSmp(p); } }; take(); addEventListener('postern:mock-from', take); return () => removeEventListener('postern:mock-from', take); }, []);
   const route = mock?.routes?.find(r => r.id === rsel);
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
   const addRoute = () => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...mock, routes: [...(mock.routes || []), r] }); setRsel(r.id); };
+  const [shInfo, setShInfo] = useState(null);
+  useEffect(() => { if (!mock?.id || !active) return undefined; let live = true; const load = () => api('/public/info').then((i) => live && setShInfo(i)).catch(() => {}); load(); const t = setInterval(load, 4000); return () => { live = false; clearInterval(t); }; }, [mock?.id, mock?.reach, mock?.publicPath, active]); // eslint-disable-line
+  const shared = mock ? sharedUrl(mock, shInfo) : '';
   const url = mock ? base(mock.id) : '';
   const copy = (t, msg = 'Copied') => copyWithToast(t, toast, msg);
   const rotate = async () => { if (!(await dlg.confirm('Generate a new access key?', 'Clients using the old key will get 401 until updated.', false))) return; const r = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }); mocks.setItems(p => p.map(x => x.id === mock.id ? { ...x, key: r.key, requireKey: true } : x)); toast('New key generated', 'success'); };
@@ -331,7 +341,7 @@ export default function MockModule({ active }) {
           <button role="menuitem" className="mi" onClick={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }}><Icon n="plus" s={13} />Blank mock…</button>
           <button role="menuitem" className="mi" onClick={() => setPick(true)}><Icon n="box" s={13} />From a collection…</button>
           <button role="menuitem" className="mi" onClick={() => setWsdl(true)}><Icon n="code" s={13} />From a WSDL (SOAP)…</button>
-          <button role="menuitem" className="mi" onClick={() => setSmp(true)} title="Fake data with the structure of a real JSON/XML response"><Icon n="shield" s={13} />From a sample (anonymised)…</button>
+          <button role="menuitem" className="mi" onClick={() => setSmp(true)} title="Fake data with the structure of a real JSON/XML response"><Icon n="shield" s={13} />From a sample response…</button>
         </Pop>
         <span className="muted" style={{ fontSize: 12 }}>{mocks.items?.length ? `${mocks.items.length} mock${mocks.items.length === 1 ? '' : 's'}` : ''}</span>
       </div>
@@ -340,18 +350,22 @@ export default function MockModule({ active }) {
         <div className="col grow" style={{ minWidth: 0 }}>
           <div className="row mock-head" data-testid="mock-head" style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)', gap: 8, flexWrap: 'wrap' }}>
             <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, width: 190 }} aria-label="Mock name" />
+            <span className={'reach-pill ' + (mock.enabled !== false ? 'on' : 'paused')} data-testid="run-pill" title={mock.enabled !== false ? 'Answering calls' : 'Paused: untick Enabled in Settings to resume'}>{mock.enabled !== false ? 'Running' : 'Paused'}</span>
             <ReachPill mock={mock} />
-            <code className="mono grow ellipsis" style={{ fontSize: 12.5, minWidth: 140 }} title={url}>{url}</code>
-            {ordered.some(r => r.soapOperation || r.soapAction) && <span className="chip" style={{ background: 'rgba(167,139,250,.16)', color: '#a78bfa' }} title="POST SOAP requests to the Base URL itself">SOAP endpoint</span>}
-            <button data-tour="mock-copy" className="btn sm" onClick={() => copy(url, 'URL copied')}><Icon n="copy" s={12} />Copy URL</button>
-            <Pop name="mock-sharing" label="Sharing" icon="globe" tour="mock-sharing" keepOpen right panel><Sharing mock={mock} mocks={mocks} toast={toast} dlg={dlg} /></Pop>
-            <Pop name="mock-settings" label="" icon="gear" caret={false} tour="mock-settings" keepOpen right title="Mock settings">
+            <span className="muted" style={{ fontSize: 12 }} title="The address a client calls">Mock URL</span>
+            <code className="mono grow ellipsis" data-testid="mock-url" style={{ fontSize: 12.5, minWidth: 140 }} title={shared || url}>{shared || url}</code>
+            {ordered.some(r => r.soapOperation || r.soapAction) && <span className="chip" style={{ background: 'rgba(167,139,250,.16)', color: '#a78bfa' }} title="POST SOAP requests to the Mock URL itself">SOAP endpoint</span>}
+            <button data-tour="mock-copy" className="btn sm" onClick={() => copy(shared || url, 'Mock URL copied')}><Icon n="copy" s={12} />Copy URL</button>
+            {shared && <button className="btn sm ghost" data-testid="copy-local" onClick={() => copy(url, 'Local address copied')} title={'Only works on this computer: ' + url}>Local</button>}
+            <Pop name="mock-sharing" label="Share" icon="globe" tour="mock-sharing" keepOpen right panel><Sharing mock={mock} mocks={mocks} toast={toast} dlg={dlg} /></Pop>
+            <Pop name="mock-settings" label="Settings" icon="gear" tour="mock-settings" keepOpen right title="Mock settings">
               <label className="mi" style={{ cursor: 'pointer' }}><input type="checkbox" checked={mock.enabled !== false} onChange={(e) => save({ ...mock, enabled: e.target.checked })} /><span className="grow"><span style={{ display: 'block' }}>Enabled</span><span className="muted" style={{ fontSize: 11 }}>Untick to pause this mock everywhere</span></span></label>
               <label className="mi" style={{ cursor: 'pointer' }}><input type="checkbox" checked={mock.cors !== false} onChange={(e) => save({ ...mock, cors: e.target.checked })} /><span className="grow"><span style={{ display: 'block' }}>CORS</span><span className="muted" style={{ fontSize: 11 }}>Lets web pages on other addresses call it</span></span></label>
               <button role="menuitem" className="mi" onClick={() => copy(`curl ${mock.requireKey ? `-H 'X-Mock-Key: ${mock.key}' ` : ''}'${url}${(ordered.find(r => r.enabled !== false && (r.method === 'GET' || r.method === 'ANY'))?.path || '/').replace(/:(\w+)/g, '1').replace('*', 'x')}'`, 'cURL copied')}><Icon n="copy" s={13} />Copy as cURL</button>
               <div className="mpop-sep" />
               <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={async () => { if (await dlg.confirm('Delete mock server?', `“${mock.name}” and its URL will stop working.`)) { await mocks.remove(mock.id); setSel(null); } }}><Icon n="trash" s={13} />Delete this mock</button>
             </Pop>
+            <button className="btn sm" data-testid="logs-btn" onClick={() => { setSplit(35); try { localStorage.setItem('mockSplit', '35'); } catch { /* ignore */ } }} title="Show the request log larger">Logs</button>
           </div>
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
             <div className="col" style={{ width: sideW, flex: 'none', borderRight: '1px solid var(--line)', minHeight: 0 }}>
@@ -377,12 +391,17 @@ export default function MockModule({ active }) {
         </div>)}
       </div>
       {wsdl && <FromWsdl onClose={() => setWsdl(false)} onCreate={async (m, ep) => { setWsdl(false); const x = await create(`${m.title} (SOAP mock)`, routesFromWsdl(ep)); toast(`Created ${x.routes.length} SOAP routes — POST to the mock URL`, 'success'); }} />}
-      {smp && <FromSample hasMock={!!mock && sel !== '__samples' && sel !== '__network'} onClose={() => setSmp(false)} onCreate={async (o) => {
+      {smp && <FromSample initial={smp === true ? null : smp} hasMock={!!mock && sel !== '__samples' && sel !== '__network'} onClose={() => setSmp(false)} onCreate={async (o) => {
         setSmp(false);
-        const xml = o.kind === 'xml';
-        const r = { id: rid(), enabled: true, method: o.method, path: o.path.startsWith('/') ? o.path : '/' + o.path, name: 'From sample', status: o.status || 200, headers: [{ key: 'Content-Type', value: xml ? 'text/xml; charset=utf-8' : 'application/json', enabled: true }], body: o.body, delay: 0 };
-        if (o.target === 'add' && mock) { await mocks.save({ ...mock, routes: [...(mock.routes || []), r] }, { immediate: true }); setRsel(r.id); toast('Route added with anonymised data', 'success'); }
-        else { const m = await create('Mock from sample', [r]); toast('Mock created with anonymised data', 'success'); }
+        const g = o.gen; const xml = g.kind === 'xml'; const ct = [{ key: 'Content-Type', value: xml ? 'text/xml; charset=utf-8' : 'application/json', enabled: true }];
+        const r = { id: rid(), enabled: true, method: o.method, path: o.path.startsWith('/') ? o.path : '/' + o.path, name: 'From sample', status: o.status || 200, headers: ct, body: g.body, delay: 0 };
+        if (g.hasList) { r.paging = { enabled: true, style: 'offset', total: Math.max(1, g.total || 1), size: Math.max(1, g.size || 1) }; if (g.same) r.repeatable = true; }
+        const scs = [];
+        if (g.nodata && g.hasList) scs.push({ id: rid(), name: 'No data', status: 200, headers: ct, body: emptyFromTemplate(g.body), delay: 0, when: [], empty: true });
+        if (g.errors) STD_FAIL.forEach(([name, status, body]) => scs.push({ id: rid(), name, status, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body, delay: 0, when: [] }));
+        if (scs.length) r.scenarios = scs;
+        if (o.target === 'add' && mock) { await mocks.save({ ...mock, routes: [...(mock.routes || []), r] }, { immediate: true }); setRsel(r.id); toast('Route added with fake data', 'success'); }
+        else { const m = await create('Mock from sample', [r]); toast('Mock server created with fake data', 'success'); }
       }} />}
       {pick && <FromCollection onClose={() => setPick(false)} onCreate={async (c) => { setPick(false); const m = await create(c.name + ' (mock)', routesFromCollection(c)); toast(`Created ${m.routes.length} routes from “${c.name}”`, 'success'); }} />}
       {dlg.el}
