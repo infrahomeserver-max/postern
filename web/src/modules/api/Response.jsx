@@ -48,7 +48,7 @@ function BodyView({ resp }) {
   );
 }
 
-export default function Response({ tab, onExample, onClear }) {
+export default function Response({ tab, onExample, onClear, onMock }) {
   const [sub, setSub] = useState('body');
   const r = tab.resp;
   if (tab.running) return <div className="empty"><div className="col" style={{ alignItems: 'center', gap: 10 }}><Spinner />Sending request…</div></div>;
@@ -65,6 +65,7 @@ export default function Response({ tab, onExample, onClear }) {
         <span className="muted">{fmtBytes(r.size)}</span>
         {r.redirected && <span className="chip info" title={r.url}>redirected</span>}
         <span className="grow" />
+        {onMock && r.isText !== false && r.status > 0 && <button data-tour="mock-this" data-testid="mock-this" className="btn sm ghost" title="Create a mock server that answers like this, with fake data" onClick={() => onMock(r)}><Icon n="server" s={12} />Mock this response</button>}
         {onExample && r.isText !== false && <button className="btn sm ghost" title="Keep this response as a named example (used by Mock servers)" onClick={() => onExample(r)}><Icon n="save" s={12} />Save as example</button>}
         {onClear && <button className="btn sm ghost" title="Clear this response" onClick={onClear}><Icon n="x" s={12} />Clear</button>}
       </div>

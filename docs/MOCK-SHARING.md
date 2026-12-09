@@ -40,7 +40,7 @@ Who can reach the listener is controlled by one switch with four positions: **No
 
 ## Visible to, per mock, and the server limit
 
-Each mock has its own **Visible to**: **Only me**, **My network** or **Anyone online**. Open it from **Sharing** in the mock's header (the steps are numbered in the order you set them up: Visible to, public path and system, keys, then the server limit).
+Each mock has its own **Visible to**: **Private**, **My network** or **Public**. Open it from **Share** in the mock's header (the steps are numbered in the order you set them up: Visible to, public path and system, keys, then the server limit).
 
 The server has one **limit**: Nobody, This computer only, My network or Internet. A mock is reachable only when both agree. For example, a Workday mock set to My network and a NetSuite mock left at Only me: switch the limit to My network and only Workday is shared. Anyone online needs the Internet limit and always requires a key (Postern creates one when you choose it).
 

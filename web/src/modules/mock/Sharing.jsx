@@ -7,10 +7,13 @@ import { MODE_LABEL } from '../../net.jsx';
 
 const norm = (p) => String(p || '').trim().replace(/^\/+|\/+$/g, '').toLowerCase();
 
-export const REACH = [['me', 'Only me'], ['network', 'My network'], ['internet', 'Anyone online']];
+export const REACH = [['me', 'Private'], ['network', 'My network'], ['internet', 'Public']];
 const RANK = { off: 0, local: 1, lan: 2, internet: 3 };
-/** Same rule as the server: older mocks only have "shared" (shared = My network, shared with a key = Anyone online). */
+/** Same rule as the server: older mocks only have "shared" (shared = My network, shared with a key = Public). */
 export const reachOf = (m) => (m?.reach === 'me' || m?.reach === 'network' || m?.reach === 'internet' ? m.reach : m?.shared === true ? (m.requireKey === true ? 'internet' : 'network') : 'me');
+/** The address other people use, when this mock is really shared (else ''). */
+export const sharedUrl = (mock, info) => { const r = reachOf(mock); if (r === 'me' || !mock.publicPath || !info || info.mode === 'off' || !reachActive(r, info.mode)) return ''; if (r === 'internet' && info.mode === 'internet' && info.publicBase) return `${info.publicBase}/${mock.publicPath}`; return `http://${info.mdnsName || info.addresses?.[0]?.ip || 'localhost'}:${info.port}/${mock.publicPath}`; };
+
 /** Is a mock's chosen reach actually in effect, given what the server allows? */
 export const reachActive = (reach, serverMode) => reach === 'me' || (RANK[serverMode] ?? 0) >= (reach === 'internet' ? 3 : 2);
 

@@ -84,14 +84,15 @@ function cleanRoute(rt) {
     if (!Array.isArray(rt.scenarios) || rt.scenarios.length > 20) throw httpError(400, 'At most 20 scenarios per route');
     const names = new Set();
     out.scenarios = rt.scenarios.map((sc) => {
-      const name = String(sc?.name ?? '').trim().slice(0, 60); if (!name) throw httpError(400, 'Every scenario needs a name');
-      if (names.has(name.toLowerCase())) throw httpError(400, 'Scenario names must be unique within a route'); names.add(name.toLowerCase());
+      const name = String(sc?.name ?? '').trim().slice(0, 60); if (!name) throw httpError(400, 'Every example needs a name');
+      if (names.has(name.toLowerCase())) throw httpError(400, 'Example names must be unique within a route'); names.add(name.toLowerCase());
       const when = Array.isArray(sc.when) ? sc.when.slice(0, 8).filter((c) => c && WHEN_SRC.includes(c.src) && WHEN_OP.includes(c.op) && String(c.name || '').trim())
         .map((c) => ({ src: c.src, name: String(c.name).trim().slice(0, 80), op: c.op, value: String(c.value ?? '').slice(0, 200) })) : [];
       return { id: String(sc.id || name).slice(0, 40), name, status: clampInt(sc.status, 100, 599, 200), headers: Array.isArray(sc.headers) ? sc.headers.slice(0, 30) : [],
         body: String(sc.body ?? '').slice(0, 1_000_000), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when };
     });
   }
+  if (rt.repeatable !== undefined) out.repeatable = rt.repeatable === true;
   if (rt.activeScenario !== undefined) out.activeScenario = String(rt.activeScenario || '').slice(0, 60);
   if (rt.paging !== undefined && rt.paging !== null) {
     const g = rt.paging; out.paging = { enabled: g.enabled === true, style: g.style === 'page' ? 'page' : 'offset', total: clampInt(g.total, 0, 100000, 100), size: clampInt(g.size, 1, 1000, 100) };
@@ -116,7 +117,7 @@ function whenOk(sc, ctx, rawBody) {
 /** Pick which answer a route gives: per-call override, then request conditions, then the active scenario, else the default. */
 function pickScenario(rt, req, ctx, rawBody) {
   const list = rt.scenarios || [];
-  const asked = String(req.query?.mockScenario || req.get('x-mock-scenario') || '').trim();
+  const asked = String(req.query?.mockExample || req.query?.mockScenario || req.get('x-mock-example') || req.get('x-mock-scenario') || '').trim();
   if (asked) { const f = list.find((x) => sameCI(x.name, asked) || x.id === asked); if (f) return f; if (sameCI(asked, 'default') || sameCI(asked, 'data')) return null; }
   const byWhen = list.find((x) => whenOk(x, ctx, rawBody)); if (byWhen) return byWhen;
   if (rt.activeScenario) { const f = list.find((x) => sameCI(x.name, rt.activeScenario) || x.id === rt.activeScenario); if (f) return f; }
@@ -132,7 +133,6 @@ function pageOf(rt, req) {
   return { offset, limit: size, total: g.total, count, number: Math.floor(offset / size) + 1, hasMore: offset + count < g.total, nextOffset: offset + count, pages: Math.ceil(g.total / size) };
 }
 const EACH = /\{\{#each records\}\}([\s\S]*?)\{\{\/each\}\}/g;
-const expandEach = (tpl, pg) => (pg ? String(tpl).replace(EACH, (_, inner) => { let o = ''; for (let i = 0; i < pg.count; i++) o += inner.replace(/\{\{@index\}\}/g, String(pg.offset + i)).replace(/\{\{@n\}\}/g, String(pg.offset + i + 1)); return o; }) : String(tpl).replace(EACH, ''));
 const clampStatus = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) && n >= 100 && n <= 599 ? n : null; };
 
 /* ---- route matching: /users/:id, /files/*, exact paths; method ANY matches everything ---- */
@@ -178,29 +178,34 @@ const soapFault = (v, msg) => v === '1.2'
 const escXml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /* ---- templating: {{params.id}} {{query.q}} {{headers.x-foo}} {{body.user.name}} {{$guid}} ... ---- */
-const NAMES = ['Ada', 'Alan', 'Grace', 'Linus', 'Margaret', 'Dennis', 'Barbara', 'Ken'];
-function dynamic(k) {
-  switch (k) {
-    case '$guid': case '$randomUUID': return crypto.randomUUID();
-    case '$timestamp': return String(Math.floor(Date.now() / 1000));
-    case '$isoTimestamp': return new Date().toISOString();
-    case '$randomInt': return String(crypto.randomInt(0, 1000));
-    case '$randomName': return NAMES[crypto.randomInt(0, NAMES.length)];
-    case '$randomEmail': return `${NAMES[crypto.randomInt(0, NAMES.length)].toLowerCase()}${crypto.randomInt(0, 999)}@example.com`;
-    default: return '';
-  }
-}
+import { seeded, dynamic, cryptoRand } from './fakedata.js';
+export { seeded };
 function path(obj, p) { return p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
 function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodies valid when values contain quotes / markup
   return String(tpl ?? '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => {
-    let v = k.startsWith('$') ? dynamic(k) : path(ctx, k);
+    let v = k.startsWith('$') ? dynamic(k, ctx.__rnd) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
     if (v === undefined || v === null) return '';
     if (typeof v === 'object') v = JSON.stringify(v);
-    v = String(v);
+    v = String(v).replace(/\u0000/g, '');
     if (mode === 'json') return JSON.stringify(v).slice(1, -1);
     if (mode === 'xml') return k.startsWith('xml.') ? v : escXml(v); // xml.* values are copied from the request as-is (already escaped)
     return v;
   });
+}
+/** Fills a body: {{#each records}}…{{/each}} is repeated for this page (its own random source per record, so a repeatable route gives the same record n every time), then the rest is rendered once. */
+function renderBody(tpl, ctx, mode, page, seedBase) {
+  const chunks = [];
+  const withRecords = String(tpl ?? '').replace(EACH, (_, inner) => {
+    let out = '';
+    if (page) for (let i = 0; i < page.count; i++) {
+      const n = page.offset + i + 1; const first = i === 0, last = i === page.count - 1;
+      const rec = inner.replace(/\{\{@(index|n|comma|first|last)(?::(\d+))?\}\}/g, (__, name, w) => (name === 'index' ? String(n - 1) : name === 'n' ? String(n).padStart(Number(w) || 0, '0') : name === 'comma' ? (last ? '' : ',') : name === 'first' ? String(first) : String(last)));
+      out += render(rec, { ...ctx, __rnd: seedBase ? seeded(`${seedBase}:${n}`) : cryptoRand }, mode);
+    }
+    chunks.push(out); return `\u0000${chunks.length - 1}\u0000`;
+  });
+  const done = render(withRecords, { ...ctx, __rnd: seedBase ? seeded(`${seedBase}:body`) : cryptoRand }, mode);
+  return done.replace(/\u0000(\d+)\u0000/g, (_, i) => chunks[Number(i)] ?? '');
 }
 
 const SENSITIVE = new Set(['authorization', 'cookie', 'x-mock-key', 'proxy-authorization']);
@@ -292,7 +297,8 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   }
   const resp = scenario ? { ...route, ...scenario } : route || (unmatchedSoap ? { status: 500, headers: [{ key: 'Content-Type', value: soap.version === '1.2' ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8' }], body: soapFault(soap.version, `No mock operation matches ${soap.operation ? escXml(soap.operation) : 'this request'}`) } : mock.fallback || { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' });
   const status = clampStatus(req.query?.mockStatus ?? req.get('x-mock-status')) ?? Math.min(599, Math.max(100, Number(resp.status) || 200));
-  const bodyText = route ? expandEach(resp.body ?? '', page && page.count ? page : null) : (resp.body ?? '');
+  const bodyText = resp.body ?? '';
+  const seedBase = route?.repeatable === true ? `${mock.id}:${route.id}` : '';
   const isJson = /^\s*[{[]/.test(bodyText) || /json/i.test(JSON.stringify(resp.headers || [])) || !resp.headers?.length;
 
   const callDelay = Number(req.query?.mockDelay ?? req.get('x-mock-delay'));
@@ -307,7 +313,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   }
   const mode = /^\s*</.test(bodyText) ? 'xml' : /^\s*[{[]/.test(bodyText) ? 'json' : false;
   if (!hasCt) res.type(mode === 'json' ? 'application/json; charset=utf-8' : mode === 'xml' ? 'text/xml; charset=utf-8' : 'text/plain; charset=utf-8');
-  const out = render(bodyText, ctx, mode).slice(0, 1_000_000);
+  const out = renderBody(bodyText, ctx, mode, page, seedBase).slice(0, 1_000_000);
   res.status(status).send(req.method === 'HEAD' ? undefined : out);
   const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
 

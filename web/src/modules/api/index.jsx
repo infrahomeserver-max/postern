@@ -8,6 +8,7 @@ import { newRequest, newSoapRequest, execute, envToVars, mapTree, filterTree, pr
 import Sidebar from './Sidebar.jsx';
 import Editor from './Editor.jsx';
 import Response from './Response.jsx';
+import { setPendingMock } from '../mock/pending.js';
 import EnvEditor from './EnvEditor.jsx';
 import VarHover from './VarHover.jsx';
 
@@ -276,7 +277,7 @@ export default function ApiTester({ active }) {
               onSwitchOp={switchOp} onLoadOps={loadOps} onCode={() => { setModal({ type: 'code', prepared: prepare(cur.req, vars) }); }} />
           </div>
           <div className="resizer" onMouseDown={drag} role="separator" aria-orientation="horizontal" />
-          <div className="col" style={{ height: (100 - split) + '%', minHeight: 0 }}><Response tab={cur} onClear={() => patch(cur.tid, { resp: null, error: null, tests: [], logs: [] })} onExample={(r) => { const ex = { name: `${r.status} ${r.statusText || ''}`.trim(), status: r.status, headers: r.headers.filter(([k]) => !/^(set-cookie|content-length|content-encoding|transfer-encoding|connection|date|server)$/i.test(k)).map(([key, value]) => ({ key, value, enabled: true })), body: (r.bodyText || '').slice(0, 200000) }; setReq({ examples: [...(cur.req.examples || []).filter(e => e.name !== ex.name), ex] }); toast(cur.src ? `Example saved — press Save to keep it` : 'Example added — Save the request to keep it', 'success'); }} /></div>
+          <div className="col" style={{ height: (100 - split) + '%', minHeight: 0 }}><Response tab={cur} onMock={(r) => { let path = '/'; try { path = new URL(r.url).pathname.split('/').map((x) => (/^\d+$/.test(x) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(x) ? ':id' : x)).join('/') || '/'; } catch { /* keep / */ } setPendingMock({ text: r.bodyText || '', method: (cur.req.method || 'GET').toUpperCase(), path, status: r.status }); dispatchEvent(new CustomEvent('postern:goto', { detail: 'mock' })); }} onClear={() => patch(cur.tid, { resp: null, error: null, tests: [], logs: [] })} onExample={(r) => { const ex = { name: `${r.status} ${r.statusText || ''}`.trim(), status: r.status, headers: r.headers.filter(([k]) => !/^(set-cookie|content-length|content-encoding|transfer-encoding|connection|date|server)$/i.test(k)).map(([key, value]) => ({ key, value, enabled: true })), body: (r.bodyText || '').slice(0, 200000) }; setReq({ examples: [...(cur.req.examples || []).filter(e => e.name !== ex.name), ex] }); toast(cur.src ? `Example saved — press Save to keep it` : 'Example added — Save the request to keep it', 'success'); }} /></div>
         </div></>)}
       </div>
       <VarHover active={!!active && !isEnvTab && cur.kind !== 'none'} lookup={lookupVar} save={saveVar} hasEnv={!!env} envName={env?.name} envList={envs.items || []} activeEnvId={env?.id || ''} />

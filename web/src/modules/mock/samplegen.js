@@ -1,0 +1,307 @@
+// Turns a real JSON/XML response into a mock body TEMPLATE: same structure, typed fake values, and the repeating
+// part (rows) wrapped in {{#each records}} … {{/each}} so a mock can return 250 records a page at a time.
+// Pure functions, no network, no DOM: the real sample never leaves the page.
+//
+//   analyse(text)                    -> { kind, fields, lists, listIndex, tree }
+//   build(analysis, choices, opts)   -> { body, fields, stats, warnings, list }
+//   compareShapes(mockBody, realText)-> { missing, extra }
+import { dynamic, seeded } from '../../../../server/fakedata.js';
+
+export const TYPES = [
+  ['keep', 'Keep as is'], ['name', 'Full name'], ['firstName', 'First name'], ['lastName', 'Last name'], ['email', 'Email'], ['phone', 'Phone'],
+  ['company', 'Company'], ['city', 'City'], ['date', 'Date'], ['amount', 'Amount'], ['int', 'Whole number'], ['pattern', 'ID pattern'], ['pick', 'One of the sample values'], ['text', 'Words'],
+];
+const WORDS = 'Account Balance Billing Budget Client Contract Coverage Credit Customer Delivery Department Expense Invoice Ledger Payment Payroll Period Policy Product Project Purchase Receipt Region Report Review Service Shipment Standard Supplier Support Transfer Vendor Warehouse Annual Approved Central Corporate Current Domestic General Global Internal Monthly National Primary Regional Revised Scheduled Special'.split(' ');
+const TEXT_TOKEN = `{{$pick ${Array.from({ length: 8 }, (_, i) => `${WORDS[(i * 7) % WORDS.length]} ${WORDS[(i * 11 + 3) % WORDS.length]}`).join('|')}}}`;
+
+/* ---------------- XML tree ---------------- */
+export function parseXml(src) {
+  const decl = /^\s*<\?xml[^>]*\?>\s*/.exec(src)?.[0] || '';
+  const re = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<\/([^\s>]+)\s*>|<([^\s/>!?]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|([^<]+)/g;
+  const root = { name: '#root', attrs: '', kids: [], text: '' }; const stack = [root]; let m;
+  while ((m = re.exec(src))) {
+    const top = stack[stack.length - 1];
+    if (m[1] !== undefined) top.text += m[1];
+    else if (m[2] !== undefined) { if (stack.length > 1) stack.pop(); }
+    else if (m[3] !== undefined) { const n = { name: m[3], attrs: m[4] || '', kids: [], text: '', self: m[5] === '/' }; top.kids.push(n); if (!n.self) stack.push(n); }
+    else if (m[6] !== undefined && !/^\s*$/.test(m[6])) top.text += m[6].trim();
+  }
+  return { decl, root: root.kids[0] || null };
+}
+const local = (n) => String(n).replace(/^.*:/, '');
+
+/* ---------------- classify a column of sample values ---------------- */
+const KEEP_KEYS = /^(status|state|currency|currencycode|type|kind|category|country|countrycode|active|enabled|level|flag|language|locale|unit|uom|ledger|transactiontype|documenttype|postingstatus|isactive)$/;
+const NAME_KEYS = /(name|worker|employee|manager|owner|contact|customer|person|author|descriptor|reviewer|approver|requester|user)/;
+const COMPANY_KEYS = /(company|organi[sz]ation|supplier|vendor|employer|client|merchant|payee)/;
+const MONEY_KEYS = /(amount|price|total|balance|cost|debit|credit|salary|value|rate|fee|tax|payment)/;
+const TEXT_KEYS = /(descri|memo|note|comment|text|title|label|reason|narrative|remark|summary)/;
+const isNum = (s) => /^-?\d+(\.\d+)?$/.test(s);
+const decimals = (s) => (s.split('.')[1] || '').length;
+const round = (n) => (Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 100) / 100);
+
+export function classify(key, values) {
+  const vs = values.map((v) => String(v ?? '')).filter((v) => v !== '');
+  if (!vs.length) return { type: 'keep' };
+  const k = String(key).toLowerCase().replace(/[^a-z]/g, ''); const first = vs[0];
+  if (vs.every((v) => /^(true|false|null)$/i.test(v))) return { type: 'keep' };
+  if (KEEP_KEYS.test(k) && vs.every((v) => v.length <= 24)) return { type: 'keep' };
+  if (/^[^\s@{}]+@[^\s@{}]+\.[^\s@{}]+$/.test(first)) return { type: 'email' };
+  if (/^\d{4}-\d{2}-\d{2}/.test(first)) { const ds = vs.map((v) => v.slice(0, 10)).sort(); return { type: 'date', from: ds[0], to: ds[ds.length - 1], suffix: first.slice(10) }; }
+  if (vs.every(isNum)) {
+    const ns = vs.map(Number); const dec = Math.max(...vs.map(decimals)); const lo = Math.min(...ns), hi = Math.max(...ns);
+    const idLike = /(^|[a-z])(id|no|num|number|code|ref|reference)$/.test(k) || (!dec && first.replace('-', '').length >= 6 && !MONEY_KEYS.test(k));
+    if (idLike && !dec) { const d = Math.max(1, first.replace('-', '').length); return { type: 'int', lo: 10 ** (d - 1), hi: 10 ** d - 1 }; }
+    if (dec || MONEY_KEYS.test(k)) { const a = lo === hi ? lo * 0.5 : lo, b = lo === hi ? hi * 1.5 + 1 : hi; return { type: 'amount', lo: round(Math.min(a, b)), hi: round(Math.max(a, b)), dec: dec || 2 }; }
+    return { type: 'int', lo: lo === hi ? 0 : lo, hi: lo === hi ? Math.max(9, hi * 2) : hi };
+  }
+  const mp = /^(.*?)(\d+)$/.exec(first);
+  if (/^[A-Za-z]{1,8}[-_/ ]?[\w-]*\d{2,}$/.test(first) && mp && /[A-Za-z]/.test(mp[1])) return { type: 'pattern', prefix: mp[1], width: mp[2].length };
+  if (/^\+?[\d\s().-]{7,}$/.test(first) && (/phone|mobile|tel|fax/.test(k) || first.startsWith('+'))) return { type: 'phone' };
+  if (/(^|[^a-z])first.?name|given/i.test(key)) return { type: 'firstName' };
+  if (/last.?name|surname|family/i.test(key)) return { type: 'lastName' };
+  if (/^(city|town)$/.test(k)) return { type: 'city' };
+  if (COMPANY_KEYS.test(k) && /[A-Za-z]/.test(first)) return { type: 'company' };
+  if (/^.+\s*\(\d+\)$/.test(first) && NAME_KEYS.test(k)) return { type: 'name', withId: true };
+  if (NAME_KEYS.test(k) && /^[\p{L}][\p{L}.'-]+( [\p{L}.'-]+){1,3}$/u.test(first)) return { type: 'name' };
+  if (TEXT_KEYS.test(k)) return { type: 'text' };
+  const uniq = [...new Set(vs)];
+  if (vs.length >= 4 && uniq.length <= 3 && uniq.every((v) => v.length <= 24)) return { type: 'pick', options: uniq };
+  return { type: 'text' };
+}
+
+/** The template text for a typed value. `inList` lets ID patterns count up with the record number. */
+export function tokenFor(c, inList) {
+  switch (c.type) {
+    case 'name': return c.withId ? '{{$name}} ({{$int 10000 99999}})' : '{{$name}}';
+    case 'firstName': return '{{$firstName}}';
+    case 'lastName': return '{{$lastName}}';
+    case 'email': return '{{$email}}';
+    case 'phone': return '{{$phone}}';
+    case 'company': return '{{$company}}';
+    case 'city': return '{{$city}}';
+    case 'date': return `{{$date ${c.from || '2025-01-01'} ${c.to || '2025-12-31'}}}${c.suffix || ''}`;
+    case 'amount': return `{{$amount ${c.lo ?? 10} ${c.hi ?? 10000} ${c.dec ?? 2}}}`;
+    case 'int': return `{{$int ${c.lo ?? 0} ${c.hi ?? 999}}}`;
+    case 'pattern': return inList ? `${c.prefix}{{@n:${c.width}}}` : `${c.prefix}{{$int 1 ${Math.max(9, 10 ** Math.min(c.width, 9) - 1)}}}`;
+    case 'pick': return `{{$pick ${(c.options || []).join('|')}}}`;
+    case 'text': return TEXT_TOKEN;
+    default: return null;
+  }
+}
+const NUMERIC = new Set(['amount', 'int']);
+const withOpts = (type, c, vals) => (type === c.type ? c : { ...classify('', []), ...(type === 'pick' ? { type, options: [...new Set(vals)].slice(0, 12) } : type === 'amount' ? { type, lo: 10, hi: 10000, dec: 2 } : type === 'int' ? { type, lo: 0, hi: 999 } : type === 'date' ? { type, from: '2025-01-01', to: '2025-12-31' } : type === 'pattern' ? { type, prefix: String(vals[0] || 'ID-').replace(/\d+$/, ''), width: Math.max(4, (/\d+$/.exec(String(vals[0] || '')) || [''])[0].length) } : { type }) });
+
+/** XML attributes carry real ids and names too: structural ones (namespaces, type, version…) stay, the rest are replaced. */
+const KEEP_ATTR = /^(xmlns(:.*)?|xsi:.*|xml:.*|type|version|encoding|lang|locale|currency|currencycode|unit|uom|status|kind|format|name|rel|href|src|class|mixed)$/i;
+export function maskAttrs(attrs, inList) {
+  return String(attrs || '').replace(/([^\s=]+)\s*=\s*("([^"]*)"|'([^']*)')/g, (all, name, q, d, sq) => {
+    const v = d ?? sq ?? ''; if (KEEP_ATTR.test(name) || v === '' || v.includes('{{')) return all;
+    const c = classify(name, [v]); const tok = c.type === 'keep' ? null : tokenFor(c, inList);
+    return tok ? `${name}="${tok}"` : all;
+  });
+}
+
+/* ---------------- JSON ---------------- */
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+function jsonLists(root) {
+  const out = [];
+  (function walk(v, p) {
+    if (Array.isArray(v)) { if (v.length && v.every(isObj)) out.push({ path: p || '$', count: v.length, name: p.split('.').pop() || 'items' }); v.forEach((x) => walk(x, p + '[]')); }
+    else if (isObj(v)) for (const k of Object.keys(v)) walk(v[k], p ? `${p}.${k}` : k);
+  })(root, '');
+  return out.sort((a, b) => b.count - a.count);
+}
+const keyOfPath = (p) => p.split('.').pop().replace(/\[\]/g, '');
+
+/** Collect leaf columns under a list (rows) or the whole document, keyed by a relative path. */
+function jsonColumns(rows, base) {
+  const cols = new Map();
+  const walk = (v, p) => {
+    if (Array.isArray(v)) { v.forEach((x) => walk(x, p + '[]')); return; }
+    if (isObj(v)) { for (const k of Object.keys(v)) walk(v[k], p ? `${p}.${k}` : k); return; }
+    if (!cols.has(p)) cols.set(p, { path: p, key: keyOfPath(p), values: [], orig: [] });
+    const c = cols.get(p); c.values.push(v === null ? 'null' : String(v)); c.orig.push(v);
+  };
+  rows.forEach((r) => walk(r, ''));
+  return [...cols.values()];
+}
+function getAt(root, path) { // absolute path with [] (first element) to the array
+  if (path === '$') return root;
+  let v = root; for (const seg of path.replace(/\[\]/g, '.[]').split('.')) { if (seg === '' ) continue; v = seg === '[]' ? (Array.isArray(v) ? v[0] : undefined) : v?.[seg]; } return v;
+}
+function arrayAt(root, path) { // the array itself (path ends where the array sits)
+  if (path === '$') return root;
+  const segs = path.split('.'); let v = root;
+  for (const seg of segs) { const name = seg.replace(/\[\]/g, ''); const depth = (seg.match(/\[\]/g) || []).length; v = name ? v?.[name] : v; for (let i = 0; i < depth; i++) { v = Array.isArray(v) ? v[0] : undefined; } if (v == null) return undefined; }
+  return v;
+}
+
+/* ---------------- analyse ---------------- */
+export function analyse(text) {
+  const t = String(text || '').trim();
+  if (!t) return { error: 'Paste a JSON or XML response first.' };
+  if (t.startsWith('<')) {
+    const { decl, root } = parseXml(t); if (!root) return { error: 'This does not look like valid XML.' };
+    const lists = xmlLists(root);
+    return { kind: 'xml', decl, tree: root, lists, listIndex: lists.findIndex((l) => l.count >= 2) };
+  }
+  let root; try { root = JSON.parse(t); } catch (e) { return { error: 'This does not look like valid JSON: ' + e.message }; }
+  const lists = jsonLists(root);
+  return { kind: 'json', tree: root, lists, listIndex: lists.length ? 0 : -1 };
+}
+
+function xmlLists(root) {
+  const out = [];
+  (function walk(n, path) {
+    const groups = new Map();
+    for (const k of n.kids) { if (!groups.has(k.name)) groups.set(k.name, []); groups.get(k.name).push(k); }
+    for (const [name, els] of groups) {
+      const p = `${path}/${local(name)}`;
+      if (els.some((e) => e.kids.length) || els.length > 1) out.push({ path: p, name: local(name), count: els.length, parent: n, els, depth: p.split('/').length });
+      els.forEach((e) => walk(e, p));
+    }
+  })(root, '/' + local(root.name));
+  return out.sort((a, b) => (b.count >= 2) - (a.count >= 2) || b.count - a.count || a.depth - b.depth);
+}
+
+// children of a row that repeat inside it: only the first is described (the rest are dropped)
+function columnsOfXml(els) { const cols = new Map(); const walk = (n, p) => { if (!n.kids.length) { if (!cols.has(p)) cols.set(p, { path: p, key: local(n.name), values: [] }); cols.get(p).values.push(n.text); return; } const seen = new Set(); for (const k of n.kids) { if (seen.has(k.name)) continue; seen.add(k.name); walk(k, p ? p + '/' + local(k.name) : local(k.name)); } }; els.forEach((e) => { if (!e.kids.length) { if (!cols.has('')) cols.set('', { path: '', key: local(e.name), values: [] }); cols.get('').values.push(e.text); } else { const seen = new Set(); for (const k of e.kids) { if (seen.has(k.name)) continue; seen.add(k.name); walk(k, local(k.name)); } } }); return [...cols.values()]; }
+
+/** All fields that will become fake, for the preview table. */
+export function fieldsOf(an, listIndex = an.listIndex) {
+  const list = listIndex >= 0 ? an.lists[listIndex] : null;
+  if (an.kind === 'json') {
+    const rows = list ? arrayAt(an.tree, list.path) : [an.tree];
+    const inRows = jsonColumns(Array.isArray(rows) ? rows : [rows]).map((c) => ({ ...c, id: 'row:' + c.path, group: list ? 'Each record' : 'Document' }));
+    if (!list) return inRows;
+    const strip = JSON.parse(JSON.stringify(an.tree)); const arr = arrayAt(strip, list.path); if (Array.isArray(arr)) arr.length = 0;
+    return [...jsonColumns([strip]).map((c) => ({ ...c, id: 'doc:' + c.path, group: 'Around the list' })), ...inRows];
+  }
+  const cols = list ? columnsOfXml(list.els).map((c) => ({ ...c, id: 'row:' + c.path, group: 'Each record' })) : [];
+  const around = []; // leaves outside the row element
+  const skip = list ? new Set(list.els) : new Set();
+  (function walk(n, p) { if (skip.has(n)) return; if (!n.kids.length) { const id = 'doc:' + p; const ex = around.find((x) => x.id === id); if (ex) ex.values.push(n.text); else around.push({ id, path: p, key: local(n.name), values: [n.text], group: 'Around the list' }); return; } const seen = new Set(); for (const k of n.kids) { if (seen.has(k.name) && !list) continue; seen.add(k.name); walk(k, p + '/' + local(k.name)); } })(an.tree, local(an.tree.name));
+  return [...around, ...cols];
+}
+
+/** choices: { [fieldId]: type }. opts: { total, pageSize, listIndex }. */
+export function build(an, choices = {}, opts = {}) {
+  const listIndex = opts.listIndex ?? an.listIndex; const list = listIndex >= 0 ? an.lists[listIndex] : null;
+  const fields = fieldsOf(an, listIndex).map((f) => {
+    const auto = classify(f.key, f.values); const type = choices[f.id] || auto.type;
+    const c = withOpts(type, auto, f.values);
+    return { ...f, auto: auto.type, type, c };
+  });
+  const byId = new Map(fields.map((f) => [f.id, f]));
+  const warnings = []; let body;
+  const pagesKey = /^(totalpages|total_pages|pages|pagecount)$/i;
+  const fix = (f) => (!f ? null : /^total(s|results|count)?$|^total_results$/i.test(f.key) && /^\d+$/.test(f.values[0] || '') && list ? '{{page.total}}' : pagesKey.test(f.key) && /^\d+$/.test(f.values[0] || '') && list ? '{{page.pages}}' : null);
+  if (an.kind === 'json') {
+    const arr = list ? arrayAt(an.tree, list.path) : null;
+    const ser = (v, p, depth) => {
+      const ind = '  '.repeat(depth);
+      if (list && v === arr) return `[\n{{#each records}}${emitJson(arr[0], true, 'row:', byId, fix, 0)}{{@comma}}\n{{/each}}${ind}]`;
+      if (Array.isArray(v)) return v.length ? `[\n${v.slice(0, 1).map((x) => ind + '  ' + ser(x, p + '[]', depth + 1)).join(',\n')}\n${ind}]` : '[]';
+      if (isObj(v)) { const ks = Object.keys(v); return ks.length ? `{\n${ks.map((k) => `${ind}  ${JSON.stringify(k)}: ${ser(v[k], p ? p + '.' + k : k, depth + 1)}`).join(',\n')}\n${ind}}` : '{}'; }
+      return emitLeaf(v, byId.get('doc:' + p) || byId.get('row:' + p), false, fix);
+    };
+    body = ser(an.tree, '', 0);
+  } else {
+    const skipSet = list ? new Set(list.els) : new Set();
+    const ser = (n, p, depth) => {
+      const ind = '  '.repeat(depth);
+      if (skipSet.has(n)) { if (n !== list.els[0]) return ''; const row = xmlRow(n, depth, byId, fix); return `{{#each records}}${row}{{/each}}`; }
+      const open = `<${n.name}${maskAttrs(n.attrs, false)}`;
+      if (!n.kids.length) { if (n.self && !n.text) return `${ind}${open}/>`; const f = byId.get('doc:' + p); return `${ind}${open}>${leafX(n.text, f, false, fix)}</${n.name}>`; }
+      const seen = new Set(); const kids = [];
+      for (const k of n.kids) { if (list && skipSet.has(k)) { if (k === list.els[0]) kids.push(ser(k, p + '/' + local(k.name), depth + 1)); continue; } if (seen.has(k.name)) continue; seen.add(k.name); kids.push(ser(k, p + '/' + local(k.name), depth + 1)); }
+      return `${ind}${open}>\n${kids.filter(Boolean).join('\n')}\n${ind}</${n.name}>`;
+    };
+    body = (an.decl ? an.decl.trim() + '\n' : '') + ser(an.tree, local(an.tree.name), 0).replace(/^\s+/, '');
+  }
+  if (opts.region && opts.region !== 'mixed') body = body.replace(/\{\{\$(name|firstName|lastName|email)\}\}/g, (_, k) => `{{$${k} ${opts.region}}}`).replace(/\{\{\$name\}\} \(/g, `{{$name ${opts.region}}} (`);
+  // stats and leak check
+  const stats = { replaced: fields.filter((f) => f.type !== 'keep').length, kept: fields.filter((f) => f.type === 'keep').length };
+  const lit = body.replace(/\{\{[^}]*\}\}/g, ' ');
+  const leaks = new Set();
+  for (const f of fields) if (f.type !== 'keep') for (const v of f.values) if (v.length >= 4 && lit.includes(v)) leaks.add(f.key);
+  if (leaks.size) warnings.push(`Original values may remain in: ${[...leaks].slice(0, 5).join(', ')}`);
+  for (const f of fields) if (f.type === 'keep' && f.values.some((v) => /^[^\s@]+@[^\s@]+\.\w+$/.test(v) || /^\d{9,}$/.test(v))) warnings.push(`"${f.key}" is kept but looks real`);
+  const out = { body, fields, stats, warnings, list: list ? { name: list.name, count: list.count, path: list.path } : null };
+  return out;
+}
+
+function emitLeaf(v, f, inList, fix) {
+  const raw = v === null ? 'null' : String(v);
+  if (!f) return JSON.stringify(v);
+  const tot = fix(f); if (tot) return typeof v === 'number' ? tot : JSON.stringify(tot);
+  if (typeof v === 'string' && v.includes('{{')) return JSON.stringify(tokenFor({ type: 'text' }, inList));
+  if (f.type === 'keep' || typeof v === 'boolean' || v === null) return JSON.stringify(v);
+  const tok = tokenFor(f.c, inList);
+  if (!tok) return JSON.stringify(v);
+  return typeof v === 'number' && NUMERIC.has(f.type) ? tok : JSON.stringify(tok);
+}
+function emitJson(v, inList, prefix, byId, fix, depth = 0) {
+  const ind = '  '.repeat(depth + 1);
+  const go = (x, p, d) => {
+    const i2 = '  '.repeat(d + 2);
+    if (Array.isArray(x)) return x.length ? `[\n${x.slice(0, 1).map((y) => i2 + go(y, p + '[]', d + 1)).join(',\n')}\n${'  '.repeat(d + 1)}]` : '[]';
+    if (isObj(x)) { const ks = Object.keys(x); return ks.length ? `{\n${ks.map((k) => `${i2}${JSON.stringify(k)}: ${go(x[k], p ? p + '.' + k : k, d + 1)}`).join(',\n')}\n${'  '.repeat(d + 1)}}` : '{}'; }
+    return emitLeaf(x, byId.get(prefix + p), inList, fix);
+  };
+  return ind + go(v, '', depth + 1).replace(/^\s+/, '');
+}
+function leafX(text, f, inList, fix) {
+  if (text.includes('{{')) return tokenFor({ type: 'text' }, inList);
+  if (!f || f.type === 'keep' || text === '') return text;
+  const tot = fix(f); if (tot) return tot;
+  return tokenFor(f.c, inList) ?? text;
+}
+function xmlRow(n, depth, byId, fix) {
+  const walk = (e, p, d) => {
+    const ind = '  '.repeat(d); const open = `<${e.name}${maskAttrs(e.attrs, true)}`;
+    if (!e.kids.length) { if (e.self && !e.text) return `${ind}${open}/>`; return `${ind}${open}>${leafX(e.text, byId.get('row:' + p), true, fix)}</${e.name}>`; }
+    const seen = new Set(); const kids = [];
+    for (const k of e.kids) { if (seen.has(k.name)) continue; seen.add(k.name); kids.push(walk(k, p ? p + '/' + local(k.name) : local(k.name), d + 1)); }
+    return `${ind}${open}>\n${kids.join('\n')}\n${ind}</${e.name}>`;
+  };
+  if (!n.kids.length) return `\n${'  '.repeat(depth)}<${n.name}${maskAttrs(n.attrs, true)}>${leafX(n.text, byId.get('row:'), true, fix)}</${n.name}>\n`;
+  return '\n' + walk(n, '', depth).replace(/^(\s*)<(\S+?)([^>]*)>\n/, (m) => m) + '\n';
+}
+
+/* ---------------- preview values: what a call would return ---------------- */
+export function previewValue(token, seedText = 'preview') {
+  const rnd = seeded(seedText);
+  return String(token).replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => (k.startsWith('$') ? dynamic(k, rnd) : /^@n(:\d+)?$/.test(k) ? String(1).padStart(Number(k.split(':')[1]) || 0, '0') : /^page\./.test(k) ? '10' : ''));
+}
+/** Fill a template with sample values so its shape can be read: one record per list, tokens replaced. */
+export function fillTemplate(tpl) {
+  const t = String(tpl).replace(/\{\{#each records\}\}([\s\S]*?)\{\{\/each\}\}/g, (_, inner) => inner.replace(/\{\{@comma\}\}/g, ''));
+  return previewValue(t, 'shape');
+}
+
+/* ---------------- check a mock against a real response ---------------- */
+function shapePaths(text) {
+  const t = String(text || '').trim(); const out = new Set();
+  if (t.startsWith('<')) {
+    const { root } = parseXml(t); if (!root) return null;
+    (function walk(n, p) { const path = p + '/' + local(n.name); if (!n.kids.length) out.add(path); n.kids.forEach((k) => walk(k, path)); })(root, '');
+    return out;
+  }
+  let v; try { v = JSON.parse(t); } catch { return null; }
+  (function walk(x, p) { if (Array.isArray(x)) { x.forEach((y) => walk(y, p + '[]')); if (!x.length) out.add(p || '$'); } else if (isObj(x)) { const ks = Object.keys(x); if (!ks.length) out.add(p || '$'); ks.forEach((k) => walk(x[k], p ? `${p}.${k}` : k)); } else out.add(p || '$'); })(v, '');
+  return out;
+}
+export function compareShapes(mockBody, realText) {
+  const a = shapePaths(fillTemplate(mockBody)), b = shapePaths(realText);
+  if (!a) return { error: 'The mock body is not valid JSON or XML after filling in its values.' };
+  if (!b) return { error: 'The pasted response is not valid JSON or XML.' };
+  return { missing: [...b].filter((x) => !a.has(x)).sort(), extra: [...a].filter((x) => !b.has(x)).sort(), same: [...b].filter((x) => a.has(x)).length };
+}
+
+/** Route options a generated list needs. */
+export function routeFor(result, opts = {}) {
+  const total = Math.max(1, Math.min(100000, Number(opts.total) || 250)), size = Math.max(1, Math.min(1000, Number(opts.pageSize) || 100));
+  return { total, size, hasList: !!result.list };
+}
