@@ -25,7 +25,9 @@ Download from the [Releases](https://github.com/infrahomeserver-max/postern/rele
 | macOS | `Postern-<ver>-macos-arm64.dmg` (Apple silicon) or `-x64.dmg` (Intel) |
 | Windows 10/11 | `Postern-Setup-<ver>-windows-x64.exe` (installer) or the portable `.exe` |
 
-Quickest way on Ubuntu / Debian (downloads, verifies, removes any older copy and installs):
+Quickest way on any system: Linux and macOS `curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash`; Windows PowerShell `irm https://github.com/infrahomeserver-max/postern/releases/latest/download/install.ps1 | iex`.
+
+On Ubuntu / Debian (downloads, verifies, removes any older copy and installs):
 
 ```bash
 curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- One-line terminal install for every platform: `install.sh` now also installs on macOS (into /Applications) and on Linux without dpkg (AppImage in your home folder, no sudo), and a new `install.ps1` installs on Windows. All verify the SHA-256 checksum and update when run again. Both scripts are attached to every release.
+
 ## 0.2.0
 
 Mock servers, simpler:

@@ -52,6 +52,18 @@ Easiest (desktop app): **Help → Check for updates**. On a `.deb` install, choo
 
 Install the newer file over the old one (`sudo apt install ./Postern-<ver>-linux-amd64.deb`, run the new installer, or replace the app). Your data is kept. After a failed or odd update, use the clean reinstall below.
 
+## One-line install from a terminal (every platform)
+
+```
+# Linux (Debian/Ubuntu uses the .deb; other distributions get the AppImage, no sudo) and macOS (/Applications):
+curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash
+
+# Windows (PowerShell, per-user, no admin):
+irm https://github.com/infrahomeserver-max/postern/releases/latest/download/install.ps1 | iex
+```
+
+Both download the latest release, check it against `SHA256SUMS` and install it; running again updates. Add `--purge` (`-Purge` on Windows, via the `-Tag`/`-Purge` form shown at the top of `install.ps1`) to also wipe your Postern data. The macOS and Windows builds are not code-signed; the macOS script removes the download quarantine flag, Windows may show a SmartScreen warning once.
+
 ## Quick install, verify and clean test (Ubuntu / Debian)
 
 One command downloads a release, checks its checksum, removes any older Postern and installs it. Your data is kept unless you add `--purge`.
