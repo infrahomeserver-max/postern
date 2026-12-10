@@ -133,7 +133,7 @@ jobs:
           printf '\nFull history: https://github.com/%s/blob/main/CHANGELOG.md\n' "$GITHUB_REPOSITORY" >> release-notes.md
           cat release-notes.md
       - name: One-line installer (attached to every release)
-        run: bash -n packaging/install.sh && cp packaging/install.sh out/install.sh
+        run: bash -n packaging/install.sh && cp packaging/install.sh out/install.sh && cp packaging/install.ps1 out/install.ps1
       - name: Checksums
         run: cd out && sha256sum postern-*.tar.gz postern-*.zip postern-lite_*.deb Postern-* > SHA256SUMS && cat SHA256SUMS
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
@@ -145,6 +145,7 @@ jobs:
             out/Postern-*
             out/SHA256SUMS
             out/install.sh
+            out/install.ps1
           body_path: release-notes.md
           generate_release_notes: false
   verify-release:
