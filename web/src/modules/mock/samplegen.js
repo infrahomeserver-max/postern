@@ -29,10 +29,15 @@ export function parseXml(src) {
   return { decl, root: root.kids[0] || null };
 }
 const local = (n) => String(n).replace(/^.*:/, '');
+// Siblings with the same tag but a different type attribute (Workday: <wd:ID wd:type="WID"> and <wd:ID wd:type="Ledger_Account_ID">) are different fields.
+const typeOf = (n) => (/(?:^|\s)(?:[\w.-]+:)?type\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(n.attrs || '') || []).slice(1).find((x) => x !== undefined) || '';
+const sk = (n) => n.name + '#' + typeOf(n);
+const seg = (n) => local(n.name) + (typeOf(n) ? '[' + typeOf(n) + ']' : '');
+const fieldName = (n) => typeOf(n) || local(n.name);
 
 /* ---------------- classify a column of sample values ---------------- */
 const KEEP_KEYS = /^(status|state|currency|currencycode|type|kind|category|country|countrycode|active|enabled|level|flag|language|locale|unit|uom|ledger|transactiontype|documenttype|postingstatus|isactive)$/;
-const NAME_KEYS = /(name|worker|employee|manager|owner|contact|customer|person|author|descriptor|reviewer|approver|requester|user)/;
+const NAME_KEYS = /(name|worker|employee|manager|owner|contact|customer|person|author|reviewer|approver|requester|user)/;
 const COMPANY_KEYS = /(company|organi[sz]ation|supplier|vendor|employer|client|merchant|payee)/;
 const MONEY_KEYS = /(amount|price|total|balance|cost|debit|credit|salary|value|rate|fee|tax|payment)/;
 const TEXT_KEYS = /(descri|memo|note|comment|text|title|label|reason|narrative|remark|summary)/;
@@ -50,6 +55,9 @@ export function classify(key, values) {
   if (/^[0-9a-f]{16,}$/i.test(first) && /[a-f]/i.test(first)) return { type: 'guid', plain: true };
   if (/^[^\s@{}]+@[^\s@{}]+\.[^\s@{}]+$/.test(first)) return { type: 'email' };
   if (/^\d{4}-\d{2}-\d{2}/.test(first)) { const ds = vs.map((v) => v.slice(0, 10)).sort(); return { type: 'date', from: ds[0], to: ds[ds.length - 1], suffix: first.slice(10) }; }
+  if (/(currency.*code|ccy.*code|numeric.?code)$/.test(k) && /^\d{3}$/.test(first)) return { type: 'keep' };
+  if (vs.every((v) => /^(19|20)\d\d$/.test(v)) && /year/.test(k)) return { type: 'keep' };
+  if (vs.every((v) => /^-?0(\.0+)?$/.test(v))) return { type: 'keep' };
   if (vs.every(isNum)) {
     const ns = vs.map(Number); const dec = Math.max(...vs.map(decimals)); const lo = Math.min(...ns), hi = Math.max(...ns);
     const idLike = /(^|[a-z])(id|no|num|number|code|ref|reference)$/.test(k) || (!dec && first.replace('-', '').length >= 6 && !MONEY_KEYS.test(k));
@@ -66,6 +74,10 @@ export function classify(key, values) {
   if (COMPANY_KEYS.test(k) && /[A-Za-z]/.test(first)) return { type: 'company' };
   if (/^.+\s*\(\d+\)$/.test(first) && NAME_KEYS.test(k)) return { type: 'name', withId: true };
   if (NAME_KEYS.test(k) && /^[\p{L}][\p{L}.'-]+( [\p{L}.'-]+){1,3}$/u.test(first)) return { type: 'name' };
+  if (NAME_KEYS.test(k) && /^[\p{L}][\p{L}.'-]{1,}$/u.test(first)) return { type: 'firstName' };
+  // short codes and one-word states (USD, POSTED, AD_HOC_BANK_TRANSACTION, Closed, Actuals) are the shape of the answer, not data
+  if (vs.every((v) => /^[A-Z][A-Z0-9_]{1,30}$/.test(v) && (v.match(/\d/g) || []).length <= 2)) return { type: 'keep' };
+  if (vs.every((v) => /^[A-Za-z][A-Za-z_-]{1,23}$/.test(v))) return { type: 'keep' };
   if (TEXT_KEYS.test(k)) return { type: 'text' };
   const uniq = [...new Set(vs)];
   if (vs.length >= 4 && uniq.length <= 3 && uniq.every((v) => v.length <= 24)) return { type: 'pick', options: uniq };
@@ -96,10 +108,10 @@ const NUMERIC = new Set(['amount', 'int']);
 const withOpts = (type, c, vals) => (type === c.type ? c : { ...classify('', []), ...(type === 'pick' ? { type, options: [...new Set(vals)].slice(0, 12) } : type === 'amount' ? { type, lo: 10, hi: 10000, dec: 2 } : type === 'int' ? { type, lo: 0, hi: 999 } : type === 'date' ? { type, from: '2025-01-01', to: '2025-12-31' } : type === 'guid' ? { type, plain: !/-/.test(String(vals[0] || '')) } : type === 'pattern' ? { type, prefix: /^[0-9a-f]{12,}$/i.test(String(vals[0] || '')) ? 'ID-' : String(vals[0] || 'ID-').replace(/\d+$/, ''), width: Math.max(4, (/\d+$/.exec(String(vals[0] || '')) || [''])[0].length) } : { type }) });
 
 /** XML attributes carry real ids and names too: structural ones (namespaces, type, version…) stay, the rest are replaced. */
-const KEEP_ATTR = /^(xmlns(:.*)?|xsi:.*|xml:.*|type|version|encoding|lang|locale|currency|currencycode|unit|uom|status|kind|format|name|rel|href|src|class|mixed)$/i;
+const KEEP_ATTR = /^(xmlns(:.*)?|xsi:.*|xml:.*|type|version|encoding|lang|locale|currency|currencycode|unit|uom|status|kind|format|name|rel|href|src|class|mixed|parent_type|version)$/i;
 export function maskAttrs(attrs, inList) {
   return String(attrs || '').replace(/([^\s=]+)\s*=\s*("([^"]*)"|'([^']*)')/g, (all, name, q, d, sq) => {
-    const v = d ?? sq ?? ''; if (KEEP_ATTR.test(name) || v === '' || v.includes('{{')) return all;
+    const v = d ?? sq ?? ''; if (KEEP_ATTR.test(name) || KEEP_ATTR.test(local(name)) || v === '' || v.includes('{{')) return all;
     const c = classify(name, [v]); const tok = c.type === 'keep' ? null : tokenFor(c, inList);
     return tok ? `${name}="${tok}"` : all;
   });
@@ -147,7 +159,7 @@ export function analyse(text) {
   if (t.startsWith('<')) {
     const { decl, root } = parseXml(t); if (!root) return { error: 'This does not look like valid XML.' };
     const lists = xmlLists(root);
-    return { kind: 'xml', decl, tree: root, lists, listIndex: lists.findIndex((l) => l.count >= 2) };
+    return { kind: 'xml', decl, tree: root, lists, listIndex: lists.findIndex((l) => l.good) };
   }
   let root; try { root = JSON.parse(t); } catch (e) { return { error: 'This does not look like valid JSON: ' + e.message }; }
   const lists = jsonLists(root);
@@ -158,18 +170,19 @@ function xmlLists(root) {
   const out = [];
   (function walk(n, path) {
     const groups = new Map();
-    for (const k of n.kids) { if (!groups.has(k.name)) groups.set(k.name, []); groups.get(k.name).push(k); }
-    for (const [name, els] of groups) {
-      const p = `${path}/${local(name)}`;
-      if (els.some((e) => e.kids.length) || els.length > 1) out.push({ path: p, name: local(name), count: els.length, parent: n, els, depth: p.split('/').length });
+    for (const k of n.kids) { const key = sk(k); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(k); }
+    for (const els of groups.values()) {
+      const name = els[0].name; const p = `${path}/${seg(els[0])}`; const branch = els.some((e) => e.kids.length);
+      // Workday reports always repeat Report_Entry, and SOAP answers keep their items directly under Response_Data, even when the sample shows one
+      const known = branch && (/^Report_Entry$/.test(local(name)) || /Response_Data$/.test(local(n.name)));
+      if (branch || els.length > 1) out.push({ path: p, name: local(name), count: els.length, parent: n, els, depth: p.split('/').length, good: branch && (els.length > 1 || known) });
       els.forEach((e) => walk(e, p));
     }
   })(root, '/' + local(root.name));
-  return out.sort((a, b) => (b.count >= 2) - (a.count >= 2) || b.count - a.count || a.depth - b.depth);
+  return out.sort((a, b) => (b.good - a.good) || (a.good ? a.depth - b.depth || b.count - a.count : b.count - a.count || a.depth - b.depth));
 }
 
-// children of a row that repeat inside it: only the first is described (the rest are dropped)
-function columnsOfXml(els) { const cols = new Map(); const walk = (n, p) => { if (!n.kids.length) { if (!cols.has(p)) cols.set(p, { path: p, key: local(n.name), values: [] }); cols.get(p).values.push(n.text); return; } const seen = new Set(); for (const k of n.kids) { if (seen.has(k.name)) continue; seen.add(k.name); walk(k, p ? p + '/' + local(k.name) : local(k.name)); } }; els.forEach((e) => { if (!e.kids.length) { if (!cols.has('')) cols.set('', { path: '', key: local(e.name), values: [] }); cols.get('').values.push(e.text); } else { const seen = new Set(); for (const k of e.kids) { if (seen.has(k.name)) continue; seen.add(k.name); walk(k, local(k.name)); } } }); return [...cols.values()]; }
+function columnsOfXml(els) { const cols = new Map(); const walk = (n, p) => { if (!n.kids.length) { if (!cols.has(p)) cols.set(p, { path: p, key: fieldName(n), values: [] }); cols.get(p).values.push(n.text); return; } const seen = new Set(); for (const k of n.kids) { if (seen.has(sk(k))) continue; seen.add(sk(k)); walk(k, p ? p + '/' + seg(k) : local(k.name)); } }; els.forEach((e) => { if (!e.kids.length) { if (!cols.has('')) cols.set('', { path: '', key: local(e.name), values: [] }); cols.get('').values.push(e.text); } else { const seen = new Set(); for (const k of e.kids) { if (seen.has(sk(k))) continue; seen.add(sk(k)); walk(k, seg(k)); } } }); return [...cols.values()]; }
 
 /** All fields that will become fake, for the preview table. */
 export function fieldsOf(an, listIndex = an.listIndex) {
@@ -184,7 +197,7 @@ export function fieldsOf(an, listIndex = an.listIndex) {
   const cols = list ? columnsOfXml(list.els).map((c) => ({ ...c, id: 'row:' + c.path, group: 'Each record' })) : [];
   const around = []; // leaves outside the row element
   const skip = list ? new Set(list.els) : new Set();
-  (function walk(n, p) { if (skip.has(n)) return; if (!n.kids.length) { const id = 'doc:' + p; const ex = around.find((x) => x.id === id); if (ex) ex.values.push(n.text); else around.push({ id, path: p, key: local(n.name), values: [n.text], group: 'Around the list' }); return; } const seen = new Set(); for (const k of n.kids) { if (seen.has(k.name) && !list) continue; seen.add(k.name); walk(k, p + '/' + local(k.name)); } })(an.tree, local(an.tree.name));
+  (function walk(n, p) { if (skip.has(n)) return; if (!n.kids.length) { const id = 'doc:' + p; const ex = around.find((x) => x.id === id); if (ex) ex.values.push(n.text); else around.push({ id, path: p, key: fieldName(n), values: [n.text], group: 'Around the list' }); return; } const seen = new Set(); for (const k of n.kids) { if (seen.has(sk(k)) && !list) continue; seen.add(sk(k)); walk(k, p + '/' + seg(k)); } })(an.tree, local(an.tree.name));
   return [...around, ...cols];
 }
 
@@ -192,14 +205,14 @@ export function fieldsOf(an, listIndex = an.listIndex) {
 export function build(an, choices = {}, opts = {}) {
   const listIndex = opts.listIndex ?? an.listIndex; const list = listIndex >= 0 ? an.lists[listIndex] : null;
   const fields = fieldsOf(an, listIndex).map((f) => {
-    const auto = classify(f.key, f.values); const type = choices[f.id] || auto.type;
+    const auto = classify(f.key, f.values); const echo = /(^|\/)(Request_Criteria|Request_References|Response_Filter|Response_Group)(\[|\/|$)/.test(f.path || ''); const type = choices[f.id] || (echo && auto.type !== 'guid' ? 'keep' : auto.type);
     const c = withOpts(type, auto, f.values);
     return { ...f, auto: auto.type, type, c };
   });
   const byId = new Map(fields.map((f) => [f.id, f]));
   const warnings = []; let body;
   const pagesKey = /^(totalpages|total_pages|pages|pagecount)$/i;
-  const fix = (f) => (!f ? null : /^total(s|results|count)?$|^total_results$/i.test(f.key) && /^\d+$/.test(f.values[0] || '') && list ? '{{page.total}}' : pagesKey.test(f.key) && /^\d+$/.test(f.values[0] || '') && list ? '{{page.pages}}' : null);
+  const fix = (f) => (!f ? null : /Response_Results/.test(f.path || '') && /^Page$/i.test(f.key) && list ? '{{page.number}}' : /Response_Results/.test(f.path || '') && /^Page_Results$/i.test(f.key) && list ? '{{page.count}}' : /^total(s|results|count)?$|^total_results$/i.test(f.key) && /^\d+$/.test(f.values[0] || '') && list ? '{{page.total}}' : pagesKey.test(f.key) && /^\d+$/.test(f.values[0] || '') && list ? '{{page.pages}}' : null);
   if (an.kind === 'json') {
     const arr = list ? arrayAt(an.tree, list.path) : null;
     const ser = (v, p, depth) => {
@@ -218,7 +231,7 @@ export function build(an, choices = {}, opts = {}) {
       const open = `<${n.name}${maskAttrs(n.attrs, false)}`;
       if (!n.kids.length) { if (n.self && !n.text) return `${ind}${open}/>`; const f = byId.get('doc:' + p); return `${ind}${open}>${leafX(n.text, f, false, fix)}</${n.name}>`; }
       const seen = new Set(); const kids = [];
-      for (const k of n.kids) { if (list && skipSet.has(k)) { if (k === list.els[0]) kids.push(ser(k, p + '/' + local(k.name), depth + 1)); continue; } if (seen.has(k.name)) continue; seen.add(k.name); kids.push(ser(k, p + '/' + local(k.name), depth + 1)); }
+      for (const k of n.kids) { if (list && skipSet.has(k)) { if (k === list.els[0]) kids.push(ser(k, p + '/' + seg(k), depth + 1)); continue; } if (seen.has(sk(k))) continue; seen.add(sk(k)); kids.push(ser(k, p + '/' + seg(k), depth + 1)); }
       return `${ind}${open}>\n${kids.filter(Boolean).join('\n')}\n${ind}</${n.name}>`;
     };
     body = (an.decl ? an.decl.trim() + '\n' : '') + ser(an.tree, local(an.tree.name), 0).replace(/^\s+/, '');
@@ -266,7 +279,7 @@ function xmlRow(n, depth, byId, fix) {
     const ind = '  '.repeat(d); const open = `<${e.name}${maskAttrs(e.attrs, true)}`;
     if (!e.kids.length) { if (e.self && !e.text) return `${ind}${open}/>`; return `${ind}${open}>${leafX(e.text, byId.get('row:' + p), true, fix)}</${e.name}>`; }
     const seen = new Set(); const kids = [];
-    for (const k of e.kids) { if (seen.has(k.name)) continue; seen.add(k.name); kids.push(walk(k, p ? p + '/' + local(k.name) : local(k.name), d + 1)); }
+    for (const k of e.kids) { if (seen.has(sk(k))) continue; seen.add(sk(k)); kids.push(walk(k, p ? p + '/' + seg(k) : local(k.name), d + 1)); }
     return `${ind}${open}>\n${kids.join('\n')}\n${ind}</${e.name}>`;
   };
   if (!n.kids.length) return `\n${'  '.repeat(depth)}<${n.name}${maskAttrs(n.attrs, true)}>${leafX(n.text, byId.get('row:'), true, fix)}</${n.name}>\n`;
