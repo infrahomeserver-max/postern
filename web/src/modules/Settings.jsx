@@ -163,6 +163,22 @@ function RequestPrefs() {
 }
 const SHORTCUTS = [['Ctrl/⌘ + Enter', 'Send the request'], ['Ctrl/⌘ + S', 'Save the request to a collection'], ['Ctrl/⌘ + T', 'New request tab'], ['Middle-click a tab', 'Close the tab'], ['Drag a tab', 'Reorder tabs'], ['Esc', 'Close a menu or dialog'], ['Double-click a file (SFTP)', 'Run its default action (see File types)'], ['Right-click', 'Context menu on collections, requests and files']];
 const Shortcuts = () => (<table className="kv" style={{ maxWidth: 560 }}><tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td style={{ width: 230 }}><code className="mono">{k}</code></td><td>{d}</td></tr>)}</tbody></table>);
+const REPO_URL = 'https://github.com/infrahomeserver-max/postern/releases/latest/download';
+export const INSTALL_CMDS = {
+  Linux: { cmd: `curl -fsSL ${REPO_URL}/install.sh | bash`, note: 'Ubuntu / Debian use the .deb, other Linux the AppImage. Add -s -- --apt after bash to update through apt.' },
+  macOS: { cmd: `curl -fsSL ${REPO_URL}/install.sh | bash`, note: 'Installs into Applications. The app is not code-signed: allow it on first launch.' },
+  Windows: { cmd: `irm ${REPO_URL}/install.ps1 | iex`, note: 'Run in PowerShell. No administrator needed. SmartScreen may warn: More info, then Run anyway.' },
+};
+function InstallElsewhere() {
+  const toast = useToast(); const guess = /Win/i.test(navigator.platform) ? 'Windows' : /Mac/i.test(navigator.platform) ? 'macOS' : 'Linux'; const [os, setOs] = useState(guess);
+  const c = INSTALL_CMDS[os];
+  const copy = () => { try { navigator.clipboard.writeText(c.cmd); toast('Command copied', 'success'); } catch { toast('Select the command and copy it', 'error'); } };
+  return (<div className="col" style={{ gap: 6 }} data-testid="install-elsewhere">
+    <div className="row" role="tablist" style={{ gap: 6 }}>{Object.keys(INSTALL_CMDS).map((k) => <button key={k} role="tab" aria-selected={os === k} className={'btn sm' + (os === k ? ' primary' : '')} onClick={() => setOs(k)}>{k}</button>)}</div>
+    <div className="row" style={{ gap: 8, alignItems: 'center' }}><code className="mono grow" data-testid="install-cmd" style={{ fontSize: 12, wordBreak: 'break-all' }}>{c.cmd}</code><button className="btn sm" data-testid="install-copy" onClick={copy}><Icon n="copy" s={12} />Copy</button></div>
+    <span className="muted" style={{ fontSize: 12 }}>{c.note}</span>
+  </div>);
+}
 function About() {
   const shell = window.posternShell; const plat = /Mac/i.test(navigator.platform) ? '~/Library/Application Support/Postern' : /Win/i.test(navigator.platform) ? '%APPDATA%\\Postern' : '~/.local/share/postern';
   const [pref, setPref] = useState(null); const [busy, setBusy] = useState(false); const [res, setRes] = useState(''); const upd = useUpdateState();
@@ -181,6 +197,7 @@ function About() {
         <Toggle label="Check automatically when Postern starts" hint="(at most once a day; it only contacts github.com)" checked={pref ? pref.autoUpdate : true} onChange={(autoUpdate) => { setPref({ ...(pref || {}), autoUpdate }); shell.setShellPrefs({ autoUpdate }); }} />
         <span className="muted">{pref?.canSelfUpdate ? 'When a new version exists you can install it from the dialog: it is downloaded, checked against its SHA-256 and installed with your system package manager. Your data is kept.' : 'When a new version exists, the dialog opens its download page (this copy was not installed from the .deb, so it cannot update itself).'}</span>
       </div> : <span className="muted">Update by running the installer again: <code className="mono">curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash</code></span>}
+      <label>Install elsewhere</label><InstallElsewhere />
       <label>Your data</label><span><code className="mono">{plat}</code> <span className="muted">(desktop and lite builds share it)</span></span>
       <label>Source & issues</label><span className="muted">github.com/infrahomeserver-max/postern</span>
       <label>Licence</label><span className="muted">See the LICENSE file in the repository.</span>

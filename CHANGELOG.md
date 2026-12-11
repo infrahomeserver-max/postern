@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.6
+
+- The README install section is rewritten per system (Ubuntu / Debian, other Linux, macOS, Windows): copy-ready commands for install, update, a specific version, apt, start and uninstall, plus a table of manual downloads.
+- **Settings → About → Install elsewhere:** tabs for Linux, macOS and Windows with the install command and a Copy button, to set up another computer. The tab for your own system opens first.
+
 ## 0.2.5
 
 Sample to mock now handles Workday-style responses (report-as-a-service and SOAP):
