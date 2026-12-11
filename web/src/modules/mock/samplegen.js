@@ -9,7 +9,7 @@ import { dynamic, seeded } from '../../../../server/fakedata.js';
 
 export const TYPES = [
   ['keep', 'Keep as is'], ['name', 'Full name'], ['firstName', 'First name'], ['lastName', 'Last name'], ['email', 'Email'], ['phone', 'Phone'],
-  ['company', 'Company'], ['city', 'City'], ['date', 'Date'], ['amount', 'Amount'], ['int', 'Whole number'], ['pattern', 'ID pattern'], ['pick', 'One of the sample values'], ['text', 'Words'],
+  ['company', 'Company'], ['city', 'City'], ['date', 'Date'], ['amount', 'Amount'], ['int', 'Whole number'], ['pattern', 'ID pattern'], ['guid', 'Unique ID (GUID)'], ['pick', 'One of the sample values'], ['text', 'Words'],
 ];
 const WORDS = 'Account Balance Billing Budget Client Contract Coverage Credit Customer Delivery Department Expense Invoice Ledger Payment Payroll Period Policy Product Project Purchase Receipt Region Report Review Service Shipment Standard Supplier Support Transfer Vendor Warehouse Annual Approved Central Corporate Current Domestic General Global Internal Monthly National Primary Regional Revised Scheduled Special'.split(' ');
 const TEXT_TOKEN = `{{$pick ${Array.from({ length: 8 }, (_, i) => `${WORDS[(i * 7) % WORDS.length]} ${WORDS[(i * 11 + 3) % WORDS.length]}`).join('|')}}}`;
@@ -46,6 +46,8 @@ export function classify(key, values) {
   const k = String(key).toLowerCase().replace(/[^a-z]/g, ''); const first = vs[0];
   if (vs.every((v) => /^(true|false|null)$/i.test(v))) return { type: 'keep' };
   if (KEEP_KEYS.test(k) && vs.every((v) => v.length <= 24)) return { type: 'keep' };
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(first)) return { type: 'guid' };
+  if (/^[0-9a-f]{16,}$/i.test(first) && /[a-f]/i.test(first)) return { type: 'guid', plain: true };
   if (/^[^\s@{}]+@[^\s@{}]+\.[^\s@{}]+$/.test(first)) return { type: 'email' };
   if (/^\d{4}-\d{2}-\d{2}/.test(first)) { const ds = vs.map((v) => v.slice(0, 10)).sort(); return { type: 'date', from: ds[0], to: ds[ds.length - 1], suffix: first.slice(10) }; }
   if (vs.every(isNum)) {
@@ -83,14 +85,15 @@ export function tokenFor(c, inList) {
     case 'date': return `{{$date ${c.from || '2025-01-01'} ${c.to || '2025-12-31'}}}${c.suffix || ''}`;
     case 'amount': return `{{$amount ${c.lo ?? 10} ${c.hi ?? 10000} ${c.dec ?? 2}}}`;
     case 'int': return `{{$int ${c.lo ?? 0} ${c.hi ?? 999}}}`;
-    case 'pattern': return inList ? `${c.prefix}{{@n:${c.width}}}` : `${c.prefix}{{$int 1 ${Math.max(9, 10 ** Math.min(c.width, 9) - 1)}}}`;
+    case 'pattern': return inList ? `${c.prefix}{{@n:${c.width}}}` : `${c.prefix}{{$int 1 ${Math.max(9, 10 ** Math.min(c.width, 9) - 1)} ${c.width}}}`;
+    case 'guid': return c.plain ? '{{$guid plain}}' : '{{$guid}}';
     case 'pick': return `{{$pick ${(c.options || []).join('|')}}}`;
     case 'text': return TEXT_TOKEN;
     default: return null;
   }
 }
 const NUMERIC = new Set(['amount', 'int']);
-const withOpts = (type, c, vals) => (type === c.type ? c : { ...classify('', []), ...(type === 'pick' ? { type, options: [...new Set(vals)].slice(0, 12) } : type === 'amount' ? { type, lo: 10, hi: 10000, dec: 2 } : type === 'int' ? { type, lo: 0, hi: 999 } : type === 'date' ? { type, from: '2025-01-01', to: '2025-12-31' } : type === 'pattern' ? { type, prefix: String(vals[0] || 'ID-').replace(/\d+$/, ''), width: Math.max(4, (/\d+$/.exec(String(vals[0] || '')) || [''])[0].length) } : { type }) });
+const withOpts = (type, c, vals) => (type === c.type ? c : { ...classify('', []), ...(type === 'pick' ? { type, options: [...new Set(vals)].slice(0, 12) } : type === 'amount' ? { type, lo: 10, hi: 10000, dec: 2 } : type === 'int' ? { type, lo: 0, hi: 999 } : type === 'date' ? { type, from: '2025-01-01', to: '2025-12-31' } : type === 'guid' ? { type, plain: !/-/.test(String(vals[0] || '')) } : type === 'pattern' ? { type, prefix: /^[0-9a-f]{12,}$/i.test(String(vals[0] || '')) ? 'ID-' : String(vals[0] || 'ID-').replace(/\d+$/, ''), width: Math.max(4, (/\d+$/.exec(String(vals[0] || '')) || [''])[0].length) } : { type }) });
 
 /** XML attributes carry real ids and names too: structural ones (namespaces, type, version…) stay, the rest are replaced. */
 const KEEP_ATTR = /^(xmlns(:.*)?|xsi:.*|xml:.*|type|version|encoding|lang|locale|currency|currencycode|unit|uom|status|kind|format|name|rel|href|src|class|mixed)$/i;
