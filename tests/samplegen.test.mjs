@@ -50,7 +50,7 @@ test('no list: a single record still becomes a typed template; bad input gives a
 });
 
 test('preview values come from the same generators the server uses', () => {
-  const v = previewValue('{{$name indian}}|{{$amount 5 6 2}}|{{$date 2025-03-01 2025-03-05}}|JE-{{@n:6}}'); assert.match(v, /^[A-Za-z]+ [A-Za-z]+\|[56]\.\d\d\|2025-03-0[1-5]\|JE-000001$/);
+  const v = previewValue('{{$name japanese}}|{{$amount 5 6 2}}|{{$date 2025-03-01 2025-03-05}}|JE-{{@n:6}}'); assert.match(v, /^[A-Za-z]+ [A-Za-z]+\|[56]\.\d\d\|2025-03-0[1-5]\|JE-000001$/);
 });
 
 test('compareShapes lists missing and extra fields', () => {

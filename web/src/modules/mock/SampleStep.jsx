@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { analyse, build, fieldsOf, previewValue, tokenFor, TYPES, fillTemplate } from './samplegen.js';
 
-const REGIONS = [['mixed', 'Mixed'], ['indian', 'Indian'], ['us', 'US'], ['european', 'European']];
+const REGIONS = [['mixed', 'Mixed'], ['english', 'English'], ['spanish', 'Spanish'], ['french', 'French'], ['japanese', 'Japanese'], ['indian', 'Indian']];
 const short = (s, n = 26) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
 /** Typed preview: every field of the sample, what it becomes, and how many records the mock will serve. */
@@ -20,7 +20,7 @@ export default function SampleStep({ text, onChange }) {
       <b data-testid="typed-stats">{res.stats.replaced} replaced · {res.stats.kept} kept</b>
       {res.warnings.map((w, i) => <span key={i} className="chip warn" role="alert">{w}</span>)}
       <span className="grow" />
-      <label className="row" title="Names, e-mails and cities are picked from this region"><span className="muted">Names</span><select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Name region">{REGIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label className="row" title="Names, e-mails, cities and phone numbers come from this language / region"><span className="muted">Names</span><select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Name region">{REGIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
     </div>
     {an.lists.length > 0 && <div className="card" style={{ padding: 8, marginBottom: 8 }} data-testid="list-box">
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>

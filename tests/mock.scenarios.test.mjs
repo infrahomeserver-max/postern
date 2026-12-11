@@ -66,7 +66,7 @@ test('per-call status and delay override, and validation', async () => {
 
 const get = async (id, p) => { const [s, b] = await call(id, p); return [s, b]; };
 test('fake data helpers: regions, ranges, picks, patterns and padded record numbers', async () => {
-  const body = '{"n":"{{$name indian}}","f":"{{$firstName us}}","e":"{{$email}}","a":{{$amount 100 200}},"i":{{$int 5 9}},"d":"{{$date 2025-03-01 2025-03-31}}","p":"{{$pick Posted|Draft|Reversed}}","c":"{{$company}}","g":"{{$guid}}","m":"{{$phone}}","y":"{{$city}}"}';
+  const body = '{"n":"{{$name indian}}","f":"{{$firstName english}}","e":"{{$email}}","a":{{$amount 100 200}},"i":{{$int 5 9}},"d":"{{$date 2025-03-01 2025-03-31}}","p":"{{$pick Posted|Draft|Reversed}}","c":"{{$company}}","g":"{{$guid}}","m":"{{$phone}}","y":"{{$city}}"}';
   const id = await mk([{ id: 'r', enabled: true, method: 'GET', path: '/h', status: 200, headers: [], body, delay: 0 }]);
   for (let k = 0; k < 40; k++) {
     const j = JSON.parse((await get(id, '/h'))[1]);
@@ -110,4 +110,18 @@ test('a generated mock works end to end: XML report pages and JSON list pages', 
   const bj = build(analyse(JSON.stringify({ total: 2, data: [{ id: 'A-1001', name: 'Rina Das', amount: 12.5, status: 'Open' }, { id: 'A-1002', name: 'Amit Rao', amount: 99.99, status: 'Open' }] })), {});
   const id2 = await mk([{ id: 'r', enabled: true, method: 'GET', path: '/j', status: 200, headers: [{ key: 'Content-Type', value: 'application/json' }], body: bj.body, delay: 0, paging: { enabled: true, style: 'page', total: 250, size: 100 } }]);
   for (const [pgn, n] of [[1, 100], [2, 100], [3, 50]]) { const j = JSON.parse((await get(id2, `/j?page=${pgn}`))[1]); assert.equal(j.data.length, n); assert.equal(j.total, 250); assert.equal(typeof j.data[0].amount, 'number'); assert.equal(j.data[0].status, 'Open'); }
+});
+
+test('name regions: first and last name belong together, emails are plain ASCII, phone and city follow the language', async () => {
+  const { dynamic, seeded, POOL } = await import('../server/fakedata.js');
+  const r = seeded('regions');
+  for (const [reg, re] of [['english', /^\+1-555/], ['spanish', /^\+34 6/], ['french', /^\+33 6/], ['japanese', /^\+81 90-/], ['indian', /^\+91 9/]]) {
+    for (let i = 0; i < 40; i++) {
+      const [f, ...l] = dynamic(`$name ${reg}`, r).split(' '); assert.ok(POOL[reg].first.includes(f) && POOL[reg].last.includes(l.join(' ')), `${reg}: ${f} ${l}`);
+      assert.match(dynamic(`$email ${reg}`, r), /^[a-z]+\.[a-z]+\d*@example\.com$/); assert.match(dynamic(`$phone ${reg}`, r), re); assert.ok(POOL[reg].cities.includes(dynamic(`$city ${reg}`, r)));
+    }
+  }
+  for (let i = 0; i < 200; i++) { const [f, ...l] = dynamic('$name', r).split(' '); assert.ok(Object.values(POOL).some((q) => q.first.includes(f) && q.last.includes(l.join(' '))), `mixed pairs a first and last name of one language: ${f} ${l}`); }
+  assert.equal(dynamic('$name us', seeded('a')), dynamic('$name english', seeded('a')), 'old names still work');
+  assert.ok(['spanish', 'french'].some((g) => POOL[g].first.includes(dynamic('$firstName european', r))));
 });
