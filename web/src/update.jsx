@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 
 // What the desktop shell says the update is doing (it sends text only). Nothing outside the desktop app.
 export const UPDATE_TEXT = {
-  downloading: (s) => `Downloading Postern ${s.version}… ${s.pct}%`,
+  downloading: (s) => `Downloading Postern ${s.version}… ${s.pct}%` + (s.totalMb ? ` (${s.mb} of ${s.totalMb} MB${s.mbps ? ' · ' + s.mbps + ' MB/s' : ''})` : ''),
   verifying: (s) => `Checking the download (SHA-256)…`,
   authorizing: () => 'Waiting for your administrator password in the system window…',
   installed: (s) => `Postern ${s.version} is installed. Restarting…`,
@@ -29,5 +29,6 @@ export function UpdateProgress({ st, compact }) {
   return (<span className="row" style={{ gap: 8, alignItems: 'center', minWidth: 0 }} role="status" aria-live="polite" data-testid="update-progress">
     {st.active && <span className={'sbar' + (pct === null ? ' ind' : '')} style={compact ? undefined : { width: 220 }}><div style={pct === null ? undefined : { width: pct + '%' }} /></span>}
     <span className={compact ? 'ellipsis' : ''} style={{ color: bad ? 'var(--err)' : undefined }}>{st.text}</span>
+    {(st.phase === 'downloading' || st.phase === 'verifying') && window.posternShell?.cancelUpdate && <button className="btn sm" data-testid="update-cancel" onClick={() => window.posternShell.cancelUpdate()}>Cancel</button>}
   </span>);
 }

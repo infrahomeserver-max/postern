@@ -162,13 +162,14 @@ async function checkForUpdates(manual) {
   if (!self) { openExternal(rel.notesUrl); return { status: 'available', version: rel.version }; }
   return installUpdate(rel);
 }
+let updAbort = null;
 async function installUpdate(rel) {
-  updating = true; const parent = win || undefined; let pkg; const version = rel.version;
-  const progress = (f) => { try { win.setProgressBar(f); win.setTitle(`Postern - downloading update ${Math.round(f * 100)}%`); } catch { /* window gone */ } setUpdState({ phase: f >= 1 ? 'verifying' : 'downloading', version, pct: Math.round(f * 100) }); };
+  updating = true; const parent = win || undefined; let pkg; const version = rel.version; updAbort = new AbortController();
+  const progress = (f, done = 0, total = 0, bps = 0) => { try { win.setProgressBar(f); win.setTitle(`Postern - downloading update ${Math.round(f * 100)}%`); } catch { /* window gone */ } setUpdState({ phase: f >= 1 ? 'verifying' : 'downloading', version, pct: Math.round(f * 100), mb: Math.round(done / 1048576), totalMb: Math.round(total / 1048576), mbps: Math.round(bps / 104857.6) / 10 }); };
   const reset = () => { try { win.setProgressBar(-1); win.setTitle('Postern'); } catch { /* ignore */ } };
   try {
     setUpdState({ phase: 'downloading', version, pct: 0 });
-    pkg = await upd.fetchPackage({ fetchFn: updFetch, base: updBase, tag: rel.tag, arch: process.arch, onProgress: progress });
+    pkg = await upd.fetchPackage({ fetchFn: updFetch, base: updBase, tag: rel.tag, arch: process.arch, onProgress: progress, signal: updAbort.signal });
     reset();
     // Say what the system password prompt will look like before it appears, so it is not mistaken for something else.
     const go = await dialog.showMessageBox(parent, { type: 'info', title: 'Ready to install', message: `Postern ${version} is downloaded and checked`, buttons: ['Continue', 'Cancel'], defaultId: 0, cancelId: 1,
@@ -188,10 +189,11 @@ async function installUpdate(rel) {
     if (!process.env.POSTERN_UPDATE_DRYRUN) { quitting = true; stopServer(); app.relaunch(); app.exit(0); }
     return { status: 'installed', version };
   } catch (e) {
+    if (e && e.cancelled) { reset(); setUpdState({ phase: 'cancelled', version }); return { status: 'cancelled', version }; }
     reset(); setUpdState({ phase: 'failed', version, message: String(e.message || e).split('\n')[0] });
     await dialog.showMessageBox(parent, { type: 'error', message: 'The update failed', detail: String(e.message || e) + '\n\nNothing was installed. You can try again later or use the installer from the release page.', buttons: ['OK'] });
     return { status: 'failed', error: String(e.message || e) };
-  } finally { updating = false; }
+  } finally { updating = false; updAbort = null; }
 }
 // Test hook: what the menu looks like and whether the bar is shown (written on every rebuild).
 function dumpMenu(menu) {
@@ -267,6 +269,7 @@ app.whenReady().then(async () => {
     return { ok: true };
   });
   ipcMain.handle('postern:update-get-state', (e) => (win && e.sender === win.webContents ? updState : null));
+  ipcMain.handle('postern:update-cancel', (e) => { if (!win || e.sender !== win.webContents) return false; if (updAbort && ['downloading', 'verifying'].includes(updState.phase)) { updAbort.abort(); return true; } return false; });
   ipcMain.handle('postern:update-check', async (e) => { if (!win || e.sender !== win.webContents) return null; return checkForUpdates(true); });
   ipcMain.handle('postern:shell-prefs', (e) => { if (!win || e.sender !== win.webContents) return null; const c = readConf(); return { autoLockMin: lockMinutes(), autoUpdate: c.autoUpdate !== false, canSelfUpdate: canSelf() }; });
   ipcMain.handle('postern:set-shell-prefs', (e, p) => {
