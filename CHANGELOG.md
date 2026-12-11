@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Sample to mock: ids that are GUIDs or long hex strings (with or without dashes) now become new GUIDs of the same shape instead of leaking through as an "ID pattern". New field type **Unique ID (GUID)**. Number parts of ID patterns keep their width (PER-2025-01 stays two digits). `{{$guid plain}}` gives a GUID without dashes and `{{$int min max width}}` pads with zeros.
+
 ## 0.2.2
 
 - Fake names now come from one language at a time, so a first and last name always belong together. Choose **English, Spanish, French, Japanese or Indian** (Japanese names are written in Latin letters), or **Mixed**, which picks one language per name. E-mails are plain ASCII, and cities and phone numbers follow the language too. Old names in templates (`us`, `european`) still work.

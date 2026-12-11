@@ -37,10 +37,10 @@ export function dynamic(k, rnd = cryptoRand) {
   const parts = k.trim().split(/\s+/); const fn = parts[0].replace(/^\$(random)?/i, '').toLowerCase(); const args = parts.slice(1);
   const region = regionOf(args[0]);
   switch (fn) {
-    case 'guid': case 'uuid': { const b = Array.from({ length: 16 }, () => Math.floor(rnd() * 256)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = b.map((x) => x.toString(16).padStart(2, '0')).join(''); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; }
+    case 'guid': case 'uuid': { const b = Array.from({ length: 16 }, () => Math.floor(rnd() * 256)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = b.map((x) => x.toString(16).padStart(2, '0')).join(''); return String(args[0] || '').toLowerCase() === 'plain' ? h : `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; }
     case 'timestamp': return String(Math.floor(Date.now() / 1000));
     case 'isotimestamp': return new Date().toISOString();
-    case 'int': case 'integer': { const lo = numArg(args[0], 0), hi = numArg(args[1], 999); return String(lo + Math.floor(rnd() * (Math.max(hi, lo) - lo + 1))); }
+    case 'int': case 'integer': { const lo = numArg(args[0], 0), hi = numArg(args[1], 999); return String(lo + Math.floor(rnd() * (Math.max(hi, lo) - lo + 1))).padStart(numArg(args[2], 0), '0'); }
     case 'amount': case 'decimal': { const lo = numArg(args[0], 10), hi = numArg(args[1], 10000); return (lo + rnd() * (Math.max(hi, lo) - lo)).toFixed(numArg(args[2], 2)); }
     case 'firstname': return pickFrom(rnd, POOL[concrete(region, rnd)].first);
     case 'lastname': return pickFrom(rnd, POOL[concrete(region, rnd)].last);

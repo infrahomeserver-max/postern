@@ -73,3 +73,12 @@ test('XML attributes: real ids are replaced, structural ones stay', () => {
   assert.ok(!/C-5551/.test(r.body), r.body); assert.match(r.body, /xmlns="urn:x"/); assert.match(r.body, /version="2"/); assert.match(r.body, /type="person"/);
   const l = build(analyse('<R><C id="A-100"><N>x</N></C><C id="A-101"><N>y</N></C></R>'), {}); assert.match(l.body, /id="A-\{\{@n:3\}\}"/);
 });
+
+test('GUID-like ids become GUIDs (same shape), ID patterns keep their width and never keep a random prefix', () => {
+  assert.deepEqual(classify('id', ['3f7b9c2e1a4d8f6e5c0b3a2d1e9f8c7b']), { type: 'guid', plain: true });
+  assert.deepEqual(classify('id', ['3f7b9c2e-1a4d-4f6e-9c0b-3a2d1e9f8c7b']), { type: 'guid' });
+  const r = build(analyse('{"id":"3f7b9c2e1a4d8f6e5c0b3a2d1e9f8c7b","period":{"id":"PER-2025-01"}}'), {});
+  assert.match(r.body, /"id": "\{\{\$guid plain\}\}"/); assert.ok(!/3f7b9c2e/.test(r.body)); assert.equal(r.warnings.length, 0);
+  assert.match(JSON.parse(fillTemplate(r.body)).id, /^[0-9a-f]{32}$/); assert.match(JSON.parse(fillTemplate(r.body)).period.id, /^PER-2025-\d\d$/);
+  const forced = build(analyse('{"id":"3f7b9c2e1a4d8f6e5c0b3a2d1e9f8c7b"}'), { 'doc:id': 'pattern' }); assert.ok(!/3f7b9c2e/.test(forced.body), forced.body);
+});
