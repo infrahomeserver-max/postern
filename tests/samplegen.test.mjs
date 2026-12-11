@@ -82,3 +82,26 @@ test('GUID-like ids become GUIDs (same shape), ID patterns keep their width and 
   assert.match(JSON.parse(fillTemplate(r.body)).id, /^[0-9a-f]{32}$/); assert.match(JSON.parse(fillTemplate(r.body)).period.id, /^PER-2025-\d\d$/);
   const forced = build(analyse('{"id":"3f7b9c2e1a4d8f6e5c0b3a2d1e9f8c7b"}'), { 'doc:id': 'pattern' }); assert.ok(!/3f7b9c2e/.test(forced.body), forced.body);
 });
+
+const WD = (inner, ns = 'urn:com.workday.report/X') => `<?xml version='1.0' encoding='UTF-8'?>\n<wd:Report_Data xmlns:wd="${ns}">${inner}</wd:Report_Data>`;
+test('Workday report (GLTRANS style): one Report_Entry is still the list; both wd:ID kinds stay; codes stay; names and ids change', () => {
+  const x = WD(`<wd:Report_Entry><wd:Company wd:Descriptor="Blue Cross and Blue Shield of Alabama"><wd:ID wd:type="WID">e3dba8ee1b44019ce63faffc7f005c20</wd:ID><wd:ID wd:type="Company_Reference_ID">BC1</wd:ID></wd:Company><wd:CCY1 wd:Descriptor="USD"><wd:ID wd:type="Currency_ID">USD</wd:ID><wd:ID wd:type="Currency_Numeric_Code">840</wd:ID></wd:CCY1><wd:CCY1AMT>15000</wd:CCY1AMT><wd:Supplier wd:Descriptor="FINE GEDDIE AND ASSOCIATES LLC"><wd:ID wd:type="Supplier_ID">S-003901</wd:ID></wd:Supplier><wd:JournalStatus wd:Descriptor="Posted"><wd:ID wd:type="Journal_Entry_Status_ID">POSTED</wd:ID></wd:JournalStatus></wd:Report_Entry>`);
+  const an = analyse(x); assert.equal(an.lists[an.listIndex].name, 'Report_Entry');
+  const r = build(an, {}); assert.match(r.body, /\{\{#each records\}\}/);
+  assert.equal((r.body.match(/<wd:ID /g) || []).length, 6, 'every wd:ID is kept, not only the first of each parent');
+  assert.match(r.body, /wd:type="Currency_ID">USD</); assert.match(r.body, /wd:type="Currency_Numeric_Code">840</); assert.match(r.body, /wd:type="Journal_Entry_Status_ID">POSTED</);
+  assert.match(r.body, /wd:Descriptor="USD"/); assert.match(r.body, /wd:Descriptor="Posted"/); assert.match(r.body, /wd:type="WID">\{\{\$guid plain\}\}/);
+  assert.ok(!/Blue Cross|FINE GEDDIE|e3dba8ee|S-003901/.test(r.body), r.body);
+  assert.match(r.body, /wd:type="Supplier_ID">S-\{\{@n:6\}\}/); JSON.stringify(fillTemplate(r.body));
+});
+test('Workday SOAP answer: paging block maps to page tokens, request echo is left alone, items under Response_Data repeat', () => {
+  const x = `<env:Envelope xmlns:env="e"><env:Body><wd:Get_Currency_Conversion_Rates_Response xmlns:wd="urn:com.workday/bsvc" wd:version="v42.0"><wd:Response_Filter><wd:Page>1</wd:Page><wd:Count>999</wd:Count></wd:Response_Filter><wd:Response_Results><wd:Total_Results>4672</wd:Total_Results><wd:Total_Pages>5</wd:Total_Pages><wd:Page_Results>999</wd:Page_Results><wd:Page>1</wd:Page></wd:Response_Results><wd:Response_Data><wd:Currency_Conversion_Rate><wd:Currency_Conversion_Rate_Data><wd:Effective_Timestamp>2031-09-02T00:00:00.000-07:00</wd:Effective_Timestamp><wd:Currency_Rate>1.349334643087</wd:Currency_Rate></wd:Currency_Conversion_Rate_Data></wd:Currency_Conversion_Rate></wd:Response_Data></wd:Get_Currency_Conversion_Rates_Response></env:Body></env:Envelope>`;
+  const an = analyse(x); assert.equal(an.lists[an.listIndex].name, 'Currency_Conversion_Rate'); const r = build(an, {});
+  assert.match(r.body, /<wd:Total_Results>\{\{page\.total\}\}/); assert.match(r.body, /<wd:Total_Pages>\{\{page\.pages\}\}/); assert.match(r.body, /<wd:Page_Results>\{\{page\.count\}\}/); assert.match(r.body, /<wd:Response_Results>[\s\S]*<wd:Page>\{\{page\.number\}\}/);
+  assert.match(r.body, /<wd:Response_Filter>\s*<wd:Page>1<\/wd:Page>\s*<wd:Count>999<\/wd:Count>/); assert.match(r.body, /<wd:Currency_Rate>\{\{\$amount /);
+});
+test('Workday period and zero balances: status words and zero stay, report keeps its namespace', () => {
+  const r = build(analyse(WD(`<wd:Report_Entry><wd:Ledger_Period_Status wd:Descriptor="Closed"><wd:ID wd:type="Ledger_Period_Status_ID">CLOSED</wd:ID></wd:Ledger_Period_Status><wd:Year wd:Descriptor="2024"><wd:ID wd:type="Fiscal_Year_ID">2024</wd:ID></wd:Year><wd:Translated_Bal>0</wd:Translated_Bal><wd:Last_Updated_By>AJermier@shakeshack.com / Amy Jermier</wd:Last_Updated_By></wd:Report_Entry>`, 'urn:com.workday.report/Ledger_Period_Close_Status_-_Time_Period')), {});
+  assert.match(r.body, /xmlns:wd="urn:com.workday.report\/Ledger_Period_Close_Status_-_Time_Period"/); assert.match(r.body, /Descriptor="Closed"/); assert.match(r.body, /<wd:Translated_Bal>0</); assert.match(r.body, /Fiscal_Year_ID">2024</);
+  assert.ok(!/AJermier|Amy Jermier/.test(r.body), r.body);
+});

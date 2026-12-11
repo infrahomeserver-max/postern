@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5
+
+Sample to mock now handles Workday-style responses (report-as-a-service and SOAP):
+
+- The repeating record is found even when the sample shows only one (`Report_Entry`, or the item under `Response_Data`).
+- Siblings with the same tag but a different `type` attribute (`<wd:ID wd:type="WID">` and `<wd:ID wd:type="Ledger_Account_ID">`) are kept as separate fields instead of only the first.
+- Codes and one-word states (USD, 840, POSTED, Closed, Actuals, years, zero balances) stay as they are; WIDs become new GUIDs; names, descriptors, ids and amounts are replaced.
+- Request echo blocks (`Request_Criteria`, `Response_Filter`, `Response_Group`) stay as in the sample; `Total_Results`, `Total_Pages`, `Page_Results` and `Page` follow the paging you set.
+- Attribute names with a namespace (`wd:type`, `wd:version`) are recognised as structural.
+
 ## 0.2.4
 
 - Updates can be **cancelled** while downloading (Settings → About, next to the progress). The partly downloaded file is removed.
