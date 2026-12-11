@@ -132,7 +132,7 @@ function RouteEditor({ route, onChange }) {
             <button className="icon-btn" onClick={() => setCur({ when: when.filter((_, j) => j !== i) })} aria-label="Remove condition"><Icon n="x" s={12} /></button></div>)}
           <div><button className="btn sm ghost" onClick={() => setCur({ when: [...when, { src: 'query', name: '', op: 'equals', value: '' }] })}><Icon n="plus" s={12} />Add condition</button></div>
         </div>}
-        <div className="muted" style={{ fontSize: 11.5 }}>Pick one per call: <code>?mockExample={encodeURIComponent((scs[0]?.name || 'Server error'))}</code> or header <code>X-Mock-Scenario</code>. Also <code>?mockStatus=503</code> and <code>?mockDelay=2000</code> for any call.</div>
+        <div className="muted" style={{ fontSize: 11.5 }}>Pick one per call: <code>?mockExample={encodeURIComponent((scs[0]?.name || 'Server error'))}</code> or header <code>X-Mock-Example</code>. Also <code>?mockStatus=503</code> and <code>?mockDelay=2000</code> for any call.</div>
       </div>
 
       <div className="muted" style={{ fontSize: 12 }}>Response headers</div>

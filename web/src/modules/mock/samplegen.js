@@ -220,7 +220,7 @@ export function build(an, choices = {}, opts = {}) {
     };
     body = (an.decl ? an.decl.trim() + '\n' : '') + ser(an.tree, local(an.tree.name), 0).replace(/^\s+/, '');
   }
-  if (opts.region && opts.region !== 'mixed') body = body.replace(/\{\{\$(name|firstName|lastName|email)\}\}/g, (_, k) => `{{$${k} ${opts.region}}}`).replace(/\{\{\$name\}\} \(/g, `{{$name ${opts.region}}} (`);
+  if (opts.region && opts.region !== 'mixed') body = body.replace(/\{\{\$(name|firstName|lastName|email|city|phone)\}\}/g, (_, k) => `{{$${k} ${opts.region}}}`).replace(/\{\{\$name\}\} \(/g, `{{$name ${opts.region}}} (`);
   // stats and leak check
   const stats = { replaced: fields.filter((f) => f.type !== 'keep').length, kept: fields.filter((f) => f.type === 'keep').length };
   const lit = body.replace(/\{\{[^}]*\}\}/g, ' ');

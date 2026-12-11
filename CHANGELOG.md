@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Fake names now come from one language at a time, so a first and last name always belong together. Choose **English, Spanish, French, Japanese or Indian** (Japanese names are written in Latin letters), or **Mixed**, which picks one language per name. E-mails are plain ASCII, and cities and phone numbers follow the language too. Old names in templates (`us`, `european`) still work.
+- The example hint under Example responses names the new header `X-Mock-Example`.
+
 ## 0.2.1
 
 - One-line terminal install for every platform: `install.sh` now also installs on macOS (into /Applications) and on Linux without dpkg (AppImage in your home folder, no sudo), and a new `install.ps1` installs on Windows. All verify the SHA-256 checksum and update when run again. Both scripts are attached to every release.
