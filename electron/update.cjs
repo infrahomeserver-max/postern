@@ -99,20 +99,32 @@ function installCommand(deb, { sha, helper = HELPER, exists = fs.existsSync } = 
 // If pkexec cannot gain root because this process was started with "no new privileges" (restricted launcher, some sandboxes),
 // every setuid helper fails the same way. These routes do not need one: PackageKit asks the system over D-Bus, and a terminal
 // window started by the desktop's own terminal service lets you type the password there (Postern never sees it).
+const markerFor = (deb) => path.join(path.dirname(deb), '.install-status');
+const versionOfDeb = (deb) => (/Postern-(\d+\.\d+\.\d+)-linux/.exec(path.basename(deb)) || [])[1] || '';
+// What dpkg says is installed now (read from its database, no command needed), so a successful install is never reported as a failure.
+function installedVersion(read = (f) => fs.readFileSync(f, 'utf8')) { try { const m = /^Package: postern\nStatus: install ok installed\n[\s\S]*?^Version: (\S+)/m.exec(read('/var/lib/dpkg/status')); return m ? m[1].replace(/-\d+$/, '') : ''; } catch { return ''; } }
 const BLOCKED = /setuid|no_new_privs|new privileges/i;
 function fallbackCommands(deb, exists = fs.existsSync) {
   const out = [];
   if (exists('/usr/bin/pkcon')) out.push(['/usr/bin/pkcon', '-y', 'install-local', deb]);
-  if (exists('/usr/bin/gnome-terminal')) out.push(['/usr/bin/gnome-terminal', '--wait', '--', '/bin/bash', '-c', 'echo "Installing Postern. Your system asks for your password here."; sudo apt-get install -y "$1"; s=$?; echo; read -r -p "Press Enter to close" _; exit $s', '_', deb]);
+  // The terminal writes the install's exit status to a marker file, because gnome-terminal's own exit code does not reliably carry it.
+  if (exists('/usr/bin/gnome-terminal')) out.push(['/usr/bin/gnome-terminal', '--wait', '--', '/bin/bash', '-c', 'echo "Installing Postern. Your system asks for your password here."; sudo apt-get install -y "$1"; s=$?; echo "$s" > "$2" 2>/dev/null; echo; if [ $s -eq 0 ]; then echo "Done. You can close this window."; fi; read -r -p "Press Enter to close" _; exit $s', '_', deb, markerFor(deb)]);
   return out;
 }
 const runOnce = (run, argv) => new Promise((res) => run(argv[0], argv.slice(1), { timeout: 15 * 60 * 1000 }, (err, _o, stderr) => res({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stderr: String(stderr || '').slice(-600) })));
-async function installDeb(deb, { dryRun, run = execFile, sha, helper, exists } = {}) {
+let readStatus; // tests can replace the dpkg status reader
+async function installDeb(deb, { dryRun, run = execFile, sha, helper, exists, readFile } = {}) {
+  readStatus = readFile || undefined;
   const argv = installCommand(deb, { sha, helper, exists });
   if (dryRun) { fs.writeFileSync(dryRun, argv.join(' ') + '\n'); return { code: 0 }; }
   const first = await runOnce(run, argv);
   if (first.code === 0 || !(first.code === 127 && BLOCKED.test(first.stderr))) return first;
-  for (const alt of fallbackCommands(deb, exists)) { const r = await runOnce(run, alt); if (r.code === 0) return { code: 0, via: alt[0] }; }
+  try { fs.rmSync(markerFor(deb), { force: true }); } catch { /* none */ }
+  for (const alt of fallbackCommands(deb, exists)) {
+    const r = await runOnce(run, alt); if (r.code === 0) return { code: 0, via: alt[0] };
+    try { if (fs.readFileSync(markerFor(deb), 'utf8').trim() === '0') return { code: 0, via: alt[0] }; } catch { /* no marker */ }
+  }
+  const want = versionOfDeb(deb); if (want && installedVersion(readStatus) === want) return { code: 0, via: 'verified' };
   return first;
 }
 // pkexec exit codes: 126 = the user dismissed the password dialog, 127 = no authentication agent / not authorised
@@ -121,4 +133,4 @@ const explainInstall = (r) => (r.code === 0 ? '' : r.code === 127 && BLOCKED.tes
 // The last line the system printed, for the failure dialog (so a problem on one computer can be diagnosed). Plain characters only, short.
 const technicalNote = (r) => { const l = String(r?.stderr || '').split('\n').map((x) => x.replace(/[^\x20-\x7e]/g, '').trim()).filter(Boolean).pop() || ''; return l ? `System message: ${l.slice(0, 160)} (exit code ${r.code})` : `Exit code ${r?.code}`; };
 
-module.exports = { fallbackCommands, technicalNote, formatNotes, HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };
+module.exports = { installedVersion, versionOfDeb, markerFor, fallbackCommands, technicalNote, formatNotes, HELPER, DEB_PATH, installCommand, REPO, validTag, cmpVer, parseSums, debName, archOf, canSelfUpdate, latest, fetchPackage, installDeb, explainInstall, sha256File };
