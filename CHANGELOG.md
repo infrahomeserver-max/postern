@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+
+- In-app update on systems where the graphical password helper (`pkexec`) cannot run: when Postern falls back to a terminal window for your password, it now notices if the install actually succeeded (the terminal reports its result, and Postern checks the installed version) and no longer shows "The update was not installed" after a successful install.
+
 ## 0.2.6
 
 - The README install section is rewritten per system (Ubuntu / Debian, other Linux, macOS, Windows): copy-ready commands for install, update, a specific version, apt, start and uninstall, plus a table of manual downloads.

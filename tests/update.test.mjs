@@ -145,3 +145,16 @@ test('a download can be cancelled, and a stalled one gives up with a clear messa
     assert.deepEqual(fs.readdirSync(tmpRoot), [], 'temp folder removed after a stall');
   } finally { srv.closeAllConnections?.(); srv.close(); fs.rmSync(tmpRoot, { recursive: true, force: true }); }
 });
+
+test('a failed-looking install that actually installed the new version is reported as installed', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-v-')); const deb = path.join(dir, 'Postern-9.8.7-linux-amd64.deb');
+  const status = 'Package: postern\nStatus: install ok installed\nPriority: optional\nVersion: 9.8.7-1\n\nPackage: other\nStatus: install ok installed\nVersion: 1\n';
+  assert.equal(u.installedVersion(() => status), '9.8.7'); assert.equal(u.installedVersion(() => status.replace('install ok installed', 'deinstall ok config-files')), ''); assert.equal(u.installedVersion(() => { throw new Error('x'); }), '');
+  const blocked = { code: 127, stderr: 'pkexec must be setuid root' }; const run = (cmd, a, o, cb) => cb(Object.assign(new Error('x'), { code: 1 }), '', '');
+  let r = await u.installDeb(deb, { run: (c, a, o, cb) => cb(Object.assign(new Error('x'), { code: 127 }), '', 'pkexec must be setuid root'), exists: () => true, readFile: () => status });
+  assert.equal(r.code, 0); assert.equal(r.via, 'verified');
+  r = await u.installDeb(deb, { run: (c, a, o, cb) => { if (c.includes('terminal')) fs.writeFileSync(u.markerFor(deb), '0\n'); cb(Object.assign(new Error('x'), { code: c.includes('pkexec') ? 127 : 1 }), '', c.includes('pkexec') ? 'pkexec must be setuid root' : ''); }, exists: () => true, readFile: () => '' });
+  assert.equal(r.code, 0, 'the terminal reported success through its marker file');
+  fs.rmSync(u.markerFor(deb)); r = await u.installDeb(deb, { run: (c, a, o, cb) => cb(Object.assign(new Error('x'), { code: c.includes('pkexec') ? 127 : 1 }), '', c.includes('pkexec') ? 'pkexec must be setuid root' : ''), exists: () => true, readFile: () => '' });
+  assert.equal(r.code, 127, 'still a failure when nothing got installed'); fs.rmSync(dir, { recursive: true, force: true }); void blocked; void run;
+});
