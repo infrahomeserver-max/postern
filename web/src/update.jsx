@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 export const UPDATE_TEXT = {
   downloading: (s) => `Downloading Postern ${s.version}… ${s.pct}%` + (s.totalMb ? ` (${s.mb} of ${s.totalMb} MB${s.mbps ? ' · ' + s.mbps + ' MB/s' : ''})` : ''),
   verifying: (s) => `Checking the download (SHA-256)…`,
-  authorizing: () => 'Waiting for your administrator password in the system window…',
+  authorizing: () => 'Waiting for your administrator password… (in the system window, or in a terminal window if the system one is blocked)',
   installed: (s) => `Postern ${s.version} is installed. Restarting…`,
   cancelled: () => 'Update cancelled. Nothing was installed.',
   failed: (s) => `The update was not installed${s.message ? ': ' + s.message : '.'}`,

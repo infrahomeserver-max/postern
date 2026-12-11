@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.8
+
+- Updating on Ubuntu where Postern itself runs with "no new privileges" (so `pkexec` fails): the installer is now first started through your user systemd session, which brings back the normal graphical password dialog. The terminal window remains the last resort.
+- While waiting for the password, the update screen now says it may appear in a terminal window.
+
 ## 0.2.7
 
 - In-app update on systems where the graphical password helper (`pkexec`) cannot run: when Postern falls back to a terminal window for your password, it now notices if the install actually succeeded (the terminal reports its result, and Postern checks the installed version) and no longer shows "The update was not installed" after a successful install.

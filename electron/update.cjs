@@ -120,6 +120,13 @@ async function installDeb(deb, { dryRun, run = execFile, sha, helper, exists, re
   const first = await runOnce(run, argv);
   if (first.code === 0 || !(first.code === 127 && BLOCKED.test(first.stderr))) return first;
   try { fs.rmSync(markerFor(deb), { force: true }); } catch { /* none */ }
+  // Postern's own process can carry "no new privileges" (seen on Ubuntu with Electron). A command started by the user's systemd
+  // manager does not, so the normal graphical password dialog can still be used from there.
+  if ((exists || fs.existsSync)('/usr/bin/systemd-run')) {
+    const viaUser = await runOnce(run, ['/usr/bin/systemd-run', '--user', '--wait', '--collect', '--pipe', '--quiet', ...argv]);
+    if (viaUser.code === 0) return { code: 0, via: 'systemd-run' };
+    if (viaUser.code === 126) return viaUser;   // the user dismissed the password dialog: do not open a second prompt
+  }
   for (const alt of fallbackCommands(deb, exists)) {
     const r = await runOnce(run, alt); if (r.code === 0) return { code: 0, via: alt[0] };
     try { if (fs.readFileSync(markerFor(deb), 'utf8').trim() === '0') return { code: 0, via: alt[0] }; } catch { /* no marker */ }
