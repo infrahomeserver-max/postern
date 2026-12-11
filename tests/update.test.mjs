@@ -129,3 +129,19 @@ test('when pkexec is blocked by "no new privileges", PackageKit then a terminal 
   calls.length = 0; r = await u.installDeb(deb, { run: mk([{ code: 126 }]), exists: yes });
   assert.equal(r.code, 126); assert.equal(calls.length, 1, 'a cancelled password prompt is not retried another way');
 });
+
+test('a download can be cancelled, and a stalled one gives up with a clear message (nothing left behind)', async () => {
+  const body = crypto.randomBytes(300000); const sum = crypto.createHash('sha256').update(body).digest('hex'); const file = 'Postern-1.2.3-linux-amd64.deb';
+  const srv = http.createServer((q, r) => {
+    if (q.url.endsWith('SHA256SUMS')) return r.end(`${sum}  ${file}\n`);
+    r.setHeader('content-length', body.length * 2); r.write(body); // sends half, then goes silent
+  }).listen(0, '127.0.0.1'); await new Promise((r) => srv.once('listening', r)); const base = `http://127.0.0.1:${srv.address().port}`;
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-c-'));
+  try {
+    const ac = new AbortController(); let seen = 0;
+    await assert.rejects(u.fetchPackage({ fetchFn: (url, init) => fetch(url, init), base, tag: 'v1.2.3', arch: 'x64', tmpRoot, signal: ac.signal, onProgress: (f, done) => { seen = done; if (done > 1000) ac.abort(); } }), (e) => e.cancelled === true && /cancelled/.test(e.message));
+    assert.ok(seen > 0); assert.deepEqual(fs.readdirSync(tmpRoot), [], 'temp folder removed after cancel');
+    await assert.rejects(u.fetchPackage({ fetchFn: (url, init) => fetch(url, init), base, tag: 'v1.2.3', arch: 'x64', tmpRoot, stallMs: 600 }), /stalled/);
+    assert.deepEqual(fs.readdirSync(tmpRoot), [], 'temp folder removed after a stall');
+  } finally { srv.closeAllConnections?.(); srv.close(); fs.rmSync(tmpRoot, { recursive: true, force: true }); }
+});

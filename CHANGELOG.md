@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+- Updates can be **cancelled** while downloading (Settings → About, next to the progress). The partly downloaded file is removed.
+- The progress shows megabytes and speed (for example "12 of 89 MB · 2.1 MB/s"), so a slow connection is visible instead of looking stuck at 1%.
+- A download that receives no data for 30 seconds stops with a clear message instead of waiting forever.
+
 ## 0.2.3
 
 - Sample to mock: ids that are GUIDs or long hex strings (with or without dashes) now become new GUIDs of the same shape instead of leaking through as an "ID pattern". New field type **Unique ID (GUID)**. Number parts of ID patterns keep their width (PER-2025-01 stays two digits). `{{$guid plain}}` gives a GUID without dashes and `{{$int min max width}}` pads with zeros.

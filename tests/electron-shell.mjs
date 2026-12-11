@@ -54,7 +54,7 @@ const dump = () => JSON.parse(fs.readFileSync(path.join(DATA, 'menu.json'), 'utf
 let d0 = dump();
 const visF = () => fs.readFileSync(path.join(DATA, 'menu.json.vis'), 'utf8');
 check('menu: no menu bar at all on the sign-in page', d0.length === 0 && visF() === 'false', [d0.length, visF()]);
-const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'checkUpdates,getPort,getShellPrefs,getUpdateState,notify,onCommand,onUpdateState,setAuth,setPort,setShellPrefs', sh);
+const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'cancelUpdate,checkUpdates,getPort,getShellPrefs,getUpdateState,notify,onCommand,onUpdateState,setAuth,setPort,setShellPrefs', sh);
 
 const nres = await ev(`(() => { try { const n = window.posternShell.notify; for (let i = 0; i < 12; i++) n('Postern: test ' + i, 'x'.repeat(500) + '\\u0000'); n(5, null); n({}, []); n(undefined); return 'ok'; } catch (e) { return 'threw ' + e.message; } })()`);
 check('notification bridge takes text only, shortens it and ignores junk and floods without crashing', nres === 'ok' && (await ev('document.readyState')) === 'complete', nres);

@@ -49,27 +49,39 @@ async function latest(fetchFn, base) {
   return { tag: j.tag_name, version: j.tag_name.slice(1), notes: formatNotes(j.body), notesUrl: typeof j.html_url === 'string' && j.html_url.startsWith('https://github.com/') ? j.html_url : `https://github.com/${REPO}/releases` };
 }
 
-async function downloadTo(fetchFn, url, dest, onProgress) {
-  const r = await fetchFn(url); if (!r.ok) throw new Error(`Download failed (${r.status}) for ${path.basename(dest)}`);
-  const total = Number(r.headers.get('content-length')) || 0; let done = 0;
-  const out = fs.createWriteStream(dest, { mode: 0o644 });
+// Streams a download to disk. `signal` cancels it; if no bytes arrive for `stallMs` it gives up instead of hanging at 1%.
+async function downloadTo(fetchFn, url, dest, onProgress, signal, stallMs = 30000) {
+  const ctl = new AbortController(); const onAbort = () => ctl.abort(); if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener('abort', onAbort, { once: true }); }
+  let stalled = false; let timer; const arm = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; ctl.abort(); }, stallMs); };
+  arm(); let out;
   try {
+    const r = await fetchFn(url, { signal: ctl.signal }); if (!r.ok) throw new Error(`Download failed (${r.status}) for ${path.basename(dest)}`);
+    const total = Number(r.headers.get('content-length')) || 0; let done = 0; const t0 = Date.now();
+    out = fs.createWriteStream(dest, { mode: 0o644 });
     const reader = r.body.getReader();
-    for (;;) { const { value, done: end } = await reader.read(); if (end) break; done += value.length; if (!out.write(value)) await new Promise((res) => out.once('drain', res)); if (onProgress && total) onProgress(done / total); }
-  } finally { await new Promise((res) => out.end(res)); }
-  return done;
+    for (;;) {
+      const { value, done: end } = await reader.read(); if (end) break; arm(); done += value.length;
+      if (!out.write(value)) await new Promise((res) => out.once('drain', res));
+      if (onProgress) onProgress(total ? done / total : 0, done, total, done / Math.max(1, Date.now() - t0) * 1000);
+    }
+    return done;
+  } catch (e) {
+    if (stalled) throw new Error(`The download stalled: no data for ${Math.round(stallMs / 1000)} seconds. Check your connection and try again.`);
+    if (signal?.aborted || ctl.signal.aborted) { const c = new Error('Update cancelled'); c.cancelled = true; throw c; }
+    throw e;
+  } finally { clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort); if (out) await new Promise((res) => out.end(res)); }
 }
 const sha256File = (f) => new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('data', (d) => h.update(d)).on('error', rej).on('end', () => res(h.digest('hex'))); });
 
 // Download the .deb for `tag`, check it against SHA256SUMS, return its path. Throws on any mismatch; nothing is installed here.
-async function fetchPackage({ fetchFn, base, tag, arch, onProgress, tmpRoot = os.tmpdir() }) {
+async function fetchPackage({ fetchFn, base, tag, arch, onProgress, signal, stallMs, tmpRoot = os.tmpdir() }) {
   if (!validTag(tag)) throw new Error('Bad version');
   const a = archOf(arch); if (!a) throw new Error('Unsupported CPU: ' + arch);
   const dir = fs.mkdtempSync(path.join(tmpRoot, 'postern-update-')); fs.chmodSync(dir, 0o755);   // apt's sandbox user must be able to read it
   const file = debName(tag, a), deb = path.join(dir, file);
-  const sums = parseSums(await (await fetchFn(DL(base, tag, 'SHA256SUMS'))).text());
+  const sums = parseSums(await (await fetchFn(DL(base, tag, 'SHA256SUMS'), signal ? { signal } : {})).text());
   const want = sums.get(file); if (!want) throw new Error(`${file} is not listed in SHA256SUMS`);
-  await downloadTo(fetchFn, DL(base, tag, file), deb, onProgress);
+  try { await downloadTo(fetchFn, DL(base, tag, file), deb, onProgress, signal, stallMs); } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
   const got = await sha256File(deb);
   if (got !== want) { fs.rmSync(dir, { recursive: true, force: true }); throw new Error('Checksum mismatch: the download is damaged or was tampered with. Nothing was installed.'); }
   return { dir, deb, file, sha: got };
