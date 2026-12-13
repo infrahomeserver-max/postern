@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.10
+
+- The names of other applications are removed from the app, the guide, the docs, the release notes and the package keywords. Imports and exports keep working: collection and environment JSON files, site-manager XML files, OpenAPI and cURL are read as before. Collection exports no longer carry another tool's schema marker.
+- The sample ERP's downloadable collection and environment now live under `/sample/workday/export/` (the app uses the new address itself).
+
 ## 0.2.9
 
 - Terminal output in one style: a timestamped log with a coloured symbol per line, the message, how long each step took, and a live progress line with a real percentage while downloading (the style of `docs/CLI_STYLE.md`). The Linux/macOS installer (`install.sh`) and the Windows installer (`install.ps1`) use it; colours and the live line appear only on a terminal, and piped output stays plain.
