@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.12
+
+- The Guide's side panel is easier to scan: a header with a progress bar (how many walkthroughs you have finished), grouped lists, a tick next to each finished walkthrough and a small time tag on each one. A walkthrough counts as finished when you press **Done** on its last step.
+
 ## 0.2.11
 
 - Sharing is one step instead of two. Choosing **My network** on a mock now raises the server limit to My network for you and shows a notice; choosing **Public** asks first, because it opens the mock to the internet (1 hour, a key is required). Setting a mock back to Private never lowers the limit.

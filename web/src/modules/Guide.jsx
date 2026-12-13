@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../ui.jsx';
+import { useUi } from '../prefs.js';
 import { GROUPS, TOPICS, WALKTHROUGHS, searchGuide } from '../guide/content.js';
 
 /** Help pages and walkthroughs, searchable, with "Take me there" buttons that jump to the right screen. */
 export default function Guide() {
+  const [ui] = useUi(); const done = ui.guideDone || []; const doneCount = WALKTHROUGHS.filter((w) => done.includes(w.id)).length;
   const [q, setQ] = useState(''); const [sel, setSel] = useState('walk:first-request');
   const found = useMemo(() => searchGuide(q), [q]);
   const groups = useMemo(() => GROUPS.map((n) => [n, found.walks.filter((w) => w.group === n), found.topics.filter((t) => t.group === n)]).filter(([n, w, t]) => w.length || t.length || (n === 'Getting started' && !q)), [found, q]);
@@ -15,12 +17,14 @@ export default function Guide() {
   return (
     <div className="guide" data-testid="guide">
       <aside className="guide-nav" aria-label="Guide contents">
+        <div className="gn-head"><b>Guide</b><span className="muted">{doneCount} of {WALKTHROUGHS.length} walkthroughs done</span>
+          <div className="gn-bar" role="progressbar" aria-valuemin={0} aria-valuemax={WALKTHROUGHS.length} aria-valuenow={doneCount}><i style={{ width: (WALKTHROUGHS.length ? (doneCount / WALKTHROUGHS.length) * 100 : 0) + '%' }} /></div></div>
         <div className="guide-search"><Icon n="search" s={14} /><input type="search" placeholder="Search the guide" aria-label="Search the guide" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         {none && <p className="muted" style={{ padding: '4px 10px' }}>Nothing matches “{q}”.</p>}
         {groups.map(([n, ws, ts]) => <div key={n} className="guide-grp"><h3>{n}</h3>
-          {n === 'Getting started' && !q && <button className="gi walk" onClick={() => dispatchEvent(new Event('postern:tour'))}><Icon n="play" s={11} />Welcome tour</button>}
-          {ws.map((w) => <button key={w.id} className={'gi walk' + (sel === 'walk:' + w.id ? ' on' : '')} onClick={() => setSel('walk:' + w.id)}><Icon n="play" s={11} />{w.title}</button>)}
-          {ts.map((t) => <button key={t.id} className={'gi' + (sel === 'topic:' + t.id ? ' on' : '')} onClick={() => setSel('topic:' + t.id)}>{t.title}</button>)}</div>)}
+          {n === 'Getting started' && !q && <button className="gi walk" onClick={() => dispatchEvent(new Event('postern:tour'))}><span className="gd tour"><Icon n="play" s={9} /></span><span className="gt">Welcome tour</span><span className="gm">1 min</span></button>}
+          {ws.map((w) => <button key={w.id} className={'gi walk' + (sel === 'walk:' + w.id ? ' on' : '')} onClick={() => setSel('walk:' + w.id)}><span className={'gd' + (done.includes(w.id) ? ' ok' : '')} title={done.includes(w.id) ? 'Done' : 'Not done yet'}>{done.includes(w.id) ? '✓' : ''}</span><span className="gt">{w.title}</span><span className="gm">{w.time}</span></button>)}
+          {ts.map((t) => <button key={t.id} className={'gi topic' + (sel === 'topic:' + t.id ? ' on' : '')} onClick={() => setSel('topic:' + t.id)}><span className="gd page" /><span className="gt">{t.title}</span></button>)}</div>)}
       </aside>
       <article className="guide-body" aria-live="polite">
         {walk && <>

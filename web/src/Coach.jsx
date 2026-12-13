@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { TOUR, WALKTHROUGHS } from './guide/content.js';
 import { loadUi, setUi } from './prefs.js';
 
+/** Remember that a walkthrough was finished (the Guide shows a tick and its progress). */
+const markDone = (r) => { if (r && !r.first && r.name !== 'tour') { const d = loadUi().guideDone || []; if (!d.includes(r.name)) setUi({ guideDone: [...d, r.name] }); } };
+
 const find = (names) => { for (const n of String(names || '').split('|').filter(Boolean)) { const el = [...document.querySelectorAll(`[data-tour="${n}"]`)].find((e) => e.getClientRects().length && !e.closest('.hidden')); if (el) return el; } return null; };
 const same = (a, b) => a && b && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.w - b.w) < 1 && Math.abs(a.h - b.h) < 1;
 
@@ -57,7 +60,7 @@ export default function Coach({ ready, go, openNet }) {
           <button className="btn sm" onClick={() => stop(run)}>{last ? 'Close' : 'Skip'}</button>
           <div className="row" style={{ gap: 8 }}>
             {run.i > 0 && <button className="btn sm" onClick={() => setRun({ ...run, i: run.i - 1 })}>Back</button>}
-            <button ref={nextRef} className="btn sm primary" onClick={() => (last ? stop(run) : setRun({ ...run, i: run.i + 1 }))}>{last ? 'Done' : 'Next'}</button>
+            <button ref={nextRef} className="btn sm primary" onClick={() => { if (last) { markDone(run); stop(run); } else setRun({ ...run, i: run.i + 1 }); }}>{last ? 'Done' : 'Next'}</button>
           </div>
         </div>
       </div>
