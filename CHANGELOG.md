@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.9
+
+- Terminal output in one style: a timestamped log with a coloured symbol per line, the message, how long each step took, and a live progress line with a real percentage while downloading (the style of `docs/CLI_STYLE.md`). The Linux/macOS installer (`install.sh`) and the Windows installer (`install.ps1`) use it; colours and the live line appear only on a terminal, and piped output stays plain.
+- New `scripts/apply-update.sh`: apply a patch, optionally run the tests, push and tag in one command (`scripts/apply-update.sh ~/Downloads/postern-X.Y.Z.patch`). It stops before changing anything if the clone is not on main, has local changes or is not in sync with GitHub.
+
 ## 0.2.8
 
 - Updating on Ubuntu where Postern itself runs with "no new privileges" (so `pkexec` fails): the installer is now first started through your user systemd session, which brings back the normal graphical password dialog. The terminal window remains the last resort.

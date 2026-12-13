@@ -1,0 +1,110 @@
+# Terminal output style for scripts
+
+One style for every script that talks to a person: `scripts/apply-update.sh`, the installers (`packaging/install.sh`, `packaging/install.ps1`) and anything else that runs for more
+than a moment. It is a plain timestamped log: one event per line, a clock time, a coloured symbol, the message, and how long it took.
+`scripts/ui.sh` implements it for bash. `packaging/install.sh` carries a verbatim copy of it, because it runs from `curl | bash` with nothing else
+next to it (`tests/cli-style.test.mjs` fails if the two differ). `packaging/install.ps1` follows the same rules in PowerShell.
+
+## What it looks like
+
+```
+Postern installer  ·  Debian/Ubuntu amd64
+──────────────────────────────────────────────────────────────────────────────
+15:21:04  ●  Finding the release
+15:21:05  ✔  v0.2.9 · Postern-0.2.9-linux-amd64.deb
+15:21:05  ●  Downloading
+             ━━━━━━━━━━╸━━━━━━━━━  54%  27.6 MB / 51.2 MB  4.1 MB/s  7s   <- one live line, replaced when the step ends
+15:21:17  ✔  Postern-0.2.9-linux-amd64.deb  51.2 MB   12s
+15:21:17  ●  Verifying
+15:21:17  ✔  checksum matches
+15:21:17  ✔  package is intact
+15:21:17  ●  Installing
+15:21:17  ·  your data is kept
+15:21:44  ✔  Installing Postern   27s
+──────────────────────────────────────────────────────────────────────────────
+15:21:44  ✔  Postern 0.2.9 is installed   total 40s
+             Start it from the app menu, or run:  postern
+```
+
+## The grid
+
+| Part | Rule |
+|---|---|
+| Time | `HH:MM:SS`, the local clock when the event was printed, dim grey. Columns 1 to 8. |
+| Symbol | Column 11, between two spaces. One symbol per line (below). |
+| Message | Starts at column 14. Everything that belongs to an event (details, the progress line, the last lines of a failed command, file lists) is indented to column 14 with 13 spaces, so the message column stays one straight line. |
+| Duration | After the message, three spaces, dim. Only on events that finished something (`4s`, `9m 02s`, `1h 05m`). |
+| Header | Bold title, then ` · ` and a dim one-line description. A full-width dim rule under it. |
+| Footer | The same rule, then the final event with `total <time>`. |
+| Width | The terminal width, but never more than 78 or fewer than 56 columns. Long details are shortened to fit, never wrapped. |
+
+## Symbols and colours
+
+Plain ANSI colours (the bright variants), so they follow the terminal's theme. Bold is used only for step titles and the final message.
+
+| Symbol | Meaning | Colour | ANSI |
+|---|---|---|---|
+| `●` | a step starts (title in bold) | cyan | `96` |
+| `✔` | something finished | green | `92` |
+| `!` | a warning, the run continues | yellow | `93` |
+| `✖` | it failed (message in red) | red | `91` |
+| `·` | a note | grey | `90` |
+
+Other colours, used inside messages: commit ids and short ids yellow `93`, versions magenta `95`, times and details grey `90`, commands cyan `96`.
+Added and removed lines of a file list keep git's own green and red (`git diff --stat --color=always`).
+
+## Progress
+
+* One live line per running command, under its `●` event, replaced in place (carriage return and erase-line). When the command ends the
+  line is removed and one `✔` event with the duration takes its place.
+* The line is a thin bar, `━` for the line, a bright finished part ending in `╸`, grey for the rest. It is 20 columns, then the
+  percentage, then a short detail, then the elapsed time.
+* A percentage is shown only when it is a real count: bytes received of the size the server reports (`ui_download`) (or another command's own `n/total` counter). Never an estimate made from time.
+* When there is nothing to count (for example only one crate to build), no percentage is shown. A short bright piece moves along the line
+  and the detail says `usually 55s` (the last time this step took, remembered in `~/.cache/<name>-scripts/`).
+* Waiting for something outside (CI, a release) redraws every second so the clock keeps moving, and asks GitHub every 20 seconds.
+
+## Failures
+
+`✖` event with the step name and `(failed after <time>)`, then the last 25 lines of its output in dim grey at column 14. The script then
+stops with a short, plain sentence saying what to do next. Nothing is retried silently, except where the script says so in an event
+(`GitHub had a hiccup ... rerunning`).
+
+## Not a terminal
+
+In a pipe or a log file: no colours, no live line, no carriage returns. Events print as plain lines, and a waiting step prints one
+`label: 54% · 4m 12s elapsed` line a minute. `NO_COLOR=1` turns the colours off on a terminal.
+
+## Using it from bash
+
+```bash
+UI_NAME=postern                      # optional: keeps the "usually" times of this project apart
+source "$(dirname "${BASH_SOURCE[0]}")/ui.sh"
+
+ui_head "Postern release" "0.4.1 → 0.4.2"
+ui_step "Checking the clone"
+ui_ok   "on main · clean · in sync with GitHub"
+ui_step "Building"
+ui_run  "Building" build 60 npm run build || die "the build failed (output above)."
+ui_warn "npm audit could not reach the registry"
+ui_line "$(git --no-pager diff --stat --color="$GIT_COLOR")"     # details under the message column
+ui_done "v0.4.2 is released"
+```
+
+| Function | Prints |
+|---|---|
+| `ui_head TITLE [TEXT]` | the header and the rule |
+| `ui_step TITLE` | `●` event, bold |
+| `ui_ok MSG` · `ui_warn MSG` · `ui_info MSG` | `✔` · `!` · `·` events |
+| `ui_run LABEL KEY ESTIMATE CMD...` | runs CMD under the live line, then one `✔` event with its time (or `✖` and its last lines). Output is in `$UI_LOG`. Returns CMD's status. |
+| `ui_download URL FILE LABEL` | downloads under the live line with a real percentage, size and speed, then one `✔` event |
+| `ui_wait SECONDS LABEL PERCENT DETAIL T0` | redraws the live line each second while waiting. `PERCENT` empty: the moving piece. |
+| `ui_finished LABEL SECONDS` | removes the live line, prints the `✔` event with the time |
+| `ui_line TEXT` | a line indented to the message column |
+| `ui_done MSG` | the closing rule and the final event with the total time |
+| `die MSG` | `✖` event on stderr, exit 1 (extra lines are indented) |
+
+## Using it somewhere that is not bash
+
+The rules above are the whole style. Keep the 13-column indent, the symbols and colours, one live line that is replaced by one finished
+event, real percentages only, and plain lines when the output is not a terminal.
