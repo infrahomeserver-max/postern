@@ -1,6 +1,6 @@
 # Terminal output style for scripts
 
-One style for every script that talks to a person: `scripts/apply-update.sh`, the installers (`packaging/install.sh`, `packaging/install.ps1`) and anything else that runs for more
+One style for every script that talks to a person: `scripts/apply-update.sh`, `scripts/release.sh`, the installers (`packaging/install.sh`, `packaging/install.ps1`) and anything else that runs for more
 than a moment. It is a plain timestamped log: one event per line, a clock time, a coloured symbol, the message, and how long it took.
 `scripts/ui.sh` implements it for bash. `packaging/install.sh` carries a verbatim copy of it, because it runs from `curl | bash` with nothing else
 next to it (`tests/cli-style.test.mjs` fails if the two differ). `packaging/install.ps1` follows the same rules in PowerShell.

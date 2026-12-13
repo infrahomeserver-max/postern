@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.14
+
+- **Releases can no longer be tagged before CI is green.** New `scripts/release.sh` pushes the release commit, waits for CI on that exact commit (progress is the real count of finished jobs), checks that the tag matches `package.json`, and only then tags. If CI fails or never starts, nothing is tagged.
+- `scripts/apply-update.sh` no longer tags at all. Plain apply stops after the push and says how to release; `--release FILE` hands over to the release script. `--release=minor|major|patch|X.Y.Z` (no file) bumps first. A patch file together with a bump keyword is refused, and the patch file name must match the version inside it.
+- After the tag the release script watches the Release workflow. `scripts/release.sh --resume` reruns it, at most twice, only when GitHub itself failed (a cancelled job, a lost runner). A failed test or build step is never rerun.
+- `--dry-run` runs every check, including the real read-only GitHub queries, and changes nothing.
+- Both scripts can be run again after any stop: what is already done is skipped.
 ## 0.2.13
 
 - **Backup now includes your mocks.** Before, a backup held only requests, environments and Transfer sites. You can now choose what goes in (Requests, Environments, Transfer sites, Mocks), and Restore tells you what the file holds before it changes anything. Mock access keys are never written to a backup and restored mocks start private.
