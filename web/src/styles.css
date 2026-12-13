@@ -46,8 +46,8 @@ textarea { resize: none; font-family: var(--mono); font-size: 12.5px; }
 .content { flex: 1; min-height: 0; position: relative; }
 .statusbar { height: 26px; flex: none; border-top: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .statusbar .sdot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; } .statusbar .sdot.busy { background: var(--brand); animation: pulse 1s ease-in-out infinite; }
-.statusbar .sbar { width: 140px; height: 5px; border-radius: 3px; background: var(--panel2); overflow: hidden; flex: none; } .statusbar .sbar > div { height: 100%; background: var(--brand); transition: width .2s; }
-.statusbar .sbar.ind > div { width: 35%; animation: slide 1.1s linear infinite; }
+.sbar { width: 140px; height: 5px; border-radius: 3px; background: var(--panel2); overflow: hidden; flex: none; } .sbar > div { height: 100%; background: var(--brand); transition: width .2s; }
+.sbar.ind > div { width: 35%; animation: slide 1.1s linear infinite; }
 @keyframes pulse { 50% { opacity: .35; } } @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px var(--panel); } .swatch.on { border-color: var(--text); }
 .module { position: absolute; inset: 0; display: flex; }
@@ -333,7 +333,7 @@ html[data-motion="reduce"] .tip { transition: none; }
 .scn { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; } .scn-list { display: flex; flex-direction: column; gap: 4px; } .scn-item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; } .scn-item.sel { border-color: var(--line-strong, var(--muted)); background: var(--hover); }
 
 body.resizing-y { cursor: row-resize !important; user-select: none; } body.resizing-y * { cursor: row-resize !important; }
-.set-toggle { align-items: center; gap: 12px; font-size: 14px; padding: 4px 0; } .set-toggle input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: none; }
+.set-toggle { align-items: flex-start; gap: 10px; font-size: 14px; padding: 3px 0; line-height: 1.4; } .set-toggle input[type=checkbox] { width: 16px; height: 16px; margin: 2px 0 0; flex: none; }
 .scn-item input[type=radio] { width: 16px; height: 16px; }
 
 .guide-grp { margin-bottom: 6px; } .guide-grp h3 { margin-top: 12px; } .gi.walk { display: flex; align-items: center; gap: 6px; } .gi.walk svg { color: var(--accent2); flex: none; }
@@ -357,3 +357,8 @@ body.resizing-y { cursor: row-resize !important; user-select: none; } body.resiz
 .gi .gd.ok { background: var(--ok); border-color: var(--ok); } .gi .gd.tour { border-color: var(--accent2); color: var(--accent2); } .gi .gd.tour svg { margin-left: 1px; }
 .gi .gd.page { border-radius: 3px; width: 12px; height: 14px; margin: 0 2px; }
 .gi.walk svg { color: inherit; }
+
+/* settings forms: labels line up with the top of what they describe; toggles are compact */
+.form.top { align-items: start; } .form.top > label { padding-top: 6px; } .form.top > b { padding-top: 6px; }
+.form .set-toggle { color: var(--text); }
+.upd-box { gap: 10px 14px; } .upd-box > .btn { flex: none; } .upd-box [role=status] { min-width: 0; }

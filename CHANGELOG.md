@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.13
+
+- **Backup now includes your mocks.** Before, a backup held only requests, environments and Transfer sites. You can now choose what goes in (Requests, Environments, Transfer sites, Mocks), and Restore tells you what the file holds before it changes anything. Mock access keys are never written to a backup and restored mocks start private.
+- Settings → Backup & restore explains which files other tools can read (collection and environment exports) and which are Postern-only.
+- Checkboxes in Settings are smaller and line up with their text; labels in About & updates line up with the top of their rows; the download progress bar in About was invisible and is now shown.
+
 ## 0.2.12
 
 - The Guide's side panel is easier to scan: a header with a progress bar (how many walkthroughs you have finished), grouped lists, a tick next to each finished walkthrough and a small time tag on each one. A walkthrough counts as finished when you press **Done** on its last step.

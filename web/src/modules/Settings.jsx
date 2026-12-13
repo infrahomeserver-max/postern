@@ -4,6 +4,7 @@ import { Icon, useToast, PasswordInput } from '../ui.jsx';
 import { useDialogs } from '../dialogs.jsx';
 import { usePrefs, ACTIONS } from './sftp/prefs.js';
 import { useAppearance, BRANDS, DEFAULTS } from '../theme.js';
+import { PARTS, applyBackup, countText, downloadBackup, readBackupFile } from '../backup.js';
 import { useUi, UI_DEFAULTS } from '../prefs.js';
 import PublicServer from './PublicServer.jsx';
 import Usage from './Usage.jsx';
@@ -189,7 +190,7 @@ function About() {
     catch { setRes('Could not check.'); } finally { setBusy(false); }
   };
   return (
-    <div className="form" style={{ maxWidth: 640, rowGap: 12 }}>
+    <div className="form top" style={{ maxWidth: 640, rowGap: 12 }}>
       <label>Version</label><b>{typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}</b>
       <label>Updates</label>
       {shell?.checkUpdates ? <div className="col" style={{ gap: 8 }}>
@@ -225,22 +226,18 @@ export default function Settings({ user }) {
   useEffect(() => { const h = (e) => setTab(e.detail); addEventListener('postern:settings-tab', h); return () => removeEventListener('postern:settings-tab', h); }, []);
   const [pw, setPw] = useState({ current: '', next: '' }); const [busy, setBusy] = useState(false);
 
+  const [bk, setBk] = useState(() => PARTS.map((p) => p.id)); // what to include in a backup
+  const toggleBk = (id) => setBk((x) => (x.includes(id) ? x.filter((i) => i !== id) : [...x, id]));
   const backup = async () => {
-    const [collections, environments, sites] = await Promise.all([api('/docs/collection'), api('/docs/environment'), api('/sites')]);
-    const strip = ({ _updated, ...x }) => x;
-    // Saved SFTP passwords / keys are never included in exports.
-    const clean = sites.map(({ hasPassword, hasKey, hasPassphrase, _updated, hostKey, ...s }) => s);
-    download(`postern-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ devhub: 'backup', version: 1, collections: collections.map(strip), environments: environments.map(strip), sites: clean }, null, 2));
-    toast('Backup downloaded (SFTP secrets are excluded)', 'success');
+    try { const b = await downloadBackup(bk); toast(`Backup downloaded: ${countText(b)}. Secrets are not included.`, 'success'); } catch (e) { toast(e.message, 'error'); }
   };
   const restore = async () => {
-    const f = await pickFile('.json'); if (!f) return;
     try {
-      const b = JSON.parse(await f.text()); if (b.devhub !== 'backup') throw new Error('Not a Postern backup file');
-      if (b.collections?.length) await api('/docs/collection/bulk', { method: 'POST', body: { items: b.collections } });
-      if (b.environments?.length) await api('/docs/environment/bulk', { method: 'POST', body: { items: b.environments } });
-      if (b.sites?.length) await api('/sites/bulk', { method: 'POST', body: { items: b.sites } });
-      toast(`Restored ${b.collections?.length || 0} collections, ${b.environments?.length || 0} environments, ${b.sites?.length || 0} sites. Reload to see them.`, 'success');
+      const b = await readBackupFile(); if (!b) return;
+      if (b.devhub !== 'backup') throw new Error('Not a Postern backup file');
+      if (!(await dlg.confirm('Restore this backup?', `The file holds ${countText(b)}. Items with the same name or id are replaced; nothing else is deleted. Restored mocks start private.`))) return;
+      await applyBackup(b);
+      toast(`Restored ${countText(b)}. Reload to see them.`, 'success');
     } catch (e) { toast(e.message, 'error'); }
   };
   const changePw = async (e) => {
@@ -270,8 +267,17 @@ export default function Settings({ user }) {
         </>)}
         {tab === 'backup' && (<>
       <Card icon="save" title="Backup & restore">
-          <p className="muted" style={{ marginTop: 0 }}>Export all collections, environments and SFTP site definitions to one JSON file. Saved passwords and private keys are <b>never</b> exported.</p>
-          <div className="row"><button className="btn primary" onClick={backup}><Icon n="download" s={14} />Download backup</button><button className="btn" onClick={restore}><Icon n="upload" s={14} />Restore from file</button></div>
+          <p className="muted" style={{ marginTop: 0 }}>One JSON file with what you choose below. Saved passwords, private keys and mock access keys are <b>never</b> written to it, and restored mocks start private.</p>
+          <div className="col" style={{ gap: 6, margin: '10px 0 14px' }}>{PARTS.map((p) => <Toggle key={p.id} label={p.label} hint={p.hint} checked={bk.includes(p.id)} onChange={() => toggleBk(p.id)} />)}</div>
+          <div className="row"><button className="btn primary" onClick={backup} disabled={!bk.length}><Icon n="download" s={14} />Download backup</button><button className="btn" onClick={restore}><Icon n="upload" s={14} />Restore from file</button></div>
+        </Card>
+        <Card icon="link" title="Use with other tools">
+          <p className="muted" style={{ marginTop: 0 }}>The backup is Postern's own format, for moving everything between Postern installs. For other tools use standard files:</p>
+          <ul className="muted" style={{ margin: '0 0 0 18px', padding: 0, lineHeight: 1.7 }}>
+            <li><b>Requests and environments:</b> in Requests, a collection's menu → Export writes a standard collection file, and an environment has Export too. Other API tools can import them. Postern imports collection, environment, OpenAPI/Swagger, WSDL and cURL files.</li>
+            <li><b>Transfer sites:</b> Postern's format only (no passwords).</li>
+            <li><b>Mocks:</b> Postern's format only; other tools cannot read them.</li>
+          </ul>
         </Card>
         </>)}
         {tab === 'account' && (<>

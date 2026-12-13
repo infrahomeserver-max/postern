@@ -210,9 +210,9 @@ export default function ApiTester({ active }) {
     else if (kind === 'environment') { await envs.save(data, { immediate: true }); toast(`Imported environment “${data.name}”`, 'success'); }
     else if (kind === 'request') { openTab(mkTab(data)); toast('cURL imported into a new tab', 'success'); }
     else if (kind === 'backup') {
-      const b = data;
+      const b = data; const { applyBackup } = await import('../../backup.js');
       if (b.collections?.length) await coll.bulk(b.collections); if (b.environments?.length) await envs.bulk(b.environments);
-      if (b.sites?.length) await api('/sites/bulk', { method: 'POST', body: { items: b.sites } });
+      await applyBackup(b, ['sites', 'mocks']);
       toast('Backup restored', 'success');
     }
   };
