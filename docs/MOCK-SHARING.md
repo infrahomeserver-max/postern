@@ -40,9 +40,9 @@ Who can reach the listener is controlled by one switch with four positions: **No
 
 ## Visible to, per mock, and the server limit
 
-Each mock has its own **Visible to**: **Private**, **My network** or **Public**. Open it from **Share** in the mock's header (the steps are numbered in the order you set them up: Visible to, public path and system, keys, then the server limit).
+Each mock has its own **Visible to**: **Private**, **My network** or **Public**. Open it from **Share** in the mock's header (the steps are numbered in the order you set them up: Visible to, public path and system, keys, then the server limit, which is shown there and changed in Settings → Mock sharing as **Sharing allowed up to**).
 
-The server has one **limit**: Nobody, This computer only, My network or Internet. A mock is reachable only when both agree. For example, a Workday mock set to My network and a NetSuite mock left at Only me: switch the limit to My network and only Workday is shared. Anyone online needs the Internet limit and always requires a key (Postern creates one when you choose it).
+The server has one **limit** (Settings → Mock sharing → **Sharing allowed up to**): Nobody, This computer only, My network or Internet. A mock is reachable only when both agree. Choosing **My network** on a mock raises the limit to My network for you and says so; choosing **Public** asks first, because it opens the mock to the internet (1 hour, a key is required). Setting a mock back to Private never lowers the limit. For example, a Workday mock set to My network and a NetSuite mock left at Only me: switch the limit to My network and only Workday is shared. Anyone online needs the Internet limit and always requires a key (Postern creates one when you choose it).
 
 Every start begins at **Nobody**. To keep the limit between restarts, tick **Remember the sharing level when Postern restarts** in Settings → Mock sharing (Internet still switches itself off after the time you chose). Mocks made before this version keep their behaviour: shared became My network, and shared with a required key became Anyone online.
 

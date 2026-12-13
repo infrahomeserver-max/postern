@@ -61,10 +61,10 @@ textarea { resize: none; font-family: var(--mono); font-size: 12.5px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); display: inline-block; }
 
 /* modal & toast */
-.overlay { position: fixed; inset: 0; background: rgba(5,7,15,.6); display: grid; place-items: center; z-index: 50; backdrop-filter: blur(2px); }
+.overlay { position: fixed; inset: 0; background: rgba(5,7,15,.6); display: grid; place-items: center; z-index: 96; backdrop-filter: blur(2px); }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); width: min(560px, 94vw); max-height: 90vh; display: flex; flex-direction: column; }
 .modal.wide { width: min(900px, 96vw); } .modal-h { padding: 14px 18px; border-bottom: 1px solid var(--line); font-weight: 650; font-size: 14px; display: flex; align-items: center; } .modal-b { padding: 16px 18px; overflow: auto; } .modal-f { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
-.toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 80; }
+.toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 97; }
 .toast { background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--info); border-radius: 8px; padding: 9px 14px; box-shadow: var(--shadow); max-width: 380px; animation: pop .15s; }
 .toast.error { border-left-color: var(--err); } .toast.success { border-left-color: var(--ok); }
 @keyframes pop { from { transform: translateY(8px); opacity: 0; } }

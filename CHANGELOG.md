@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.11
+
+- Sharing is one step instead of two. Choosing **My network** on a mock now raises the server limit to My network for you and shows a notice; choosing **Public** asks first, because it opens the mock to the internet (1 hour, a key is required). Setting a mock back to Private never lowers the limit.
+- The limit is changed in one place only, Settings → Mock sharing → **Sharing allowed up to**. In a mock's Share panel it is shown read-only with a **Change in Settings** button.
+- Fixed: confirmation dialogs opened from a panel (for example "Allow access from the internet?" or deleting a key) could appear underneath it with their buttons covered.
+
 ## 0.2.10
 
 - The names of other applications are removed from the app, the guide, the docs, the release notes and the package keywords. Imports and exports keep working: collection and environment JSON files, site-manager XML files, OpenAPI and cURL are read as before. Collection exports no longer carry another tool's schema marker.

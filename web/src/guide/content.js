@@ -46,7 +46,7 @@ export const WALKTHROUGHS = [
     { go: 'mock', target: 'mock-sharing|mock-new', click: true, title: 'Open Share', text: 'Select a mock and click Share. Its steps are numbered in the order you set them up.' },
     { open: 'mock-sharing', target: 'mock-reach', title: 'Visible to: My network', text: 'Click My network. Only this mock becomes reachable.' },
     { open: 'mock-sharing', target: 'mock-path', title: 'Give it a public path', text: 'Type a path such as orders/demo. Others add it to your address.' },
-    { open: 'mock-sharing', target: 'mock-mode', title: 'Allow sharing on the server', text: 'Click My network here. It is the most Postern will share for all mocks.' },
+    { open: 'mock-sharing', target: 'mock-mode', title: 'The server limit', text: 'Postern raised this to My network when you chose it above. It is the most the server shares for all mocks; change it in Settings → Mock sharing.' },
     { go: 'sharing', target: 'net-address|net-test', title: 'The address to give them', text: 'Copy the address here. "Test my address" checks that it answers.' },
     { go: 'home', target: 'home-mock', title: 'Switch it back afterwards', text: 'When you are done, set the server to Nobody. Postern also starts at Nobody every time.' },
   ] },
@@ -112,7 +112,7 @@ export const TOPICS = [
   ] },
   { id: 'sharing', group: 'Mocks', title: 'Sharing mocks', keys: 'share lan internet off local key public path address network team', body: [
     'Every mock has a local address that works only on this computer. To share, open Share on the mock, choose who it is Visible to and give it a public path and a system name. Shared addresses use the mock port (18080 unless you change it) and stay the same between runs.',
-    'Sharing has two parts. Each mock has Visible to (Private, My network or Public). The server has an upper limit: Nobody, This computer only, My network or Internet. A mock is reachable only when both allow it. The limit starts at Nobody every time unless you tick "Remember the sharing level" in Settings → Mock sharing.',
+    'Sharing has two parts. Each mock has Visible to (Private, My network or Public). The server has an upper limit, "Sharing allowed up to" in Settings → Mock sharing: Nobody, This computer only, My network or Internet. A mock is reachable only when both allow it. Choosing My network on a mock raises the limit for you; Public asks first. Lowering a mock never changes the limit. The limit starts at Nobody every time unless you tick "Remember the sharing level" in Settings → Mock sharing.',
     'Keys: add one key per person or team under Keys. They send it as the X-Mock-Key header, and the log then shows who called. Tick "Require key" to refuse callers without one.',
     'Internet is off by default and switches itself off after the time you choose. Only keyed mocks answer from the internet, and you must forward the port on your router yourself.',
     'Inside Postern you can use mock://your/path as an address. It looks on this computer first, then on other Posterns it knows.',

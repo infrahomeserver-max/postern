@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { Icon, Spinner } from '../../ui.jsx';
-import { ModeSwitch } from '../PublicServer.jsx';
 import { MODE_LABEL } from '../../net.jsx';
 
 const norm = (p) => String(p || '').trim().replace(/^\/+|\/+$/g, '').toLowerCase();
@@ -45,8 +44,22 @@ export function Sharing({ mock, mocks, toast, dlg }) {
       if (!nKeys) { const k = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }).catch(() => null); if (k) { mocks.setItems((p) => p.map((x) => (x.id === mock.id ? { ...x, key: k.key } : x))); latest.current = { ...latest.current, key: k.key }; } }
       patch.requireKey = true;
     }
-    await put(patch);
+    if ((await put(patch)) && info && !reachActive(r, info.mode)) await raiseLimit(r);
   };
+  /** Choosing My network or Public on a mock raises the server limit to match, and says so. Lowering a mock never changes the limit. */
+  const raiseLimit = async (r) => {
+    if (!info.isAdmin) return; // the warning below explains who can change it
+    try {
+      if (r === 'network') { await api('/public/mode', { method: 'PUT', body: { mode: 'lan' } }); toast('Sharing limit raised to My network. Lower it any time in Settings → Mock sharing.', 'success'); }
+      else {
+        const yes = await dlg.confirm('Allow access from the internet?', 'Public needs the sharing limit set to Internet. Only mocks that require a key will answer, your router must forward the port, and it switches itself off again after 1 hour. A red bar stays at the top of Postern while it is on.', true);
+        if (!yes) return;
+        await api('/public/mode', { method: 'PUT', body: { mode: 'internet', hours: 1, detectAddress: false } }); toast('Internet access is on for 1 hour', 'success');
+      }
+      window.dispatchEvent(new Event('postern-public')); loadInfo();
+    } catch (e) { setErr(e.message); }
+  };
+  const openSettings = () => { try { localStorage.setItem('dh.settingsTab', 'sharing'); } catch { /* private mode */ } window.dispatchEvent(new CustomEvent('postern:goto', { detail: 'settings' })); setTimeout(() => window.dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'sharing' })), 60); };
   const setRequire = async (on) => { if (on && !nKeys) { const k = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }).catch(() => null); if (k) { mocks.setItems((p) => p.map((x) => (x.id === mock.id ? { ...x, key: k.key } : x))); latest.current = { ...latest.current, key: k.key }; } } await put({ requireKey: on }); };
   const addKey = async () => {
     setErr('');
@@ -69,7 +82,7 @@ export function Sharing({ mock, mocks, toast, dlg }) {
       <div className="sp-row"><span className="n">1</span><b>Visible to</b>
         <span data-tour="mock-reach" className="seg" role="group" aria-label="Visible to">{REACH.map(([v, l]) => <button key={v} type="button" className={reach === v ? 'on' : ''} aria-pressed={reach === v} onClick={() => setReach(v)}>{l}</button>)}</span></div>
       <div className="muted sp-note">{hint}{reach !== 'me' && !mock.publicPath && ' It needs a public path (step 2) to be found.'}</div>
-      {!active && info && <div className="sp-warn" role="status">The server currently allows up to <b>{MODE_LABEL[info.mode]}</b>, so this is not reachable yet. Change it in step 4.</div>}
+      {!active && info && <div className="sp-warn" role="status">The server currently allows up to <b>{MODE_LABEL[info.mode]}</b>, so this is not reachable yet. {info.isAdmin ? 'Choose the reach again to raise it, or change it in Settings → Mock sharing.' : 'Only the first account on this machine can change it (Settings → Mock sharing).'}</div>}
       <div className="sp-row"><span className="n">2</span><b>Public path</b>
         <input data-tour="mock-path" value={path} onChange={(e) => setPath(e.target.value)} onBlur={applyPath} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} placeholder="gltran/mock/orders" aria-label="Public path" style={{ width: 200 }} />
         <span className="muted">System</span><input value={system} onChange={(e) => setSystem(e.target.value)} onBlur={applySystem} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} placeholder="Workday" aria-label="System" style={{ width: 110 }} maxLength={40} /></div>
@@ -81,7 +94,7 @@ export function Sharing({ mock, mocks, toast, dlg }) {
         {keys.map((k) => <div key={k.label} className="row" style={{ gap: 8 }}><b style={{ width: 110 }} className="ellipsis" title={k.label}>{k.label}</b><code className="mono chip">{k.key}</code><button className="btn sm ghost" onClick={() => copy(k.key, 'Key copied')} aria-label={'Copy key ' + k.label}><Icon n="copy" s={12} /></button><button className="btn sm ghost" onClick={() => delKey(k)} aria-label={'Delete key ' + k.label}><Icon n="trash" s={12} /></button></div>)}
         <div className="row" style={{ gap: 8 }}><input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label, e.g. carol or qa-team" aria-label="New key label" style={{ width: 220 }} maxLength={40} onKeyDown={(e) => e.key === 'Enter' && label.trim() && addKey()} /><button className="btn" disabled={!label.trim()} onClick={addKey}><Icon n="plus" s={12} />Add key</button></div>
       </div>
-      {info && <div className="sp-row" data-tour="mock-mode"><span className="n">4</span><b>Server allows up to</b><ModeSwitch mode={info.mode} admin={info.isAdmin} until={info.internetUntil} compact /></div>}
+      {info && <div className="sp-row" data-tour="mock-mode"><span className="n">4</span><b>Sharing allowed up to</b><span className="chip" data-testid="share-limit">{MODE_LABEL[info.mode]}</span><button className="btn sm ghost" onClick={openSettings}>Change in Settings</button></div>}
       {info && <div className="muted sp-note">{info.mode === 'off' ? 'Nobody: shared addresses do not answer. Choose a wider level to share.' : info.mode === 'local' ? 'This computer only: other computers cannot connect yet.' : info.mode === 'lan' ? 'My network: computers on your network can reach mocks set to My network or Anyone online (Anyone online ones need their key).' : 'Internet: Anyone online mocks answer public addresses with a key.'}{!info.isAdmin && ' Only the first account on this machine can change this.'}</div>}
       {lanUrl && <div className="sp-row"><span className="muted">Address</span><code className="mono ellipsis grow" style={{ fontSize: 12, minWidth: 120 }} title={lanUrl}>{lanUrl}</code><button className="btn sm" onClick={() => copy(lanUrl, 'Address copied')}><Icon n="copy" s={12} />Copy</button><button className="btn sm ghost" onClick={() => copy('mock://' + mock.publicPath, 'mock:// address copied')} title="For Postern requests">mock://</button></div>}
       {showNet && <div className="sp-row"><span className="muted">Internet address</span><code className="mono ellipsis grow" style={{ fontSize: 12, minWidth: 120 }} title={netUrl}>{netUrl}</code><button className="btn sm" onClick={() => copy(netUrl, 'Internet address copied')}><Icon n="copy" s={12} />Copy</button></div>}
