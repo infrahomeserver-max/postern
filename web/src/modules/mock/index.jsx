@@ -59,7 +59,9 @@ function Logs({ mock, active }) {
             </div>
             {open === i && <div style={{ padding: '4px 12px 10px', background: 'var(--panel2)' }}>
               {!l.matched && <div className="chip err" style={{ marginBottom: 6 }}>No route matched</div>}
-              <pre className="code" style={{ padding: 0, fontSize: 11.5 }}>{Object.entries(l.headers).map(([k, v]) => `${k}: ${v}`).join('\n')}{l.body ? '\n\n' + l.body : ''}</pre></div>}
+              <pre className="code" style={{ padding: 0, fontSize: 11.5 }}>{Object.entries(l.headers).map(([k, v]) => `${k}: ${v}`).join('\n')}{l.body ? '\n\n' + l.body : ''}</pre>
+              {l.jwt && <div style={{ marginTop: 8 }} data-testid="log-jwt"><div className="row" style={{ gap: 6, marginBottom: 4 }}><b style={{ fontSize: 12 }}>Bearer token (decoded)</b><span className="chip" style={{ padding: '0 6px' }} title="Postern only reads the token. It does not check the signature.">signature not checked</span>{l.jwt.valid === false && <span className="chip err" style={{ padding: '0 6px' }}>not a readable JWT</span>}{l.jwt.expired === true && <span className="chip err" style={{ padding: '0 6px' }}>expired</span>}{l.jwt.expired === false && <span className="chip ok" style={{ padding: '0 6px' }}>not expired</span>}{l.jwt.notYetValid && <span className="chip warn" style={{ padding: '0 6px' }}>not valid yet</span>}</div>
+                {l.jwt.valid !== false && <pre className="code" style={{ padding: 0, fontSize: 11.5 }}>{JSON.stringify({ header: l.jwt.header, claims: l.jwt.claims }, null, 2)}</pre>}</div>}</div>}
           </div>))}
       </div>
     </div>
@@ -140,7 +142,7 @@ function RouteEditor({ route, onChange }) {
         {[...hs, { key: '', value: '' }].map((h, i) => <tr key={i}><td><input placeholder="Header" value={h.key} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true }), key: e.target.value, value: n[i]?.value || '' }; setCur({ headers: n }); }} /></td>
           <td><input placeholder="Value" value={h.value} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true, key: '' }), value: e.target.value }; setCur({ headers: n.filter(x => x.key || x.value) }); }} /></td>
           <td className="del">{h.key && <button className="icon-btn" onClick={() => setCur({ headers: hs.filter((_, j) => j !== i) })}><Icon n="x" s={12} /></button>}</td></tr>)}</tbody></table>
-      <div className="muted" style={{ fontSize: 12 }}>Response body — templating: <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}}'}</code></div>
+      <div className="muted" style={{ fontSize: 12 }}>Response body — templating: <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}} {{jwt.claims.sub}} {{echo}}'}</code> <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={() => setCur({ body: '{{echo}}' })}>Echo the request</button></div>
       <textarea className="grow" style={{ minHeight: 180, width: '100%', resize: 'vertical' }} spellCheck={false} value={cur.body} onChange={(e) => setCur({ body: e.target.value })} aria-label="Response body" />
 
       <details className="adv" data-testid="advanced" data-tour="mock-advanced" open={!!(pg.enabled || route.soapOperation || route.soapAction || advOpen)} onToggle={(e) => setAdvOpen(e.currentTarget.open)}>

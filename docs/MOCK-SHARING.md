@@ -126,6 +126,8 @@ Anything inside `{{ … }}` is replaced when the request arrives:
 | `{{body.name}}` | A field of a JSON request body (`{{body.user.name}}` for nested fields) |
 | `{{xml.tagName}}` | The text of an element in an XML or SOAP request |
 | `{{soap.operation}}` | The SOAP operation name |
+| `{{jwt.claims.sub}}`, `{{jwt.header.alg}}` | A field of the bearer token in the `Authorization` header, decoded. The signature is **not** checked. |
+| `{{echo}}` | The whole request as JSON: method, path, query, headers (including `Authorization`), body and the decoded token. Use it alone as the body. Keys, cookies and proxy credentials show as `••••`. |
 | `{{$guid}}` | A new random UUID |
 | `{{$timestamp}}` / `{{$isoTimestamp}}` | Seconds since 1970 / an ISO date and time |
 | `{{$randomInt}}` | A random whole number from 0 to 999 |
@@ -358,7 +360,7 @@ Automatic discovery uses mDNS. Many guest Wi-Fi networks and some office switche
 
 ### Request log (per mock)
 
-At the bottom of each mock editor: time, method, path, status, who called (key label, declared name or address), duration and, if enabled, the device address. Click a row for headers and body. The last 100 calls are kept in memory and cleared when Postern quits.
+At the bottom of each mock editor: time, method, path, status, who called (key label, declared name or address), duration and, if enabled, the device address. Click a row for headers and body. If the call carried a bearer token that is a JWT, the row also shows its header and claims, with *not expired* or *expired* beside them. The token itself is never stored, and the `Authorization` header stays hidden (`••••`); Postern only reads the token and does not check its signature. The last 100 calls are kept in memory and cleared when Postern quits.
 
 ### Settings → Usage (counts over time)
 

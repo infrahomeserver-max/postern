@@ -181,10 +181,24 @@ const escXml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 import { seeded, dynamic, cryptoRand } from './fakedata.js';
 export { seeded };
 function path(obj, p) { return p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
+/** Decodes a Bearer token that looks like a JWT so it can be shown and echoed. It is only DECODED: the signature is never checked, so nothing here proves the token is genuine. */
+export function decodeJwt(auth) {
+  const m = /^Bearer\s+([\w-]+)\.([\w-]+)\.([\w-]*)$/i.exec(String(auth || '').trim());
+  if (!m) return { present: false };
+  try {
+    const dec = (x) => { const o = JSON.parse(Buffer.from(x, 'base64url').toString('utf8')); if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('not an object'); return o; };
+    const header = dec(m[1]), claims = dec(m[2]), now = Math.floor(Date.now() / 1000);
+    const out = { present: true, valid: true, verified: false, note: 'Decoded only. The signature is not checked.', signed: m[3].length > 0, header, claims };
+    if (typeof claims.exp === 'number') { out.expired = claims.exp < now; out.expiresIn = claims.exp - now; }
+    if (typeof claims.nbf === 'number') out.notYetValid = claims.nbf > now;
+    return out;
+  } catch { return { present: true, valid: false, verified: false, note: 'Looks like a bearer token but is not a readable JWT.' }; }
+}
 function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodies valid when values contain quotes / markup
   return String(tpl ?? '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => {
     let v = k.startsWith('$') ? dynamic(k, ctx.__rnd) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
     if (v === undefined || v === null) return '';
+    if (k === 'echo' && typeof v === 'object') { const j = JSON.stringify(v, null, 2); return mode === 'xml' ? escXml(j) : j; } // the whole request as JSON: use it alone as the body
     if (typeof v === 'object') v = JSON.stringify(v);
     v = String(v).replace(/\u0000/g, '');
     if (mode === 'json') return JSON.stringify(v).slice(1, -1);
@@ -289,6 +303,8 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   const ctx = { params, query: req.query, headers: Object.fromEntries(Object.entries(req.headers)), body, method: req.method, path: sub,
     soap: { operation: soap.operation, action: soap.action, version: soap.version },
     xml: new Proxy({}, { get: (_, k) => typeof k === 'string' ? xmlTag(rawBody, k) : undefined }) };
+  ctx.jwt = decodeJwt(req.get('authorization'));
+  ctx.echo = { method: req.method, path: sub, query: req.query, headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, SENSITIVE.has(k) && k !== 'authorization' ? '••••' : v])), body, jwt: ctx.jwt };
   const unmatchedSoap = !route && soap.isSoap;
   let scenario = null, page = null;
   if (route) {
@@ -318,7 +334,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
 
   const hdr = {}; for (const [k, v] of Object.entries(req.headers)) hdr[k] = SENSITIVE.has(k) ? '••••' : String(v).slice(0, 300);
-  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, scenario: scenario?.name || null, matched: !!route, headers: hdr, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
+  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, scenario: scenario?.name || null, matched: !!route, headers: hdr, jwt: ctx.jwt.present ? ctx.jwt : undefined, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
   record(id, entry);
   usage.recordIn(found.uid, { mockId: id, caller: caller || ip, bytesIn: inBytes, bytesOut: outBytes, status });
   calls.emit('call', { t: Date.now(), uid: found.uid, mockId: id, ip, scope, caller: caller || null, verified: !!verified, status });

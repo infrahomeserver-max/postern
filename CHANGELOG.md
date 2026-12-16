@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.15
+
+- **Echo the request.** A route whose body is `{{echo}}` answers with the whole request as JSON: method, path, query, headers (including `Authorization`), body and the decoded bearer token. The route editor has an **Echo the request** button that sets it up. Use it to see exactly what another system sent. Mock keys, cookies and proxy credentials show as `••••`.
+- **Bearer tokens are decoded.** `{{jwt.claims.sub}}`, `{{jwt.header.alg}}` and the like work in response bodies and headers, and the request log shows a call's token header and claims with *expired* or *not expired*. The signature is not checked, and the log never stores the token itself.- Build tooling: the dev-only `semver` used by the app builder is pinned to 7.8.6, which fixes a published advisory (audit stays at 0).
+- Build tooling: the dev-only `semver` used by the app builder is pinned to 7.8.6, which fixes a published advisory (the audit stays at 0).
+
 ## 0.2.14
 
 - **Releases can no longer be tagged before CI is green.** New `scripts/release.sh` pushes the release commit, waits for CI on that exact commit (progress is the real count of finished jobs), checks that the tag matches `package.json`, and only then tags. If CI fails or never starts, nothing is tagged.
