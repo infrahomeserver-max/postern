@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.17
+
+- **Fix:** running `scripts/apply-update.sh --release FILE` again after a stop could say "the patch does not apply" even though it was already applied, in a clone with a long history. The check for an already applied patch could be cut short by the shell and read as "not found". It now reads the history first, and a test with a long history covers it.
+
 ## 0.2.16
 
 - **Fix:** `scripts/apply-update.sh --test` and `--release` ran the unit tests with a command that Node 22 does not accept for a directory ("Cannot find module …/tests"), so they stopped before pushing. They now run the same test files as `npm test`. The tests for these scripts now run in a clean environment, so they would have caught this, and a new test checks that a failing unit test stops the push.

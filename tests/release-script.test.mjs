@@ -203,3 +203,11 @@ test('the unit tests really run before anything is pushed: a failing test stops 
   }
   assert.ok(p);
 });
+
+test('an already applied patch is recognised even in a long history (git log | grep -q ends in SIGPIPE there)', () => {
+  const s = scratch('0.2.9');
+  sh('for i in $(seq 1 120); do git commit -q --allow-empty -m "filler commit number $i with a fairly long message so the log output is not tiny at all, really"; done && git push -q origin main', s.work, s.env);
+  const p = s.patchFor('0.2.10'); s.seq(['completed failure 3 3']);
+  let r = s.run(`scripts/apply-update.sh --release "${p}"`); assert.notEqual(r.status, 0); assert.match(out(r), /CI ended with 'failure'/);
+  s.seq(['completed success 3 3']); r = s.run(`scripts/apply-update.sh --release "${p}"`); assert.equal(r.status, 0, out(r)); assert.match(out(r), /already applied/); assert.equal(s.tags(), 'v0.2.10');
+});

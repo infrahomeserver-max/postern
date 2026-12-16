@@ -39,7 +39,8 @@ ui_step "Applying the patch"
 SKIP=0
 if [[ -z $PATCH ]]; then SKIP=1; ui_info "no patch given: releasing what is in the clone"
 elif (( RELEASE )); then PSUBJ=$(git mailinfo /dev/null /dev/null <"$PATCH" 2>/dev/null | sed -n 's/^Subject: //p' | head -n 1)
-  if [[ -n $PSUBJ ]] && git log -n 50 --format=%s | grep -qxF -- "$PSUBJ"; then SKIP=1; ui_info "this patch is already applied (an earlier run): continuing from there"; fi; fi
+  RECENT=$(git log -n 50 --format=%s)   # captured first: "git log | grep -q" can end in SIGPIPE, which pipefail turns into "no match" in a long history
+  if [[ -n $PSUBJ ]] && grep -qxF -- "$PSUBJ" <<<"$RECENT"; then SKIP=1; ui_info "this patch is already applied (an earlier run): continuing from there"; fi; fi
 if (( ! SKIP )) && ! ui_run "Applying" am 3 git am -q "$PATCH"; then git am --abort >/dev/null 2>&1 || true; die "The patch does not apply to this clone (it may already be applied, or be for another version). Nothing was changed."; fi
 NEW=$(node -p "require('./package.json').version"); [[ $NEW =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Unexpected version '$NEW' after the patch."
 if [[ -n $PATCH && $(basename "$PATCH") =~ postern-([0-9]+\.[0-9]+\.[0-9]+)\.patch$ && ${BASH_REMATCH[1]} != "$NEW" ]]; then

@@ -1,6 +1,6 @@
 {
   "name": "postern",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "description": "Self-hosted API tester + SFTP client",
   "private": true,
   "type": "module",
