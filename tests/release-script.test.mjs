@@ -26,12 +26,12 @@ function scratch(v = '0.2.9') {
 case "$1 $2" in
  "auth status") [ -n "$GH_AUTH_FAIL" ] && exit 1; exit 0 ;;
  "run list") w=ci; case "$*" in *release.yml*) w=rel ;; esac; f="$GH_DIR/$w"; [ -s "$f" ] || exit 0
-   line=$(head -n1 "$f"); [ "$(wc -l <"$f")" -gt 1 ] && sed -i 1d "$f"; echo "$line" >"$f.cur"; read -r st con tot fin real att <<<"$line"
-   [ "$st" = none ] && exit 0
+   line=$(head -n1 "$f"); [ "$(wc -l <"$f")" -gt 1 ] && sed -i 1d "$f"; echo "$line" >"$f.cur"; read -r st con tot fin real att q <<<"$line"
+   [ "$st" = none ] && exit 0; [ "$st" = err ] && { echo "HTTP 502" >&2; exit 1; }
    [ $w = ci ] && echo "tags:$(git -C "$ORIGIN" tag -l | paste -sd,)" >>"$GH_LOG"; [ "$con" = "-" ] && con=""
    if [ $w = ci ]; then echo "101 $st $con"; else echo "202 $st $con"; fi ;;
- "run view") w=ci; [ "$3" = 202 ] && w=rel; read -r st con tot fin real att <"$GH_DIR/$w.cur"; a="$*"
-   case "$a" in *'| .name'*) echo build ;; *'steps[]'*) echo "\${real:-0}" ;; *'select(.status'*) echo "$fin" ;; *attempt*) echo "\${att:-1}" ;; *length*) echo "$tot" ;; esac ;;
+ "run view") w=ci; [ "$3" = 202 ] && w=rel; read -r st con tot fin real att q <"$GH_DIR/$w.cur"; a="$*"
+   case "$a" in *attempt*) echo 'Unknown JSON field: "attempt"' >&2; exit 1 ;; *'| .name'*) echo build ;; *'steps[]'*) echo "\${real:-0}" ;; *queued*) echo "\${q:-0}" ;; *'select(.status'*) echo "$fin" ;; *length*) echo "$tot" ;; esac ;;
  "run rerun") echo "rerun $3" >>"$GH_LOG" ;;
 esac
 `); chmodSync(join(bin, 'gh'), 0o755); mkdirSync(join(d, 'gh'));
@@ -175,8 +175,36 @@ test('Release workflow: when GitHub itself failed, --resume reruns it; plain rel
 
 test('Release workflow: --resume reruns at most twice', () => {
   const s = scratch('0.2.9'); s.seq(['completed success 3 3']); s.rel(['completed cancelled 2 2 0 1']); s.run('scripts/release.sh');
-  s.rel(['completed cancelled 2 2 0 1', 'completed cancelled 2 2 0 2', 'completed cancelled 2 2 0 3']);
+  s.rel(['completed cancelled 2 2 0 1', 'in_progress - 2 1 0 2', 'completed cancelled 2 2 0 2', 'in_progress - 2 1 0 3', 'completed cancelled 2 2 0 3']);
   const r = s.run('scripts/release.sh --resume'); assert.notEqual(r.status, 0); assert.match(out(r), /rerun twice/); assert.equal(s.log('ghlog').match(/rerun/g).length, 2);
+});
+
+test('a gh without the "attempt" field (older versions): a rerun that finishes is noticed, not waited on until the time limit', () => {
+  const s = scratch('0.2.9'); s.seq(['completed success 3 3']); s.rel(['completed cancelled 2 2 0 1']); s.run('scripts/release.sh');
+  s.rel(['completed cancelled 2 2 0 1', 'completed cancelled 2 2 0 1', 'in_progress - 2 1 0 1', 'in_progress - 2 1 0 1', 'completed success 2 2 0 1']); s.env.POSTERN_CI_TIMEOUT = '20';
+  const r = s.run('scripts/release.sh --resume'); assert.equal(r.status, 0, out(r)); assert.match(out(r), /Release v0\.2\.9 is published/); assert.doesNotMatch(out(r), /still running/);
+});
+
+test('a rerun that never starts is reported as such, with a way on', () => {
+  const s = scratch('0.2.9'); s.seq(['completed success 3 3']); s.rel(['completed cancelled 2 2 0 1']); s.run('scripts/release.sh');
+  s.rel(['completed cancelled 2 2 0 1']); const r = s.run('scripts/release.sh --resume'); assert.notEqual(r.status, 0); assert.match(out(r), /The rerun did not start within 3s/); assert.match(out(r), /--resume/);
+});
+
+test('a gh call that fails after the run was seen is retried: it is not taken for "no run" (and not for "did not start")', () => {
+  const s = scratch('0.2.9'); s.seq(['completed success 3 3']);
+  s.rel(['in_progress - 2 1 0 1 0', 'err', 'err', 'err', 'err', 'err', 'err', 'completed success 2 2 0 1']);   // more failures than the 3 s "did not start" limit
+  const r = s.run('scripts/release.sh'); assert.equal(r.status, 0, out(r)); assert.match(out(r), /Release v0\.2\.9 is published/); assert.doesNotMatch(out(r), /did not start/);
+});
+
+test('jobs waiting for a runner are said so; the limit message says it too', () => {
+  const s = scratch('0.2.9'); s.seq(['completed success 3 3']); s.env.POSTERN_CI_TIMEOUT = '3';
+  s.rel(['in_progress - 3 2 0 1 1']); const r = s.run('scripts/release.sh'); assert.notEqual(r.status, 0);
+  assert.match(out(r), /1 job\(s\) are waiting for a runner on GitHub's side/); assert.match(out(r), /still running after 3s \(1 job\(s\) still waiting for a runner/);
+});
+
+test('the run that never shows up is still reported after the short "did not start" limit', () => {
+  const s = scratch('0.2.9'); s.seq(['completed success 3 3']); s.rel(['none']);
+  const r = s.run('scripts/release.sh'); assert.notEqual(r.status, 0); assert.match(out(r), /Release did not start within 3s/);
 });
 
 test('--dry-run changes nothing (no commit, no bump, no push, no tag, no rerun) and still runs the gh queries', () => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.18
+- **Release script**: it no longer waits until its time limit for a run that has already finished. After a rerun it now waits for the run to start again, then watches it, and it no longer needs the run's attempt number (older GitHub CLI versions do not offer it).
+- **Release script**: "did not start" is only reported while the run has never been seen. A failed GitHub call is retried instead of being taken for "no run".
+- **Release script**: jobs that wait for a runner on GitHub's side are said so, and the wait limit is now 60 minutes.
+
 ## 0.2.17
 
 - **Fix:** running `scripts/apply-update.sh --release FILE` again after a stop could say "the patch does not apply" even though it was already applied, in a clone with a long history. The check for an already applied patch could be cut short by the shell and read as "not found". It now reads the history first, and a test with a long history covers it.

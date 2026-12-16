@@ -7,7 +7,7 @@
 #   scripts/release.sh --dry-run [...]       every check, including the real read-only gh queries; changes nothing
 #   scripts/release.sh --resume              finish a release whose Release workflow failed: reruns it up to twice, but only when GitHub itself failed
 # Safe to run again after ANY stop (CI failed, no network, Ctrl-C): every section looks at what is already done and skips it.
-# Needs git, node and the GitHub CLI signed in (gh auth login). Tuning for tests: POSTERN_POLL (10 s), POSTERN_CI_APPEAR (180 s), POSTERN_CI_TIMEOUT (1800 s).
+# Needs git, node and the GitHub CLI signed in (gh auth login). Tuning for tests: POSTERN_POLL (10 s), POSTERN_CI_APPEAR (180 s), POSTERN_CI_TIMEOUT (3600 s).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UI_NAME=postern
@@ -19,31 +19,47 @@ for a in "$@"; do case "$a" in
   patch|minor|major) BUMP=$a ;;
   *) [[ $a =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && BUMP=$a || die "Unknown argument '$a'. Use: scripts/release.sh [patch|minor|major|X.Y.Z] [--dry-run] [--resume]" ;;
 esac; done
-POLL=${POSTERN_POLL:-10}; APPEAR=${POSTERN_CI_APPEAR:-180}; TIMEOUT=${POSTERN_CI_TIMEOUT:-1800}
+POLL=${POSTERN_POLL:-10}; APPEAR=${POSTERN_CI_APPEAR:-180}; TIMEOUT=${POSTERN_CI_TIMEOUT:-3600}
 cd "$HERE/.."
 pkgver() { node -p "require('./package.json').version"; }
 remote_tag() { git ls-remote --tags origin "refs/tags/v$1" "refs/tags/v$1^{}" 2>/dev/null | awk '{print $1}' | tail -n 1; }   # commit the tag points at on GitHub, or nothing
 would() { if (( DRY )); then ui_info "would: $*"; return 0; fi; return 1; }
 
 # watch_run WORKFLOW LABEL FIND-ARGS...: wait for a run of that workflow to finish. Sets RUN ST CON. Shows "jobs finished n/total" (a real count).
-# An unfinished status that is older than MINATT (a rerun that has not started yet) is not accepted as the end.
-MINATT=1; HINT=""
+# "Did not start" counts only until the run has been seen once. A gh call that fails is retried, never taken as "no run".
+HINT=""
+gh_latest() { local out; out=$(gh run list --workflow "$1" "${@:2}" --limit 5 --json databaseId,status,conclusion -q '.[] | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null) || return 1; printf '%s\n' "${out%%$'\n'*}"; }
 watch_run() {
-  local wf=$1 label=$2; shift 2; local t0=$SECONDS line total fin pct det att
+  local wf=$1 label=$2; shift 2; local t0=$SECONDS line total fin pct det queued seen=0 told=0
   RUN=""; ST=""; CON=""
   while :; do
-    line=$(gh run list --workflow "$wf" "$@" --limit 5 --json databaseId,status,conclusion -q '.[] | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null | head -n 1 || true)
+    if ! line=$(gh_latest "$wf" "$@"); then line="__gh_failed__"; fi
+    if [[ $line == __gh_failed__ ]]; then
+      (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label: GitHub did not answer for $(ui_dur "$TIMEOUT"). Run this script again to keep waiting.${HINT:+$'\n'$HINT}"; }
+      ui_wait "$POLL" "$label" "" "waiting for GitHub to answer" "$t0"; continue
+    fi
     if [[ -z $line ]]; then
-      (( SECONDS - t0 > APPEAR )) && { ui_live_end; die "$label did not start within $(ui_dur "$APPEAR"). Check the Actions page (a path filter or a disabled workflow can cause this), then run this script again.${HINT:+$'\n'$HINT}"; }
+      (( ! seen )) && (( SECONDS - t0 > APPEAR )) && { ui_live_end; die "$label did not start within $(ui_dur "$APPEAR"). Check the Actions page (a path filter or a disabled workflow can cause this), then run this script again.${HINT:+$'\n'$HINT}"; }
+      (( seen )) && (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label is still running after $(ui_dur "$TIMEOUT"). Run this script again to keep waiting.${HINT:+$'\n'$HINT}"; }
       ui_wait "$POLL" "$label" "" "waiting for it to start" "$t0"; continue
     fi
-    read -r RUN ST CON <<<"$line"
-    att=$(gh run view "$RUN" --json attempt -q '.attempt' 2>/dev/null || echo 1); [[ $att =~ ^[0-9]+$ ]] || att=1
-    if [[ $ST == completed ]] && (( att >= MINATT )); then ui_live_end; return 0; fi
+    seen=1; read -r RUN ST CON <<<"$line"
+    if [[ $ST == completed ]]; then ui_live_end; return 0; fi
     total=$(gh run view "$RUN" --json jobs -q '.jobs | length' 2>/dev/null || echo 0); fin=$(gh run view "$RUN" --json jobs -q '[.jobs[] | select(.status == "completed")] | length' 2>/dev/null || echo 0)
-    pct=""; det="jobs starting"; if [[ $total =~ ^[0-9]+$ && $fin =~ ^[0-9]+$ ]] && (( total > 0 )) && [[ $ST != completed ]]; then pct=$(( fin * 100 / total )); det="$fin/$total jobs finished"; fi
-    (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label is still running after $(ui_dur "$TIMEOUT"). Run this script again to keep waiting.${HINT:+$'\n'$HINT}"; }
+    queued=$(gh run view "$RUN" --json jobs -q '[.jobs[] | select(.status == "queued")] | length' 2>/dev/null || echo 0); [[ $queued =~ ^[0-9]+$ ]] || queued=0
+    pct=""; det="jobs starting"; if [[ $total =~ ^[0-9]+$ && $fin =~ ^[0-9]+$ ]] && (( total > 0 )); then pct=$(( fin * 100 / total )); det="$fin/$total jobs finished"; fi
+    if (( queued > 0 )); then det="$det · $queued waiting for a runner"; (( told )) || { ui_live_end; ui_info "$queued job(s) are waiting for a runner on GitHub's side: nothing is wrong, it only needs time"; told=1; }; fi
+    (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label is still running after $(ui_dur "$TIMEOUT")$( ((queued > 0)) && echo " ($queued job(s) still waiting for a runner on GitHub's side)"). Run this script again to keep waiting.${HINT:+$'\n'$HINT}"; }
     ui_wait "$POLL" "$label" "$pct" "$det" "$t0"
+  done
+}
+# after "gh run rerun": the run keeps its old finished status for a moment. Wait until it is running again, so that old status is not read as the end.
+wait_rerun_started() {
+  local t0=$SECONDS line st
+  while :; do
+    if line=$(gh_latest release.yml --branch "v$VER") && [[ -n $line ]]; then read -r _ st _ <<<"$line"; [[ $st != completed ]] && return 0; fi
+    (( SECONDS - t0 > APPEAR )) && die "The rerun did not start within $(ui_dur "$APPEAR"). Look at the run: gh run view $RUN$'\n'Then run scripts/release.sh --resume again."
+    ui_wait "$POLL" "Release" "" "waiting for the rerun to start" "$t0"
   done
 }
 failed_jobs() { gh run view "$1" --json jobs -q '.jobs[] | select(.conclusion == "failure") | .name' 2>/dev/null | paste -sd, - || true; }
@@ -164,9 +180,9 @@ while :; do
   fi
   (( RERUNS < 2 )) || die "The Release workflow was rerun twice and GitHub failed it again ('$CON'). Look at the run before trying again: gh run view $RUN"
   RERUNS=$(( RERUNS + 1 ))
-  MINATT=$(( $(gh run view "$RUN" --json attempt -q '.attempt' 2>/dev/null || echo 1) + 1 ))
   ui_warn "GitHub failed the Release run ('$CON'): rerunning the failed jobs ($RERUNS of 2)"
   gh run rerun "$RUN" --failed >/dev/null 2>&1 || die "Could not start the rerun (gh run rerun $RUN --failed failed)."
+  wait_rerun_started
 done
 ui_finished "Release v$VER is published" $(( SECONDS - t0 ))
 ui_done "Postern $VER is released"
