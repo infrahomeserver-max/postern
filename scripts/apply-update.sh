@@ -51,7 +51,7 @@ ui_ok "$C_M$OLD$C_0 → $C_M$NEW$C_0 · $(git log -1 --format=%s | cut -c1-60)"
 if (( TEST )); then
   ui_step "Checking"
   ui_run "Installing packages" npm-ci 40 npm ci --silent --no-audit --no-fund || die "npm ci failed (output above). The patch is applied locally but not pushed: git reset --hard @{u} undoes it."
-  ui_run "Running the tests" tests 25 node --test tests/ || die "The tests failed (output above). The patch is applied locally but not pushed: git reset --hard @{u} undoes it."
+  ui_run "Running the tests" tests 25 node --test tests/*.test.mjs || die "The tests failed (output above). The patch is applied locally but not pushed: git reset --hard @{u} undoes it."
   if (( RELEASE )); then ui_run "Building the app" build 20 npm run build --silent || die "The build failed (output above). Nothing is pushed."; fi
 fi
 

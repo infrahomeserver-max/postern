@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const SCRIPTS = new URL('../scripts/', import.meta.url).pathname;
-const sh = (cmd, cwd, env = {}) => spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', ...env } });
+const { NODE_TEST_CONTEXT, ...CLEAN_ENV } = process.env; // inside `node --test` this variable would make a nested `node --test` skip the real run
+const sh = (cmd, cwd, env = {}) => spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8', env: { ...CLEAN_ENV, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', ...env } });
 const lockOf = (v) => JSON.stringify({ name: 'postern', version: v, lockfileVersion: 3, packages: { '': { name: 'postern', version: v } } }, null, 2) + '\n';
 
 function scratch(v = '0.2.9') {
@@ -189,4 +190,16 @@ test('apply-update.sh --release --dry-run applies locally, then checks the relea
   const s = scratch('0.2.9'); const p = s.patchFor('0.2.10'); s.seq(['completed success 3 3']); const origin = sh('git -C "$ORIGIN" rev-parse main', s.d, s.env).stdout;
   const r = s.run(`scripts/apply-update.sh --release --dry-run "${p}"`); assert.equal(r.status, 0, out(r)); assert.match(r.stdout, /git reset --hard @\{u\}/); assert.match(r.stdout, /Dry run finished/);
   assert.equal(sh('git -C "$ORIGIN" rev-parse main', s.d, s.env).stdout, origin); assert.equal(s.tags(), '');
+});
+
+test('the unit tests really run before anything is pushed: a failing test stops --release and plain --test', () => {
+  const s = scratch('0.2.9'); const p = s.patchFor('0.2.10'); s.seq(['completed success 3 3']);
+  // a patch that also adds a failing test
+  const dev = join(s.d, 'dev'); writeFileSync(join(dev, 'tests', 'bad.test.mjs'), "import {test} from 'node:test'; test('bad', () => { throw new Error('boom'); });\n");
+  sh('git add -A && git commit -q --amend --no-edit', dev, s.env); const bad = join(s.d, 'postern-0.2.10.patch'); sh(`git format-patch -1 --stdout > "${bad}"`, dev, s.env);
+  for (const flags of ['--release', '--test']) {
+    const r = s.run(`scripts/apply-update.sh ${flags} "${bad}"`); assert.notEqual(r.status, 0, flags); assert.match(out(r), /tests failed/); assert.equal(s.tags(), '');
+    assert.equal(s.run('git rev-list --count origin/main..HEAD').stdout.trim(), '1', 'applied locally only'); sh('git reset -q --hard origin/main', s.work, s.env);
+  }
+  assert.ok(p);
 });

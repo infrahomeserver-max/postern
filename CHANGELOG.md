@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.16
+
+- **Fix:** `scripts/apply-update.sh --test` and `--release` ran the unit tests with a command that Node 22 does not accept for a directory ("Cannot find module …/tests"), so they stopped before pushing. They now run the same test files as `npm test`. The tests for these scripts now run in a clean environment, so they would have caught this, and a new test checks that a failing unit test stops the push.
+
 ## 0.2.15
 
 - **Echo the request.** A route whose body is `{{echo}}` answers with the whole request as JSON: method, path, query, headers (including `Authorization`), body and the decoded bearer token. The route editor has an **Echo the request** button that sets it up. Use it to see exactly what another system sent. Mock keys, cookies and proxy credentials show as `••••`.
