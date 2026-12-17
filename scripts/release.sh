@@ -12,6 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UI_NAME=postern
 source "$HERE/ui.sh"
+NL=$'\n'   # inside "double quotes" $'\n' stays literal, ${NL} is a real line break
 BUMP=""; DRY=0; RESUME=0
 for a in "$@"; do case "$a" in
   -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
@@ -28,19 +29,19 @@ would() { if (( DRY )); then ui_info "would: $*"; return 0; fi; return 1; }
 # watch_run WORKFLOW LABEL FIND-ARGS...: wait for a run of that workflow to finish. Sets RUN ST CON. Shows "jobs finished n/total" (a real count).
 # "Did not start" counts only until the run has been seen once. A gh call that fails is retried, never taken as "no run".
 HINT=""
-gh_latest() { local out; out=$(gh run list --workflow "$1" "${@:2}" --limit 5 --json databaseId,status,conclusion -q '.[] | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null) || return 1; printf '%s\n' "${out%%$'\n'*}"; }
+gh_latest() { local out; out=$(gh run list --workflow "$1" "${@:2}" --limit 5 --json databaseId,status,conclusion -q '.[] | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null) || return 1; printf '%s\n' "${out%%${NL}*}"; }
 watch_run() {
   local wf=$1 label=$2; shift 2; local t0=$SECONDS line total fin pct det queued seen=0 told=0
   RUN=""; ST=""; CON=""
   while :; do
     if ! line=$(gh_latest "$wf" "$@"); then line="__gh_failed__"; fi
     if [[ $line == __gh_failed__ ]]; then
-      (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label: GitHub did not answer for $(ui_dur "$TIMEOUT"). Run this script again to keep waiting.${HINT:+$'\n'$HINT}"; }
+      (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label: GitHub did not answer for $(ui_dur "$TIMEOUT"). Run this script again to keep waiting.${HINT:+${NL}$HINT}"; }
       ui_wait "$POLL" "$label" "" "waiting for GitHub to answer" "$t0"; continue
     fi
     if [[ -z $line ]]; then
-      (( ! seen )) && (( SECONDS - t0 > APPEAR )) && { ui_live_end; die "$label did not start within $(ui_dur "$APPEAR"). Check the Actions page (a path filter or a disabled workflow can cause this), then run this script again.${HINT:+$'\n'$HINT}"; }
-      (( seen )) && (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label is still running after $(ui_dur "$TIMEOUT"). Run this script again to keep waiting.${HINT:+$'\n'$HINT}"; }
+      (( ! seen )) && (( SECONDS - t0 > APPEAR )) && { ui_live_end; die "$label did not start within $(ui_dur "$APPEAR"). Check the Actions page (a path filter or a disabled workflow can cause this), then run this script again.${HINT:+${NL}$HINT}"; }
+      (( seen )) && (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label is still running after $(ui_dur "$TIMEOUT"). Run this script again to keep waiting.${HINT:+${NL}$HINT}"; }
       ui_wait "$POLL" "$label" "" "waiting for it to start" "$t0"; continue
     fi
     seen=1; read -r RUN ST CON <<<"$line"
@@ -49,7 +50,7 @@ watch_run() {
     queued=$(gh run view "$RUN" --json jobs -q '[.jobs[] | select(.status == "queued")] | length' 2>/dev/null || echo 0); [[ $queued =~ ^[0-9]+$ ]] || queued=0
     pct=""; det="jobs starting"; if [[ $total =~ ^[0-9]+$ && $fin =~ ^[0-9]+$ ]] && (( total > 0 )); then pct=$(( fin * 100 / total )); det="$fin/$total jobs finished"; fi
     if (( queued > 0 )); then det="$det · $queued waiting for a runner"; (( told )) || { ui_live_end; ui_info "$queued job(s) are waiting for a runner on GitHub's side: nothing is wrong, it only needs time"; told=1; }; fi
-    (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label is still running after $(ui_dur "$TIMEOUT")$( ((queued > 0)) && echo " ($queued job(s) still waiting for a runner on GitHub's side)"). Run this script again to keep waiting.${HINT:+$'\n'$HINT}"; }
+    (( SECONDS - t0 > TIMEOUT )) && { ui_live_end; die "$label is still running after $(ui_dur "$TIMEOUT")$( ((queued > 0)) && echo " ($queued job(s) still waiting for a runner on GitHub's side)"). Run this script again to keep waiting.${HINT:+${NL}$HINT}"; }
     ui_wait "$POLL" "$label" "$pct" "$det" "$t0"
   done
 }
@@ -58,7 +59,7 @@ wait_rerun_started() {
   local t0=$SECONDS line st
   while :; do
     if line=$(gh_latest release.yml --branch "v$VER") && [[ -n $line ]]; then read -r _ st _ <<<"$line"; [[ $st != completed ]] && return 0; fi
-    (( SECONDS - t0 > APPEAR )) && die "The rerun did not start within $(ui_dur "$APPEAR"). Look at the run: gh run view $RUN$'\n'Then run scripts/release.sh --resume again."
+    (( SECONDS - t0 > APPEAR )) && die "The rerun did not start within $(ui_dur "$APPEAR"). Look at the run: gh run view $RUN${NL}Then run scripts/release.sh --resume again."
     ui_wait "$POLL" "Release" "" "waiting for the rerun to start" "$t0"
   done
 }
@@ -136,7 +137,7 @@ else
   HINT="Nothing was tagged."; watch_run ci.yml "CI" --commit "$SHA"
   if [[ $CON == success ]]; then ui_finished "CI is green on $SHORT" $(( SECONDS - t0 ))
   else BAD=$(failed_jobs "$RUN")
-    die "CI ended with '$CON' on $SHORT${BAD:+ (failed: $BAD)}. Nothing was tagged.$'\n'See: gh run view $RUN --log-failed$'\n'Fix it, push, then run scripts/release.sh again."
+    die "CI ended with '$CON' on $SHORT${BAD:+ (failed: $BAD)}. Nothing was tagged.${NL}See: gh run view $RUN --log-failed${NL}Fix it, push, then run scripts/release.sh again."
   fi
 fi
 
@@ -173,10 +174,10 @@ while :; do
   [[ $CON == success ]] && break
   REAL=$(real_failures "$RUN"); BAD=$(failed_jobs "$RUN")
   if (( REAL > 0 )); then
-    die "The Release workflow failed in a step of its own (${BAD:-a job}): a test, the build or a check. Running it again would fail the same way.$'\n'See: gh run view $RUN --log-failed$'\n'Fix it and release a new patch version. The tag v$VER stays; v$VER is not published."
+    die "The Release workflow failed in a step of its own (${BAD:-a job}): a test, the build or a check. Running it again would fail the same way.${NL}See: gh run view $RUN --log-failed${NL}Fix it and release a new patch version. The tag v$VER stays; v$VER is not published."
   fi
   if (( ! RESUME )); then
-    die "The Release workflow ended with '$CON' but no step of ours failed: GitHub itself failed (a lost runner or a cancelled job).$'\n'Run: scripts/release.sh --resume   (it reruns the failed jobs, at most twice)"
+    die "The Release workflow ended with '$CON' but no step of ours failed: GitHub itself failed (a lost runner or a cancelled job).${NL}Run: scripts/release.sh --resume   (it reruns the failed jobs, at most twice)"
   fi
   (( RERUNS < 2 )) || die "The Release workflow was rerun twice and GitHub failed it again ('$CON'). Look at the run before trying again: gh run view $RUN"
   RERUNS=$(( RERUNS + 1 ))

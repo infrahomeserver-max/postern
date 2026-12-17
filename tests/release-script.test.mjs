@@ -162,7 +162,7 @@ test('gh not signed in: stops in the first section, before anything changes', ()
 
 test('Release workflow: a real failed step stops and is never rerun, even with --resume', () => {
   const s = scratch('0.2.9'); s.seq(['completed success 3 3']); s.rel(['completed failure 2 2 1 1']);
-  let r = s.run('scripts/release.sh'); assert.notEqual(r.status, 0); assert.match(out(r), /step of its own/); assert.equal(s.tags(), 'v0.2.9');
+  let r = s.run('scripts/release.sh'); assert.notEqual(r.status, 0); assert.match(out(r), /step of its own/); assert.equal(s.tags(), 'v0.2.9'); assert.doesNotMatch(out(r), /\$'/, 'no literal $\'\\n\' in a message'); assert.match(out(r), /step of its own[^\n]*\n\s+See: gh run view/);
   s.rel(['completed failure 2 2 1 1']); r = s.run('scripts/release.sh --resume'); assert.notEqual(r.status, 0); assert.match(out(r), /step of its own/); assert.doesNotMatch(s.log('ghlog'), /rerun/);
 });
 

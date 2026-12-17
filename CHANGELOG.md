@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.20
+- **Fix:** the shell test of the desktop build (it runs in the Release workflow) did not know the new `restartNow` bridge function, so the 0.2.19 release stopped there and was not published. 0.2.20 carries the same change with the test updated. A new unit test compares the bridge in `electron/preload.cjs` with that list, so this cannot be found out at the very end of a release again.
+- **Release script:** its stop messages showed a literal `$'\n'` instead of a line break.
+
 ## 0.2.19
 - **Updates (desktop app):** after an update is installed, Settings > About (and the status bar) now say "Postern X is installed. Restarting in N s…" with a **Restart now** button. The separate "Postern X is installed" window is gone. The app restarts by itself when the countdown ends.
 
