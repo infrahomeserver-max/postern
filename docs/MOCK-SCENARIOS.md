@@ -23,3 +23,15 @@ Tick **Paging**, pick **Offset and limit** (`?offset=100&limit=100`) or **Page n
 ## Making a mock from a sample
 
 Paste a real response in New → From a sample response (or press **Mock this response** in Requests). Check each field's type, choose the number of records, and create. Fake-data values you can also type by hand in any body: `{{$name}}` (optionally `{{$name english}}`, `spanish`, `french`, `japanese`, `indian`; `mixed` picks one language per name; names, e-mails, cities and phone numbers follow the language), `{{$firstName}}`, `{{$lastName}}`, `{{$email}}`, `{{$company}}`, `{{$city}}`, `{{$phone}}`, `{{$date 2025-01-01 2025-12-31}}`, `{{$amount 10 5000 2}}`, `{{$int 1 99}}`, `{{$pick Open|Closed}}`, `{{$guid}}`. Inside `{{#each records}}…{{/each}}`, `{{@n}}`/`{{@n:6}}` is the record number and `{{@comma}}` is a comma except after the last record. Tick **Same data every call** to get identical results each time.
+
+## Field rules (optional)
+
+A sample shows what a response looks like, not which fields are required. **Field rules** let you say so, per field, and only where you know it. Everything starts as “none”.
+
+- **On the sample screen** tick **Use field rules**. Each field gets a **Data type** (Any by default), **Required**, **Null ok** (the field may be null or empty) and **Min** / **Max** length. **Suggest from the sample** fills in what the values suggest: the type, Required for a field that was in every record, Null ok for a field that was ever empty. The “In sample” column (for example `2/3`) shows how often a field appeared. You decide; a sample cannot prove a field is required.
+- **On a route** the **Field rules** button opens the rules saved with it. You can also create them there from a pasted sample, for a route made by hand. Only field names and your rules are saved, never the sample's values.
+- **In the fake data** a length range limits names, e-mails, text and similar fields, **Null ok** makes a field empty about one time in five, and a changed data type changes what is generated. IDs with a prefix, dates and amounts keep their own format. Fields that were only in some of the sample's records are in every generated record.
+- **Check a response**: paste a real response in the rules window. It lists each problem: missing (required), empty (required but not null ok), wrong type, too long, too short, and fields that have no rule. The check happens in the page; nothing is sent anywhere. Dates are checked as real calendar days, and a number written as text (`"1000"`) counts as a whole number.
+- **Copy as JSON Schema** (JSON samples) gives the rules to other tools. A number that the sample wrote as text stays text, with a pattern.
+
+You can use the same filters in any body by hand: `{{$name ~max=12}}` cuts to 12 characters, `{{$pick a|b ~min=8}}` pads to 8, `{{$name ~null=20}}` gives nothing (JSON `null`, an empty XML element) one time in five.

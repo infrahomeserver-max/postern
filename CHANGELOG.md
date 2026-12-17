@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.21
+- **Field rules (optional):** on the "From a sample" screen and on every route (Field rules button) you can say what each field may look like: data type, Required, Null ok, minimum and maximum length. Everything starts as "none"; "Suggest from the sample" fills in what the values suggest, and the "In sample" column shows how often a field appeared. Rules are saved with the route (field names and rules only, never the sample's values).
+- **Check a response:** paste a real response and see what does not match the rules: missing, empty, wrong type, too long, too short, and fields without a rule. It runs in the page. **Copy as JSON Schema** hands the rules to other tools (JSON samples).
+- **Fake data follows the rules:** lengths, "sometimes empty" (Null ok) and a changed data type shape the generated records. New template filters work in any mock body: `~max=N`, `~min=N` and `~null=N`.
+- **Fix:** a field that appears in only some records of the sample (or a list that is empty in one record) is no longer lost; the generated records have every field.
+
 ## 0.2.20
 - **Fix:** the shell test of the desktop build (it runs in the Release workflow) did not know the new `restartNow` bridge function, so the 0.2.19 release stopped there and was not published. 0.2.20 carries the same change with the test updated. A new unit test compares the bridge in `electron/preload.cjs` with that list, so this cannot be found out at the very end of a release again.
 - **Release script:** its stop messages showed a literal `$'\n'` instead of a line break.

@@ -34,6 +34,15 @@ const dayToIso = (ms) => { const d = new Date(ms); return `${d.getUTCFullYear()}
 const isoToDay = (x, d) => { const t = Date.parse(String(x || '') + 'T00:00:00Z'); return Number.isFinite(t) ? t : d; };
 /** {{$fn arg arg}} helpers. rnd is the random source: seeded for repeatable data, crypto otherwise. */
 export function dynamic(k, rnd = cryptoRand) {
+  // Filters at the end of a token: ~min=N / ~max=N (length of the text) and ~null=N (N % of the calls give no value at all).
+  const f = {}; k = String(k).replace(/\s~(min|max|null)=(\d{1,5})/g, (_, a, n) => { f[a] = Number(n); return ''; });
+  if (f.null && rnd() * 100 < f.null) return null;
+  let v = String(dynamicBase(k, rnd));
+  if (f.min !== undefined && v.length < f.min) { const abc = 'abcdefghijklmnopqrstuvwxyz0123456789'; while (v.length < f.min) v += abc[Math.floor(rnd() * abc.length)]; }
+  if (f.max !== undefined) v = v.slice(0, f.max);
+  return v;
+}
+function dynamicBase(k, rnd) {
   const parts = k.trim().split(/\s+/); const fn = parts[0].replace(/^\$(random)?/i, '').toLowerCase(); const args = parts.slice(1);
   const region = regionOf(args[0]);
   switch (fn) {

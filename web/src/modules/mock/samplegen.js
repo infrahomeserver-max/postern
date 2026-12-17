@@ -6,6 +6,7 @@
 //   build(analysis, choices, opts)   -> { body, fields, stats, warnings, list }
 //   compareShapes(mockBody, realText)-> { missing, extra }
 import { dynamic, seeded } from '../../../../server/fakedata.js';
+import { inferType } from './rules.js';
 
 export const TYPES = [
   ['keep', 'Keep as is'], ['name', 'Full name'], ['firstName', 'First name'], ['lastName', 'Last name'], ['email', 'Email'], ['phone', 'Phone'],
@@ -119,6 +120,21 @@ export function maskAttrs(attrs, inList) {
 
 /* ---------------- JSON ---------------- */
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+/** One example record that has every field any of the records has (rows often differ: a field can be in only some of them). */
+function mergeVals(vs) {
+  const nn = vs.filter((v) => v !== undefined && v !== null);
+  if (!nn.length) return vs.some((v) => v === null) ? null : undefined;
+  if (nn.every(isObj)) { const out = {}; for (const o of nn) for (const k of Object.keys(o)) if (!(k in out)) out[k] = mergeVals(nn.map((x) => x[k])); return out; }
+  if (nn.every(Array.isArray)) { const items = nn.flat(); return items.length ? [mergeVals(items)] : []; }
+  return nn.find((x) => x !== '') ?? nn[0];
+}
+function mergeXml(els) {
+  if (els.length === 1) return els[0];
+  const groups = new Map();
+  for (const e of els) for (const k of e.kids) { const key = sk(k); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(k); }
+  const first = els[0]; const kids = [...groups.values()].map(mergeXml);
+  return { name: first.name, attrs: first.attrs, kids, text: els.find((e) => e.text)?.text || '', self: first.self && !kids.length };
+}
 function jsonLists(root) {
   const out = [];
   (function walk(v, p) {
@@ -206,8 +222,11 @@ export function build(an, choices = {}, opts = {}) {
   const listIndex = opts.listIndex ?? an.listIndex; const list = listIndex >= 0 ? an.lists[listIndex] : null;
   const fields = fieldsOf(an, listIndex).map((f) => {
     const auto = classify(f.key, f.values); const echo = /(^|\/)(Request_Criteria|Request_References|Response_Filter|Response_Group)(\[|\/|$)/.test(f.path || ''); const type = choices[f.id] || (echo && auto.type !== 'guid' ? 'keep' : auto.type);
-    const c = withOpts(type, auto, f.values);
-    return { ...f, auto: auto.type, type, c };
+    let c = withOpts(type, auto, f.values); let ftype = type;
+    const rule = opts.rules?.[f.id] || null;
+    // a data type the user changed in the field rules wins over the guess, unless they picked what the value becomes themselves
+    if (rule && !choices[f.id] && rule.type && rule.type !== inferType(f)) { const o = typeToC(rule.type, f); if (o) { c = o; ftype = o.type; } }
+    return { ...f, auto: auto.type, type: ftype, c, rule };
   });
   const byId = new Map(fields.map((f) => [f.id, f]));
   const warnings = []; let body;
@@ -217,7 +236,7 @@ export function build(an, choices = {}, opts = {}) {
     const arr = list ? arrayAt(an.tree, list.path) : null;
     const ser = (v, p, depth) => {
       const ind = '  '.repeat(depth);
-      if (list && v === arr) return `[\n{{#each records}}${emitJson(arr[0], true, 'row:', byId, fix, 0)}{{@comma}}\n{{/each}}${ind}]`;
+      if (list && v === arr) return `[\n{{#each records}}${emitJson(mergeVals(arr), true, 'row:', byId, fix, 0)}{{@comma}}\n{{/each}}${ind}]`;
       if (Array.isArray(v)) return v.length ? `[\n${v.slice(0, 1).map((x) => ind + '  ' + ser(x, p + '[]', depth + 1)).join(',\n')}\n${ind}]` : '[]';
       if (isObj(v)) { const ks = Object.keys(v); return ks.length ? `{\n${ks.map((k) => `${ind}  ${JSON.stringify(k)}: ${ser(v[k], p ? p + '.' + k : k, depth + 1)}`).join(',\n')}\n${ind}}` : '{}'; }
       return emitLeaf(v, byId.get('doc:' + p) || byId.get('row:' + p), false, fix);
@@ -227,7 +246,7 @@ export function build(an, choices = {}, opts = {}) {
     const skipSet = list ? new Set(list.els) : new Set();
     const ser = (n, p, depth) => {
       const ind = '  '.repeat(depth);
-      if (skipSet.has(n)) { if (n !== list.els[0]) return ''; const row = xmlRow(n, depth, byId, fix); return `{{#each records}}${row}{{/each}}`; }
+      if (skipSet.has(n)) { if (n !== list.els[0]) return ''; const row = xmlRow(mergeXml(list.els), depth, byId, fix); return `{{#each records}}${row}{{/each}}`; }
       const open = `<${n.name}${maskAttrs(n.attrs, false)}`;
       if (!n.kids.length) { if (n.self && !n.text) return `${ind}${open}/>`; const f = byId.get('doc:' + p); return `${ind}${open}>${leafX(n.text, f, false, fix)}</${n.name}>`; }
       const seen = new Set(); const kids = [];
@@ -248,14 +267,39 @@ export function build(an, choices = {}, opts = {}) {
   return out;
 }
 
+/** What a changed data type generates. */
+function typeToC(type, f) {
+  const ns = (f.values || []).filter((v) => /^-?\d+(\.\d+)?$/.test(v)).map(Number); const lo = ns.length ? Math.min(...ns) : 0, hi = ns.length ? Math.max(...ns) : 9999;
+  if (type === 'integer') return { type: 'int', lo: lo === hi ? 0 : Math.floor(lo), hi: lo === hi ? Math.max(9, Math.floor(hi * 2)) : Math.ceil(hi) };
+  if (type === 'decimal') return { type: 'amount', lo: lo === hi ? 0 : lo, hi: lo === hi ? Math.max(10, hi * 2) : hi, dec: 2 };
+  if (type === 'date') return { type: 'date', from: '2025-01-01', to: '2025-12-31' };
+  if (type === 'datetime') return { type: 'date', from: '2025-01-01', to: '2025-12-31', suffix: 'T09:30:00Z' };
+  if (type === 'boolean') return { type: 'pick', options: ['true', 'false'], bool: true };
+  if (type === 'text') return { type: 'text' };
+  return null;
+}
+const TEXT_TYPES = new Set(['name', 'firstName', 'lastName', 'email', 'phone', 'company', 'city', 'pick', 'text', 'guid']);
+const single = (tok) => /^\{\{\$[^{}]*\}\}$/.test(tok);
+/** Field rules in the generated template: length limits and "sometimes empty" as token filters (see server/fakedata.js). */
+function ruled(tok, f) {
+  const r = f.rule; if (!r || !tok || !single(tok)) return tok;
+  let add = '';
+  if (TEXT_TYPES.has(f.type) && !f.c?.bool) { if (r.min > 0) add += ` ~min=${r.min}`; if (r.max > 0) add += ` ~max=${r.max}`; }
+  if (r.nullable) add += ' ~null=20';
+  return add ? tok.replace(/\}\}$/, add + '}}') : tok;
+}
 function emitLeaf(v, f, inList, fix) {
-  const raw = v === null ? 'null' : String(v);
   if (!f) return JSON.stringify(v);
   const tot = fix(f); if (tot) return typeof v === 'number' ? tot : JSON.stringify(tot);
   if (typeof v === 'string' && v.includes('{{')) return JSON.stringify(tokenFor({ type: 'text' }, inList));
-  if (f.type === 'keep' || typeof v === 'boolean' || v === null) return JSON.stringify(v);
-  const tok = tokenFor(f.c, inList);
+  if (f.type === 'keep' || typeof v === 'boolean' || v === null || v === undefined) {
+    // kept values can still be "sometimes empty"
+    if (f.rule?.nullable && (typeof v === 'string' || typeof v === 'number') && !/[|{}~]/.test(String(v)) && String(v) !== '') { const tk = `{{$pick ${v} ~null=20}}`; return typeof v === 'number' ? tk : JSON.stringify(tk); }
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  const tok = ruled(tokenFor(f.c, inList), f);
   if (!tok) return JSON.stringify(v);
+  if (f.c?.bool) return tok;
   return typeof v === 'number' && NUMERIC.has(f.type) ? tok : JSON.stringify(tok);
 }
 function emitJson(v, inList, prefix, byId, fix, depth = 0) {
@@ -270,9 +314,10 @@ function emitJson(v, inList, prefix, byId, fix, depth = 0) {
 }
 function leafX(text, f, inList, fix) {
   if (text.includes('{{')) return tokenFor({ type: 'text' }, inList);
+  if (f && f.type === 'keep' && f.rule?.nullable && text !== '' && !/[|{}~]/.test(text)) return `{{$pick ${text} ~null=20}}`;
   if (!f || f.type === 'keep' || text === '') return text;
   const tot = fix(f); if (tot) return tot;
-  return tokenFor(f.c, inList) ?? text;
+  const tk = tokenFor(f.c, inList); return tk === null ? text : ruled(tk, f);
 }
 function xmlRow(n, depth, byId, fix) {
   const walk = (e, p, d) => {
@@ -289,7 +334,7 @@ function xmlRow(n, depth, byId, fix) {
 /* ---------------- preview values: what a call would return ---------------- */
 export function previewValue(token, seedText = 'preview') {
   const rnd = seeded(seedText);
-  return String(token).replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => (k.startsWith('$') ? dynamic(k, rnd) : /^@n(:\d+)?$/.test(k) ? String(1).padStart(Number(k.split(':')[1]) || 0, '0') : /^page\./.test(k) ? '10' : ''));
+  return String(token).replace(/\s~null=\d+/g, '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => (k.startsWith('$') ? dynamic(k, rnd) : /^@n(:\d+)?$/.test(k) ? String(1).padStart(Number(k.split(':')[1]) || 0, '0') : /^page\./.test(k) ? '10' : ''));
 }
 /** Fill a template with sample values so its shape can be read: one record per list, tokens replaced. */
 export function fillTemplate(tpl) {

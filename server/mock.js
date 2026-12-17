@@ -77,6 +77,20 @@ export function checkMockDoc(data, uid, id, { onConflict = 'fail' } = {}) {
    per call, by a condition on the request, or as the route's active scenario. Paging repeats {{#each records}}...{{/each}}. */
 const WHEN_SRC = ['query', 'header', 'body', 'xml', 'param'], WHEN_OP = ['equals', 'not', 'contains', 'exists', 'missing'];
 const clampInt = (v, lo, hi, d) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+/* ---- field rules (0.2.21): what the sample's fields should look like; checked in the web app, kept with the route ---- */
+const RULE_TYPES = ['text', 'integer', 'decimal', 'boolean', 'date', 'datetime'];
+function cleanSchema(s) {
+  if (!s || typeof s !== 'object' || !Array.isArray(s.fields) || !s.fields.length) return null;
+  if (s.fields.length > 500) throw httpError(400, 'At most 500 field rules per route');
+  const len = (v) => (v === null || v === undefined || v === '' ? null : clampInt(v, 0, 100000, 0));
+  return {
+    v: 1, kind: s.kind === 'xml' ? 'xml' : 'json', list: s.list && typeof s.list === 'object' ? { name: String(s.list.name || '').slice(0, 80), path: String(s.list.path || '').slice(0, 300) } : null,
+    fields: s.fields.map((f) => ({
+      id: String(f?.id ?? '').slice(0, 300), path: String(f?.path ?? '').slice(0, 300), key: String(f?.key ?? '').slice(0, 120), group: String(f?.group ?? '').slice(0, 40),
+      type: RULE_TYPES.includes(f?.type) ? f.type : '', quoted: f?.quoted === true, required: f?.required === true, nullable: f?.nullable === true, min: len(f?.min), max: len(f?.max),
+    })).filter((f) => f.path),
+  };
+}
 function cleanRoute(rt) {
   if (!rt || typeof rt !== 'object') return rt;
   const out = { ...rt };
@@ -92,6 +106,7 @@ function cleanRoute(rt) {
         body: String(sc.body ?? '').slice(0, 1_000_000), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when };
     });
   }
+  if (rt.schema !== undefined) { const sc = cleanSchema(rt.schema); if (sc) out.schema = sc; else delete out.schema; }
   if (rt.repeatable !== undefined) out.repeatable = rt.repeatable === true;
   if (rt.activeScenario !== undefined) out.activeScenario = String(rt.activeScenario || '').slice(0, 60);
   if (rt.paging !== undefined && rt.paging !== null) {
@@ -194,9 +209,11 @@ export function decodeJwt(auth) {
     return out;
   } catch { return { present: true, valid: false, verified: false, note: 'Looks like a bearer token but is not a readable JWT.' }; }
 }
+const NUL = '\uE000'; // a ~null=N token that came up empty: becomes null (JSON) or nothing (XML, text)
 function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodies valid when values contain quotes / markup
-  return String(tpl ?? '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => {
+  const out = String(tpl ?? '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => {
     let v = k.startsWith('$') ? dynamic(k, ctx.__rnd) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
+    if (v === null && k.startsWith('$')) return NUL;
     if (v === undefined || v === null) return '';
     if (k === 'echo' && typeof v === 'object') { const j = JSON.stringify(v, null, 2); return mode === 'xml' ? escXml(j) : j; } // the whole request as JSON: use it alone as the body
     if (typeof v === 'object') v = JSON.stringify(v);
@@ -205,6 +222,8 @@ function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodi
     if (mode === 'xml') return k.startsWith('xml.') ? v : escXml(v); // xml.* values are copied from the request as-is (already escaped)
     return v;
   });
+  if (!out.includes(NUL)) return out;
+  return (mode === 'json' ? out.replace(/"\uE000"/g, 'null').replace(/([:[,]\s*)\uE000(?=\s*[,}\]])/g, '$1null') : out).replace(/\uE000/g, '');
 }
 /** Fills a body: {{#each records}}…{{/each}} is repeated for this page (its own random source per record, so a repeatable route gives the same record n every time), then the rest is rendered once. */
 function renderBody(tpl, ctx, mode, page, seedBase) {
