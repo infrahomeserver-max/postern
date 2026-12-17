@@ -162,7 +162,7 @@ async function checkForUpdates(manual) {
   if (!self) { openExternal(rel.notesUrl); return { status: 'available', version: rel.version }; }
   return installUpdate(rel);
 }
-let updAbort = null;
+let updAbort = null; let restartNow = null;
 async function installUpdate(rel) {
   updating = true; const parent = win || undefined; let pkg; const version = rel.version; updAbort = new AbortController();
   const progress = (f, done = 0, total = 0, bps = 0) => { try { win.setProgressBar(f); win.setTitle(`Postern - downloading update ${Math.round(f * 100)}%`); } catch { /* window gone */ } setUpdState({ phase: f >= 1 ? 'verifying' : 'downloading', version, pct: Math.round(f * 100), mb: Math.round(done / 1048576), totalMb: Math.round(total / 1048576), mbps: Math.round(bps / 104857.6) / 10 }); };
@@ -184,9 +184,16 @@ async function installUpdate(rel) {
       return { status: 'failed', error: upd.explainInstall(res) };
     }
     fs.rmSync(pkg.dir, { recursive: true, force: true });
-    setUpdState({ phase: 'installed', version });
-    await dialog.showMessageBox(parent, { type: 'info', message: `Postern ${version} is installed`, detail: 'Postern will restart now.', buttons: ['Restart'] });
-    if (!process.env.POSTERN_UPDATE_DRYRUN) { quitting = true; stopServer(); app.relaunch(); app.exit(0); }
+    // The answer is shown inside the app (Settings > About and the status bar): "installed", a Restart now button and a countdown. No separate window.
+    const live = !!win && !win.isDestroyed(); let left = 15; setUpdState({ phase: 'installed', version, restartIn: live ? left : 0 });
+    if (!process.env.POSTERN_UPDATE_DRYRUN) {
+      if (live) await new Promise((resolve) => {
+        const t = setInterval(() => { left -= 1; if (left <= 0) go(); else setUpdState({ phase: 'installed', version, restartIn: left }); }, 1000);
+        const go = () => { clearInterval(t); resolve(); }; restartNow = go;   // the Restart now button, or the countdown reaching 0
+      });
+      restartNow = null; setUpdState({ phase: 'installed', version, restartIn: 0 });
+      quitting = true; stopServer(); app.relaunch(); app.exit(0);
+    }
     return { status: 'installed', version };
   } catch (e) {
     if (e && e.cancelled) { reset(); setUpdState({ phase: 'cancelled', version }); return { status: 'cancelled', version }; }
@@ -269,6 +276,7 @@ app.whenReady().then(async () => {
     return { ok: true };
   });
   ipcMain.handle('postern:update-get-state', (e) => (win && e.sender === win.webContents ? updState : null));
+  ipcMain.handle('postern:update-restart', (e) => { if (!win || e.sender !== win.webContents || !restartNow) return false; restartNow(); return true; });
   ipcMain.handle('postern:update-cancel', (e) => { if (!win || e.sender !== win.webContents) return false; if (updAbort && ['downloading', 'verifying'].includes(updState.phase)) { updAbort.abort(); return true; } return false; });
   ipcMain.handle('postern:update-check', async (e) => { if (!win || e.sender !== win.webContents) return null; return checkForUpdates(true); });
   ipcMain.handle('postern:shell-prefs', (e) => { if (!win || e.sender !== win.webContents) return null; const c = readConf(); return { autoLockMin: lockMinutes(), autoUpdate: c.autoUpdate !== false, canSelfUpdate: canSelf() }; });

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.19
+- **Updates (desktop app):** after an update is installed, Settings > About (and the status bar) now say "Postern X is installed. Restarting in N s…" with a **Restart now** button. The separate "Postern X is installed" window is gone. The app restarts by itself when the countdown ends.
+
 ## 0.2.18
 - **Release script**: it no longer waits until its time limit for a run that has already finished. After a rerun it now waits for the run to start again, then watches it, and it no longer needs the run's attempt number (older GitHub CLI versions do not offer it).
 - **Release script**: "did not start" is only reported while the run has never been seen. A failed GitHub call is retried instead of being taken for "no run".
