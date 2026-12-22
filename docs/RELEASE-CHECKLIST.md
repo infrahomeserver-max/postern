@@ -13,7 +13,7 @@ Run through this before announcing a release. The Linux desktop build is tested 
 - [ ] Ubuntu: `curl -fsSL .../install.sh | bash -s -- --purge` installs, the progress bar behaves, `postern` starts, sign-up works.
 
 ## In-app update (Ubuntu, needs the previous release installed from its .deb)
-- [ ] Install the previous version, open Help → Check for updates: the dialog offers the new version with an **Install update** button.
+- [ ] Install the previous version, open Help → Check for updates: Settings → About & updates opens and its card offers the new version with an **Install update** button (a blue dot is on Settings; no separate window).
 - [ ] Choose Install update: the system password prompt appears, the package installs, Postern restarts on the new version (Help → About shows it) and your data is still there.
 - [ ] Cancel the password prompt once: the dialog says nothing was installed and shows the `sudo apt install` command; the app keeps working.
 - [ ] Settings → About & updates → Check for updates says you are on the latest version afterwards.
@@ -27,7 +27,7 @@ Run through this before announcing a release. The Linux desktop build is tested 
 
 ## Windows 10/11
 - [ ] Run the installer `.exe` (SmartScreen: More info → Run anyway). Start menu entry appears; the app opens to sign-in.
-- [ ] Same checks as macOS (sign-up, menu bar, request, Workday-Mock ERP, quit leaves no `postern.exe`/`node.exe`). Help → Check for updates should open the download page (no self-update on Windows/macOS yet).
+- [ ] Same checks as macOS (sign-up, menu bar, request, Workday-Mock ERP, quit leaves no `postern.exe`/`node.exe`). Help → Check for updates should show the card with **Open download page** (no self-update on Windows/macOS yet).
 - [ ] The portable build runs from a folder without installing and leaves its data next to the profile folder only.
 - [ ] Windows Defender Firewall must not prompt for inbound access (the engine listens on 127.0.0.1 only; the mock port only opens to the network after you turn on Share on LAN, and then Windows may ask once).
 - [ ] Uninstall from Apps & features; data is kept unless you remove it yourself.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.22
+- **Update notice inside the app:** the "Update available" popup is gone. When a new version is found, a blue dot appears on **Settings** (with a soft two-note tone, once per version; switch it off in Settings → About & updates) and the new version shows as a card there with **Install update**, **Release notes** and **Skip this version**. The first click on Settings after a new version goes straight to that card.
+- **No more separate windows for updates:** "Postern is up to date", "Could not check", "Ready to install" and the failure messages are now shown as text in Settings → About & updates. The system password window is explained there before it appears. If the install fails, the card shows the `sudo apt install` command for the already-verified file with a Copy button.
+- The dot stays after a restart until the version is installed or skipped (the version found is remembered, so no network is needed to show it).
+
 ## 0.2.21
 - **Field rules (optional):** on the "From a sample" screen and on every route (Field rules button) you can say what each field may look like: data type, Required, Null ok, minimum and maximum length. Everything starts as "none"; "Suggest from the sample" fills in what the values suggest, and the "In sample" column shows how often a field appeared. Rules are saved with the route (field names and rules only, never the sample's values).
 - **Check a response:** paste a real response and see what does not match the rules: missing, empty, wrong type, too long, too short, and fields without a rule. It runs in the page. **Copy as JSON Schema** hands the rules to other tools (JSON samples).

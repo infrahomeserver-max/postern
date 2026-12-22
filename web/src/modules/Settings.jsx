@@ -8,7 +8,7 @@ import { PARTS, applyBackup, countText, downloadBackup, readBackupFile } from '.
 import { useUi, UI_DEFAULTS } from '../prefs.js';
 import PublicServer from './PublicServer.jsx';
 import Usage from './Usage.jsx';
-import { useUpdateState, UpdateProgress } from '../update.jsx';
+import { useUpdateState, UpdateProgress, UpdateCard, toneOn, chime } from '../update.jsx';
 
 const Card = ({ icon, title, children }) => (
   <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 20, marginBottom: 16 }}>
@@ -182,11 +182,11 @@ function InstallElsewhere() {
 }
 function About() {
   const shell = window.posternShell; const plat = /Mac/i.test(navigator.platform) ? '~/Library/Application Support/Postern' : /Win/i.test(navigator.platform) ? '%APPDATA%\\Postern' : '~/.local/share/postern';
-  const [pref, setPref] = useState(null); const [busy, setBusy] = useState(false); const [res, setRes] = useState(''); const upd = useUpdateState();
+  const [pref, setPref] = useState(null); const [busy, setBusy] = useState(false); const [res, setRes] = useState(''); const upd = useUpdateState(); const [tone, setTone] = useState(toneOn());
   useEffect(() => { shell?.getShellPrefs?.().then(setPref).catch(() => {}); }, []); // eslint-disable-line
   const check = async () => {
     setBusy(true); setRes('');
-    try { const r = await shell.checkUpdates(); setRes(!r ? '' : r.status === 'uptodate' ? 'You are on the latest version.' : r.status === 'available' ? `Version ${r.version} is available.` : r.status === 'installed' ? 'Updated.' : r.status === 'error' ? 'Could not reach GitHub.' : r.status === 'failed' ? 'The update was not installed.' : ''); }
+    try { const r = await shell.checkUpdates(); setRes(r?.status === 'skipped' ? `Version ${r.version} is available (you skipped it).` : ''); }
     catch { setRes('Could not check.'); } finally { setBusy(false); }
   };
   return (
@@ -194,9 +194,11 @@ function About() {
       <label>Version</label><b>{typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}</b>
       <label>Updates</label>
       {shell?.checkUpdates ? <div className="col" style={{ gap: 8 }}>
-        <div className="upd-box"><button className="btn" onClick={check} disabled={upd.active || (busy && !upd.text)}>{upd.active ? 'Updating…' : busy && !upd.text ? 'Checking…' : 'Check for updates'}</button>{upd.text ? <UpdateProgress st={upd} /> : res && <span className="muted" role="status">{res}</span>}</div>
+        {upd.phase === 'available' && <UpdateCard st={upd} current={typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''} />}
+        <div className="upd-box"><button className="btn" onClick={check} disabled={upd.active || upd.phase === 'installed' || busy}>{upd.active ? 'Updating…' : busy ? 'Checking…' : 'Check for updates'}</button>{upd.text && upd.phase !== 'available' ? <UpdateProgress st={upd} /> : res && <span className="muted" role="status">{res}</span>}</div>
         <Toggle label="Check automatically when Postern starts" hint="(at most once a day; it only contacts github.com)" checked={pref ? pref.autoUpdate : true} onChange={(autoUpdate) => { setPref({ ...(pref || {}), autoUpdate }); shell.setShellPrefs({ autoUpdate }); }} />
-        <span className="muted">{pref?.canSelfUpdate ? 'When a new version exists you can install it from the dialog: it is downloaded, checked against its SHA-256 and installed with your system package manager. Your data is kept.' : 'When a new version exists, the dialog opens its download page (this copy was not installed from the .deb, so it cannot update itself).'}</span>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><Toggle label="Soft tone when a new version is found" hint="(a blue dot also appears on Settings)" checked={tone} onChange={(v) => { setTone(v); try { localStorage.setItem('dh.updTone', v ? '1' : '0'); } catch { /* private mode */ } if (v) chime(); }} /></div>
+        <span className="muted">{pref?.canSelfUpdate ? 'A new version is installed from the card above: it is downloaded from GitHub, checked against its published SHA-256 and installed with your system package manager (you will be asked for your password). Your data is kept and Postern restarts afterwards.' : 'For a new version the card above opens its download page (this copy was not installed from the .deb, so it cannot update itself).'}</span>
       </div> : <span className="muted">Update by running the installer again: <code className="mono">curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash</code></span>}
       <label>Install elsewhere</label><InstallElsewhere />
       <label>Your data</label><span><code className="mono">{plat}</code> <span className="muted">(desktop and lite builds share it)</span></span>

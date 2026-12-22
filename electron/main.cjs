@@ -138,52 +138,58 @@ let updating = false;
 // What the update is doing right now, shown inside the app (Settings → About and the status bar). Text only.
 let updState = { phase: 'idle' };
 function setUpdState(st) { updState = { ...st }; try { if (win && !win.isDestroyed()) win.webContents.send('postern:update-state', updState); } catch { /* window gone */ } }
+// The newer version found by the last check. It is shown inside the app (a dot on Settings, a card in Settings > About), never in a separate window.
+let availRel = null; let stateTimer = null;
+const safeUrl = (u) => (typeof u === 'string' && u.startsWith('https://github.com/') ? u : `https://github.com/${upd.REPO}/releases`);
+function showAvailable(fresh) {
+  if (!availRel) { setUpdState({ phase: 'idle' }); return; }
+  const notes = String(availRel.notes || '').split('\n').filter((l) => l.trim() && !/CHANGELOG/i.test(l)).join('\n').slice(0, 1000);
+  setUpdState({ phase: 'available', version: availRel.version, notes, canSelf: canSelf(), fresh: !!fresh });
+}
+// After a short while a passing message ("up to date", "could not check", a failure) goes back to showing the available version, if there is one.
+function backToAvailable(ms) { clearTimeout(stateTimer); stateTimer = setTimeout(() => { if (!updating && ['uptodate', 'checkfailed', 'failed', 'cancelled'].includes(updState.phase)) showAvailable(false); }, ms); }
 async function checkForUpdates(manual) {
-  if (updating) return { status: 'busy' };
-  const parent = win || undefined; let rel;
+  if (updating) return { status: 'busy' }; let rel;
   try { rel = await upd.latest(updFetch, updBase); } catch (e) {
-    if (manual) await dialog.showMessageBox(parent, { type: 'warning', message: 'Could not check for updates', detail: `${e.message || e}\n\nYou can look at ${REPO}/releases yourself.`, buttons: ['OK'] });
+    if (manual) { setUpdState({ phase: 'checkfailed', message: String(e.message || e).split('\n')[0].slice(0, 160) }); backToAvailable(20000); }
     return { status: 'error', error: String(e.message || e) };
   }
   writeConf({ ...readConf(), lastUpdateCheck: Date.now() });
   const cur = app.getVersion();
   if (upd.cmpVer(rel.tag, cur) <= 0) {
-    if (manual) await dialog.showMessageBox(parent, { type: 'info', message: 'Postern is up to date', detail: `You have the latest version (${cur}).`, buttons: ['OK'] });
+    availRel = null; writeConf({ ...readConf(), found: null });
+    if (manual) { setUpdState({ phase: 'uptodate', version: cur }); backToAvailable(20000); } else setUpdState({ phase: 'idle' });
     return { status: 'uptodate', version: cur };
   }
   if (!manual && readConf().skipVersion === rel.tag) return { status: 'skipped', version: rel.version };
-  const self = canSelf();
-  const buttons = self ? ['Install update', 'Release notes', manual ? 'Later' : 'Skip this version'] : ['Open download page', 'Release notes', manual ? 'Later' : 'Skip this version'];
-  const r = await dialog.showMessageBox(parent, { type: 'info', title: 'Update available', message: `Postern ${rel.version} is available`, buttons, defaultId: 0, cancelId: 2,
-    detail: `You have ${cur}.\n\n` + (rel.notes ? `What's new in ${rel.version}:\n${rel.notes}\n\n` : '') + (self ? 'The update is downloaded from GitHub, checked against its published SHA-256, and installed with your system\'s package manager (you will be asked for your password). Your data is kept and Postern restarts afterwards.'
-      : 'Download the installer for your system from the release page and run it. Your data is kept.') });
-  if (r.response === 1) { openExternal(rel.notesUrl); return { status: 'available', version: rel.version }; }
-  if (r.response === 2) { if (!manual) writeConf({ ...readConf(), skipVersion: rel.tag }); return { status: 'available', version: rel.version }; }
-  if (!self) { openExternal(rel.notesUrl); return { status: 'available', version: rel.version }; }
-  return installUpdate(rel);
+  const known = !!availRel && availRel.tag === rel.tag;
+  availRel = { tag: rel.tag, version: rel.version, notes: rel.notes, notesUrl: safeUrl(rel.notesUrl) };
+  writeConf({ ...readConf(), found: availRel });
+  showAvailable(!known);
+  return { status: 'available', version: rel.version };
+}
+// Back from the last run: still show the dot for a version that was found earlier and not installed or skipped.
+function restoreAvailable() {
+  const c = readConf(); const f = c.found;
+  if (f && upd.validTag(f.tag) && upd.cmpVer(f.tag, app.getVersion()) > 0 && c.skipVersion !== f.tag) { availRel = { tag: f.tag, version: String(f.version || f.tag.slice(1)), notes: String(f.notes || ''), notesUrl: safeUrl(f.notesUrl) }; showAvailable(false); }
 }
 let updAbort = null; let restartNow = null;
 async function installUpdate(rel) {
-  updating = true; const parent = win || undefined; let pkg; const version = rel.version; updAbort = new AbortController();
+  updating = true; let pkg; const version = rel.version; updAbort = new AbortController();
   const progress = (f, done = 0, total = 0, bps = 0) => { try { win.setProgressBar(f); win.setTitle(`Postern - downloading update ${Math.round(f * 100)}%`); } catch { /* window gone */ } setUpdState({ phase: f >= 1 ? 'verifying' : 'downloading', version, pct: Math.round(f * 100), mb: Math.round(done / 1048576), totalMb: Math.round(total / 1048576), mbps: Math.round(bps / 104857.6) / 10 }); };
   const reset = () => { try { win.setProgressBar(-1); win.setTitle('Postern'); } catch { /* ignore */ } };
   try {
     setUpdState({ phase: 'downloading', version, pct: 0 });
     pkg = await upd.fetchPackage({ fetchFn: updFetch, base: updBase, tag: rel.tag, arch: process.arch, onProgress: progress, signal: updAbort.signal });
     reset();
-    // Say what the system password prompt will look like before it appears, so it is not mistaken for something else.
-    const go = await dialog.showMessageBox(parent, { type: 'info', title: 'Ready to install', message: `Postern ${version} is downloaded and checked`, buttons: ['Continue', 'Cancel'], defaultId: 0, cancelId: 1,
-      detail: 'The file came from the official Postern release on GitHub and its SHA-256 fingerprint matches the published one.\n\nNext, your system asks for your administrator password so it can install it. That window is from your system, not from Postern: it says "Authentication Required" and may name the downloaded file in a temporary folder. Postern never sees your password.\n\nYour data is kept and Postern restarts afterwards.' });
-    if (go.response !== 0) { fs.rmSync(pkg.dir, { recursive: true, force: true }); setUpdState({ phase: 'cancelled', version }); return { status: 'cancelled', version }; }
+    // The 'authorizing' text in the app says what the system password window looks like before it appears.
     setUpdState({ phase: 'authorizing', version });
     const res = await upd.installDeb(pkg.deb, { dryRun: process.env.POSTERN_UPDATE_DRYRUN || '', sha: pkg.sha });
     if (res.code !== 0) {
-      setUpdState({ phase: 'failed', version, message: upd.explainInstall(res).split('\n')[0] });
-      const r = await dialog.showMessageBox(parent, { type: 'warning', message: 'The update was not installed', detail: upd.explainInstall(res) + `\n${upd.technicalNote(res)}\n\nThe downloaded package was checked and is kept at:\n${pkg.deb}\n\nYou can install it yourself with:\nsudo apt install ${pkg.deb}`, buttons: ['OK', 'Copy the command'], defaultId: 0 });
-      if (r.response === 1) require('electron').clipboard.writeText(`sudo apt install ${pkg.deb}`);
+      setUpdState({ phase: 'failed', version, message: upd.explainInstall(res).split('\n')[0], command: `sudo apt install ${pkg.deb}` }); backToAvailable(180000);
       return { status: 'failed', error: upd.explainInstall(res) };
     }
-    fs.rmSync(pkg.dir, { recursive: true, force: true });
+    fs.rmSync(pkg.dir, { recursive: true, force: true }); availRel = null; writeConf({ ...readConf(), found: null });
     // The answer is shown inside the app (Settings > About and the status bar): "installed", a Restart now button and a countdown. No separate window.
     const live = !!win && !win.isDestroyed(); let left = 15; setUpdState({ phase: 'installed', version, restartIn: live ? left : 0 });
     if (!process.env.POSTERN_UPDATE_DRYRUN) {
@@ -196,9 +202,8 @@ async function installUpdate(rel) {
     }
     return { status: 'installed', version };
   } catch (e) {
-    if (e && e.cancelled) { reset(); setUpdState({ phase: 'cancelled', version }); return { status: 'cancelled', version }; }
-    reset(); setUpdState({ phase: 'failed', version, message: String(e.message || e).split('\n')[0] });
-    await dialog.showMessageBox(parent, { type: 'error', message: 'The update failed', detail: String(e.message || e) + '\n\nNothing was installed. You can try again later or use the installer from the release page.', buttons: ['OK'] });
+    if (e && e.cancelled) { reset(); setUpdState({ phase: 'cancelled', version }); backToAvailable(8000); return { status: 'cancelled', version }; }
+    reset(); setUpdState({ phase: 'failed', version, message: String(e.message || e).split('\n')[0].slice(0, 160) + ' Nothing was installed.' }); backToAvailable(20000);
     return { status: 'failed', error: String(e.message || e) };
   } finally { updating = false; updAbort = null; }
 }
@@ -239,7 +244,7 @@ function buildMenu() {
       inApp('Keyboard shortcuts', 'shortcuts', 'CmdOrCtrl+/'), { type: 'separator' },
       { label: 'User manual', click: () => openExternal(REPO + '/blob/main/docs/MANUAL.md') },
       { type: 'separator' },
-      { label: 'Check for updates...', click: () => checkForUpdates(true) },
+      { label: 'Check for updates...', click: () => { send('updates'); checkForUpdates(true).catch(() => {}); } },
       ...(isMac ? [] : [{ type: 'separator' }, { label: `About Postern ${app.getVersion()}`, click: about }])] },
   ];
   const menu = Menu.buildFromTemplate(t); Menu.setApplicationMenu(menu);
@@ -257,7 +262,7 @@ for (const sg of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sg, () => { quittin
 app.whenReady().then(async () => {
   try { await startServer(); } catch (e) { dialog.showErrorBox('Postern', String(e.message || e)); app.quit(); return; }
   hardenSession(session.defaultSession);
-  buildMenu(); createWindow(); armLock();
+  restoreAvailable(); buildMenu(); createWindow(); armLock();
   if (fixedBusy) win.webContents.once('did-finish-load', () => dialog.showMessageBox(win, { type: 'warning', message: `Port ${fixedBusy} is in use`, detail: 'Postern started on another port instead. Change or clear the fixed port in Settings → Network.' }));
   // a quiet update check once a day (only speaks up when a newer version exists; turn it off in Settings)
   win.webContents.once('did-finish-load', () => setTimeout(() => { const c = readConf(); if (c.autoUpdate !== false && !process.env.POSTERN_NO_UPDATE_CHECK && Date.now() - (c.lastUpdateCheck || 0) > 24 * 3600 * 1000) checkForUpdates(false).catch(() => {}); }, 6000));
@@ -278,6 +283,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('postern:update-get-state', (e) => (win && e.sender === win.webContents ? updState : null));
   ipcMain.handle('postern:update-restart', (e) => { if (!win || e.sender !== win.webContents || !restartNow) return false; restartNow(); return true; });
   ipcMain.handle('postern:update-cancel', (e) => { if (!win || e.sender !== win.webContents) return false; if (updAbort && ['downloading', 'verifying'].includes(updState.phase)) { updAbort.abort(); return true; } return false; });
+  ipcMain.handle('postern:update-action', async (e, kind) => {
+    if (!win || e.sender !== win.webContents || !availRel) return null;
+    if (kind === 'notes') { openExternal(availRel.notesUrl); return { status: 'available', version: availRel.version }; }
+    if (kind === 'skip') { const v = availRel.version; writeConf({ ...readConf(), skipVersion: availRel.tag, found: null }); availRel = null; setUpdState({ phase: 'idle' }); return { status: 'skipped', version: v }; }
+    if (kind === 'install') { if (updating) return { status: 'busy' }; if (!canSelf()) { openExternal(availRel.notesUrl); return { status: 'available', version: availRel.version }; } return installUpdate(availRel); }
+    return null;
+  });
   ipcMain.handle('postern:update-check', async (e) => { if (!win || e.sender !== win.webContents) return null; return checkForUpdates(true); });
   ipcMain.handle('postern:shell-prefs', (e) => { if (!win || e.sender !== win.webContents) return null; const c = readConf(); return { autoLockMin: lockMinutes(), autoUpdate: c.autoUpdate !== false, canSelfUpdate: canSelf() }; });
   ipcMain.handle('postern:set-shell-prefs', (e, p) => {

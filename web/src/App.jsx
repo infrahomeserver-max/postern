@@ -5,7 +5,7 @@ import { useAppearance } from './theme.js';
 import { loadUi } from './prefs.js';
 import { useStatus } from './status.js';
 import { NetProvider, NetChip, NetBanner, useNet } from './net.jsx';
-import { useUpdateState, UpdateProgress } from './update.jsx';
+import { useUpdateState, UpdateProgress, useUpdateTone } from './update.jsx';
 import { Logo, Icon, ToastProvider, ModuleLoading, Spinner, PasswordInput } from './ui.jsx';
 
 // Each module is a separate chunk: downloaded only the first time it is opened.
@@ -92,7 +92,7 @@ function StatusBar({ user, onNet }) {
   return (
     <footer className="statusbar" role="status" aria-label="Status bar">
       <span className={'sdot' + (j ? ' busy' : '')} />
-      {upd.text && upd.phase !== 'idle' ? <UpdateProgress st={upd} compact /> : j ? <>
+      {upd.text && upd.busy ? <UpdateProgress st={upd} compact /> : j ? <>
         <span className="ellipsis" style={{ maxWidth: '40%' }}>{j.label}{list.length > 1 ? ` (+${list.length - 1} more)` : ''}</span>
         <span className={'sbar' + (pct === null ? ' ind' : '')}><div style={pct === null ? undefined : { width: pct + '%' }} /></span>
         {pct !== null && <span>{pct}% · {fmtBytes(done)} of {fmtBytes(total)}</span>}
@@ -136,8 +136,13 @@ export default function App() {
   const openNet = () => { try { localStorage.setItem('dh.settingsTab', 'sharing'); } catch { /* ignore */ } open('settings'); setTimeout(() => dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'sharing' })), 50); };
   useEffect(() => { const h = (e) => { if (e.detail) open(e.detail); }; addEventListener('postern:goto', h); return () => removeEventListener('postern:goto', h); }); // eslint-disable-line
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); setVisited(new Set([active])); };
+  const updSt = useUpdateState(); useUpdateTone(updSt);
+  const openAbout = () => { try { localStorage.setItem('dh.settingsTab', 'about'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'about' })); };
+  // The first click on Settings after a new version is found goes straight to Settings > About; after that Settings opens where you left it.
+  const openSettings = () => { let first = false; try { first = updSt.phase === 'available' && localStorage.getItem('dh.updSeen') !== updSt.version; if (first) localStorage.setItem('dh.updSeen', updSt.version); } catch { /* private mode */ } if (first) openAbout(); else open('settings'); };
   const cmdRef = useRef(); cmdRef.current = (c) => {   // commands from the desktop app's native menu
     if (c.startsWith('nav:')) return open(c.slice(4));
+    if (c === 'updates') return openAbout();
     if (c === 'signout') return logout();
     if (c === 'shortcuts') { try { localStorage.setItem('dh.settingsTab', 'shortcuts'); } catch { /* private mode */ } open('settings'); return dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'shortcuts' })); }
     if (c === 'tour') return dispatchEvent(new Event('postern:tour'));
@@ -156,7 +161,7 @@ export default function App() {
             {MODULES.filter(m => m.id !== 'settings' && m.id !== 'guide' && m.id !== 'home').map(m => <button key={m.id} data-tour={'nav-' + m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title={m.label}><Icon n={m.icon} s={20} />{m.label}{m.id === 'mock' && <RailDot />}</button>)}
             <div className="grow" />
             {MODULES.filter(m => m.id === 'guide').map(m => <button key={m.id} data-tour={'nav-' + m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Guide and help"><Icon n={m.icon} s={20} />{m.label}</button>)}
-            {MODULES.filter(m => m.id === 'settings').map(m => <button key={m.id} data-tour={'nav-' + m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={() => open(m.id)} title="Settings (Ctrl+,)"><Icon n={m.icon} s={20} />{m.label}</button>)}
+            {MODULES.filter(m => m.id === 'settings').map(m => <button key={m.id} data-tour={'nav-' + m.id} className={'nav' + (active === m.id ? ' active' : '')} onClick={openSettings} title={'Settings (Ctrl+,)' + (updSt.phase === 'available' ? ` · Postern ${updSt.version} is available` : '')} aria-label={updSt.phase === 'available' ? `Settings, Postern ${updSt.version} is available` : undefined}><Icon n={m.icon} s={20} />{m.label}{updSt.phase === 'available' && <i className="updot" data-testid="update-dot" aria-hidden="true" />}</button>)}
             <UserMenu user={user} logout={logout} openAccount={() => { try { localStorage.setItem('dh.settingsTab', 'account'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'account' })); }} />
             <button className="rail-ver" title={`Postern ${VERSION}: version and updates`} onClick={() => { try { localStorage.setItem('dh.settingsTab', 'about'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'about' })); }}>v{VERSION}</button>
           </nav>
