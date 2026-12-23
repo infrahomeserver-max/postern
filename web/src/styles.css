@@ -415,3 +415,22 @@ details.adv > :not(summary) { margin-left: 18px; margin-right: 2px; margin-top: 
 .mh-make { cursor: pointer; }
 .mh-make:hover, .mh-card:has(.mh-open:hover) { border-color: var(--accent2); }
 .mh-make.main { border-color: color-mix(in srgb, var(--accent2) 60%, var(--line)); }
+
+/* foldable sections of the mock editor */
+.fold { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.fold-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+.fold-btn { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 2px 0; min-width: 0; text-align: left; }
+.fold-btn:hover b { color: var(--accent2); }
+.fold-arrow { width: 12px; color: var(--muted); font-size: 12px; }
+.fold-hint { font-size: 12px; font-weight: 400; }
+.fold-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.fold-body { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.fold-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--accent2) 7%, var(--panel2)); }
+.fold-tools .btn { border-color: color-mix(in srgb, var(--accent2) 45%, var(--line)); }
+.fold-tools .btn:hover { border-color: var(--accent2); }
+.bigtext { display: flex; flex-direction: column; gap: 6px; }
+.bigtext-bar, .bigtext-foot { flex-wrap: wrap; gap: 8px; }
+.bigtext-pre { max-height: 360px; overflow: auto; margin: 0; white-space: pre; }
+.ph-help summary { cursor: pointer; }
+.ph-help code { white-space: normal; overflow-wrap: anywhere; line-height: 1.8; }
+.rqf-seen { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; }

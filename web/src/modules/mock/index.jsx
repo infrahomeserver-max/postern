@@ -11,6 +11,7 @@ import { FORMATS } from './formats.js';
 import { anonymize } from './anonymize.js';
 import SampleStep from './SampleStep.jsx';
 import FieldRules from './FieldRules.jsx';
+import { Fold, BigText } from './ui.jsx';
 import Filters from './Filters.jsx';
 import { takePendingMock } from './pending.js';
 import { setPendingReq } from '../api/pending.js';
@@ -42,17 +43,17 @@ export function routesFromCollection(col) {
   return out.map(({ skipDup, ...r }) => r);
 }
 
-function Logs({ mock, active }) {
+function Logs({ mock, active, show = true, onToggle }) {
   const [logs, setLogs] = useState(null); const [open, setOpen] = useState(null);
   const load = useCallback(() => api(`/mocks/${mock.id}/logs`).then(setLogs).catch(() => setLogs([])), [mock.id]);
   useEffect(() => { setLogs(null); setOpen(null); load(); if (!active) return; const t = setInterval(load, 2000); return () => clearInterval(t); }, [load, active]);
   return (
     <div className="col" style={{ minHeight: 0, flex: 1 }}>
       <div className="row" style={{ padding: '6px 12px', borderBottom: '1px solid var(--line)' }}>
-        <b data-tour="mock-log">Request log</b><span className="muted">live · last 100</span><span className="grow" />
-        <button className="btn sm ghost" onClick={() => api(`/mocks/${mock.id}/logs`, { method: 'DELETE' }).then(load)}>Clear</button>
+        <button type="button" className="fold-btn" aria-expanded={show} onClick={onToggle} data-testid="log-fold" title={show ? 'Fold the request log' : 'Show the request log'}><span className="fold-arrow" aria-hidden="true">{show ? '▾' : '▸'}</span><b data-tour="mock-log">Request log</b></button><span className="muted">live · last 100</span><span className="grow" />
+        {show && <button className="btn sm ghost" onClick={() => api(`/mocks/${mock.id}/logs`, { method: 'DELETE' }).then(load)}>Clear</button>}
       </div>
-      <div style={{ overflow: 'auto', flex: 1 }}>
+      {show && <div style={{ overflow: 'auto', flex: 1 }}>
         {logs === null ? <div className="empty"><Spinner /></div> : !logs.length ? <div className="empty">No requests yet.<br />Call <span className="mono">{base(mock.id)}/…</span> from anywhere.</div> : logs.map((l, i) => (
           <div key={l.t + '-' + i} style={{ borderBottom: '1px solid var(--line)' }}>
             <div className="tree-item" onClick={() => setOpen(open === i ? null : i)} style={{ borderRadius: 0 }}>
@@ -66,7 +67,7 @@ function Logs({ mock, active }) {
               {l.jwt && <div style={{ marginTop: 8 }} data-testid="log-jwt"><div className="row" style={{ gap: 6, marginBottom: 4 }}><b style={{ fontSize: 12 }}>Bearer token (decoded)</b><span className="chip" style={{ padding: '0 6px' }} title="Postern only reads the token. It does not check the signature.">signature not checked</span>{l.jwt.valid === false && <span className="chip err" style={{ padding: '0 6px' }}>not a readable JWT</span>}{l.jwt.expired === true && <span className="chip err" style={{ padding: '0 6px' }}>expired</span>}{l.jwt.expired === false && <span className="chip ok" style={{ padding: '0 6px' }}>not expired</span>}{l.jwt.notYetValid && <span className="chip warn" style={{ padding: '0 6px' }}>not valid yet</span>}</div>
                 {l.jwt.valid !== false && <pre className="code" style={{ padding: 0, fontSize: 11.5 }}>{JSON.stringify({ header: l.jwt.header, claims: l.jwt.claims }, null, 2)}</pre>}</div>}</div>}
           </div>))}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -126,9 +127,9 @@ function RouteEditor({ route, onChange, mock, base, copy }) {
         <input className="grow mono" value={route.path} onChange={(e) => set({ path: e.target.value })} placeholder="/users/:id   or   /files/*" aria-label="Route path" />
         <label className="row" title="Status code"><span className="muted">Status</span><input type="number" min="100" max="599" value={cur.status} onChange={(e) => setCur({ status: +e.target.value })} style={{ width: 74 }} aria-label="Status" /></label>
         <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><input type="number" min="0" max="10000" value={cur.delay || 0} onChange={(e) => setCur({ delay: +e.target.value })} style={{ width: 80 }} aria-label="Delay" /></label>
-        <Pop name="route-copy" label="Copy" icon="copy" right title="Copy the address of this route"><RouteCopy route={route} mock={mock} base={base} copy={copy} /></Pop></div>
+        <Pop name="route-copy" label="Copy" icon="copy" right tour="mock-copy" title="Copy the address of this route: full address, cURL, mock:// or open it in Requests"><RouteCopy route={route} mock={mock} base={base} copy={copy} /></Pop></div>
+      <Fold id="examples" title="Example responses" hint={`${scs.length + 1} answer${scs.length ? "s" : ""} · the dot marks the one that answers calls`}>
       <div className="scn" data-tour="mock-scenarios" data-testid="scenarios">
-        <div className="muted" style={{ fontSize: 12 }}>Example responses <span title="Each answer this route can give. The one marked Active answers every call, unless a call asks for another (?mockExample=name) or a condition matches.">(?)</span></div>
         <div className="scn-list">
           {[{ id: '', name: 'Data', status: route.status, def: true }, ...scs].map((x) => { const isActive = x.def ? !active || !scs.some((y) => y.name === active) : x.name === active; return (
             <div key={x.id || 'default'} className={'scn-item' + (view === x.id ? ' sel' : '')} onClick={() => setView(x.id)} role="button" tabIndex={0} aria-label={'Example ' + x.name} onKeyDown={(e) => e.key === 'Enter' && setView(x.id)}>
@@ -156,14 +157,24 @@ function RouteEditor({ route, onChange, mock, base, copy }) {
         </div>}
         <div className="muted" style={{ fontSize: 11.5 }}>Pick one per call: <code>?mockExample={encodeURIComponent((scs[0]?.name || 'Server error'))}</code> or header <code>X-Mock-Example</code>. Also <code>?mockStatus=503</code> and <code>?mockDelay=2000</code> for any call.</div>
       </div>
+      </Fold>
 
-      <div className="muted" style={{ fontSize: 12 }}>Response headers</div>
+      <Fold id="headers" title="Response headers" hint={hs.length ? `${hs.length} set` : 'none'} defaultOpen={false}>
       <table className="kv"><tbody>
         {[...hs, { key: '', value: '' }].map((h, i) => <tr key={i}><td><input placeholder="Header" value={h.key} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true }), key: e.target.value, value: n[i]?.value || '' }; setCur({ headers: n }); }} /></td>
           <td><input placeholder="Value" value={h.value} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true, key: '' }), value: e.target.value }; setCur({ headers: n.filter(x => x.key || x.value) }); }} /></td>
           <td className="del">{h.key && <button className="icon-btn" onClick={() => setCur({ headers: hs.filter((_, j) => j !== i) })}><Icon n="x" s={12} /></button>}</td></tr>)}</tbody></table>
-      <div className="muted" style={{ fontSize: 12 }}>Response body — templating: <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}} {{jwt.claims.sub}} {{echo}}'}</code> <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={() => setCur({ body: '{{echo}}' })}>Echo the request</button> <button className="btn sm" data-testid="field-rules-btn" title="What each field may look like: data type, required, empty allowed, length. Check a real response against them." onClick={() => setRulesOpen(true)}>Field rules{route.schema ? ` · ${route.schema.fields.length}` : ''}</button> <button className="btn sm" data-testid="filters-btn" title="What a query parameter does: only some values, put the value in the answer, dates inside a requested range" onClick={() => setFiltersOpen(true)}>Request filters{route.filters?.length ? ` · ${route.filters.length}` : ''}</button></div>
-      <textarea className="grow" style={{ minHeight: 180, width: '100%', resize: 'vertical' }} spellCheck={false} value={cur.body} onChange={(e) => setCur({ body: e.target.value })} aria-label="Response body" />
+      </Fold>
+      <Fold id="body" title="Response body" hint={sc ? 'of this example' : 'a template: placeholders fill in fresh values on every call'}>
+        <div className="fold-tools" data-testid="body-tools" role="toolbar" aria-label="Body tools">
+          <button className="btn sm" data-testid="field-rules-btn" title="What each field may look like: data type, required, empty allowed, length. Check a real response against them." onClick={() => setRulesOpen(true)}><Icon n="shield" s={13} />Field rules{route.schema ? ` · ${route.schema.fields.length}` : ''}</button>
+          <button className="btn sm" data-testid="filters-btn" title="Make the answer depend on the request: only some values, put the value in the answer, dates inside a requested range" onClick={() => setFiltersOpen(true)}><Icon n="search" s={13} />Request filters{route.filters?.length ? ` · ${route.filters.length}` : ''}</button>
+          <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={() => setCur({ body: '{{echo}}' })}><Icon n="code" s={13} />Echo the request</button>
+        </div>
+        <details className="ph-help muted" style={{ fontSize: 12 }}><summary>Placeholders you can use in the body</summary>
+          <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}} {{jwt.claims.sub}} {{echo}}'}</code></details>
+        <BigText value={cur.body || ''} onChange={(v) => setCur({ body: v })} label="Response body" className="grow mono" minHeight={200} />
+      </Fold>
 
       <details className="adv" data-testid="advanced" data-tour="mock-advanced" open={!!(pg.enabled || route.soapOperation || route.soapAction || advOpen)} onToggle={(e) => setAdvOpen(e.currentTarget.open)}>
         <summary className="muted" style={{ cursor: 'pointer', fontSize: 12.5 }}>Advanced <span style={{ fontWeight: 400 }}>· paging, request matching, SOAP</span></summary>
@@ -208,7 +219,7 @@ function FromWsdl({ onClose, onCreate }) {
         <p className="muted" style={{ marginTop: 0 }}>Every operation becomes a route that answers with a sample response envelope. Clients POST to the mock URL; the right response is picked by operation name / SOAPAction.</p>
         <form className="row" onSubmit={(e) => { e.preventDefault(); if (url.trim()) fromUrl(); }}><input className="grow" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/service?wsdl" aria-label="WSDL URL" spellCheck={false} /><button className="btn primary" disabled={!url.trim() || busy}>{busy ? <Spinner /> : 'Load'}</button></form>
         <div className="muted" style={{ margin: '10px 0 6px' }}>…or <button className="btn sm" onClick={async () => { const f = await pickFile('.wsdl,.xml'); if (f) parse(await f.text()); }}>choose a .wsdl file</button> or paste it</div>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} style={{ width: '100%', height: 110 }} spellCheck={false} placeholder="<wsdl:definitions …>" aria-label="WSDL text" />
+        <BigText value={text} onChange={setText} minHeight={110} noFile label="WSDL text" placeholder="<wsdl:definitions …>" style={{ height: 110 }} />
         <button className="btn" style={{ marginTop: 8 }} disabled={!text.trim() || busy} onClick={() => parse(text)}>Parse pasted WSDL</button>
         {err && <div className="err-text" role="alert" style={{ marginTop: 8 }}>{err}</div>}</>
       : <>
@@ -278,7 +289,7 @@ function FromSample({ onClose, onCreate, hasMock, initial }) {
           </select><span className="muted" style={{ fontSize: 12 }}>realistic response shapes with fictional values</span></div>
         {tpl && text === tpl.body && <label className="row" style={{ marginBottom: 8, fontSize: 12.5 }}><input type="checkbox" checked={asIs} onChange={(e) => setAsIs(e.target.checked)} />Use this template’s values exactly as shown (untick to generate fresh random values)</label>}
         <div className="row" style={{ marginBottom: 8 }}><button className="btn sm" onClick={async () => { const f = await pickFile('.json,.xml,.txt'); if (f) setText(await f.text()); }}>Choose a file…</button><span className="muted">or paste below</span></div>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} style={{ width: '100%', height: 150 }} spellCheck={false} placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' aria-label="Sample response" />
+        <BigText value={text} onChange={setText} minHeight={150} noFile label="Sample response" placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' style={{ height: 150 }} />
         <div className="row" style={{ flexWrap: 'wrap' }}><span className="muted" title="The mock answers this method + path">Route</span><select value={method} onChange={(e) => setMethod(e.target.value)} style={{ width: 96 }} aria-label="Method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
           <input className="grow mono" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Route path" /><input type="number" value={status} onChange={(e) => setStatus(+e.target.value)} style={{ width: 70 }} aria-label="Status" title="HTTP status the mock returns (200 = OK, 201 = created, 404 = not found, 500 = server error)" /></div>
         <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>The route is what a client calls (method + path); the number on the right is the HTTP status the mock replies with (200 = OK).</div>
@@ -370,6 +381,8 @@ function MockHome({ mocks, toast, onOpen, onBlank, onCollection, onWsdl, onSampl
 export default function MockModule({ active }) {
   const mocks = useDocs('mock'); const toast = useToast(); const dlg = useDialogs();
   const lsn = (k, d, lo, hi) => { try { const v = Number(localStorage.getItem(k)); return v >= lo && v <= hi ? v : d; } catch { return d; } };
+  const [logOpen, setLogOpen] = useState(() => { try { return localStorage.getItem('dh.fold.log') !== '0'; } catch { return true; } });
+  const toggleLog = () => setLogOpen((o) => { try { localStorage.setItem('dh.fold.log', o ? '0' : '1'); } catch { /* ignore */ } return !o; });
   const [split, setSplit] = useState(() => lsn('mockSplit', 62, 20, 85)); const [sideW, setSideW] = useState(() => lsn('mockSideW', 300, 180, 640)); const rightBox = useRef();
   const dragY = (e) => { e.preventDefault(); const r = rightBox.current.getBoundingClientRect(); let v = split; const mv = (ev) => { v = Math.round(Math.min(85, Math.max(20, ((ev.clientY - r.top) / r.height) * 100))); setSplit(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-y'); try { localStorage.setItem('mockSplit', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-y'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
   const dragX = (e) => { e.preventDefault(); const x0 = e.clientX, w0 = sideW; let v = w0; const mv = (ev) => { v = Math.round(Math.min(640, Math.max(180, w0 + ev.clientX - x0))); setSideW(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-x'); try { localStorage.setItem('mockSideW', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-x'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
@@ -426,19 +439,17 @@ export default function MockModule({ active }) {
             <span className={'reach-pill ' + (mock.enabled !== false ? 'on' : 'paused')} data-testid="run-pill" title={mock.enabled !== false ? 'Answering calls' : 'Paused: untick Enabled in Settings to resume'}>{mock.enabled !== false ? 'Running' : 'Paused'}</span>
             <ReachPill mock={mock} />
             <span className="muted" style={{ fontSize: 12 }} title="The address a client calls">Mock URL</span>
-            <code className="mono grow ellipsis" data-testid="mock-url" style={{ fontSize: 12.5, minWidth: 140 }} title={shared || url}>{shared || url}</code>
+            <code className="mono grow ellipsis" data-testid="mock-url" role="button" tabIndex={0} onClick={() => copy(shared || url, 'Mock URL copied')} onKeyDown={(e) => { if (e.key === 'Enter') copy(shared || url, 'Mock URL copied'); }} style={{ fontSize: 12.5, minWidth: 140, cursor: 'copy' }} title="Click to copy the base address. A client adds a route path to the end: use Copy on a route for the full address, a cURL command or the mock:// address.">{shared || url}</code>
             {ordered.some(r => r.soapOperation || r.soapAction) && <span className="chip" style={{ background: 'rgba(167,139,250,.16)', color: '#a78bfa' }} title="POST SOAP requests to the Mock URL itself">SOAP endpoint</span>}
-            <button data-tour="mock-copy" className="btn sm" title="Copies the base address. A client must add a route path to it: use Copy on a route for the full address, a cURL command or the mock:// address" onClick={() => copy(shared || url, 'Mock URL copied (add a route path to call it)')}><Icon n="copy" s={12} />Copy URL</button>
             {shared && <button className="btn sm ghost" data-testid="copy-local" onClick={() => copy(url, 'Local address copied')} title={'Only works on this computer: ' + url}>Local</button>}
             <Pop name="mock-sharing" label="Share" icon="globe" tour="mock-sharing" keepOpen right panel><Sharing mock={mock} mocks={mocks} toast={toast} dlg={dlg} /></Pop>
             <Pop name="mock-settings" label="Settings" icon="gear" tour="mock-settings" keepOpen right title="Mock settings">
               <label className="mi" style={{ cursor: 'pointer' }}><input type="checkbox" checked={mock.enabled !== false} onChange={(e) => save({ ...mock, enabled: e.target.checked })} /><span className="grow"><span style={{ display: 'block' }}>Enabled</span><span className="muted" style={{ fontSize: 11 }}>Untick to pause this mock everywhere</span></span></label>
               <label className="mi" style={{ cursor: 'pointer' }}><input type="checkbox" checked={mock.cors !== false} onChange={(e) => save({ ...mock, cors: e.target.checked })} /><span className="grow"><span style={{ display: 'block' }}>CORS</span><span className="muted" style={{ fontSize: 11 }}>Lets web pages on other addresses call it</span></span></label>
-              <button role="menuitem" className="mi" onClick={() => copy(`curl ${mock.requireKey ? `-H 'X-Mock-Key: ${mock.key}' ` : ''}'${url}${(ordered.find(r => r.enabled !== false && (r.method === 'GET' || r.method === 'ANY'))?.path || '/').replace(/:(\w+)/g, '1').replace('*', 'x')}'`, 'cURL copied')}><Icon n="copy" s={13} />Copy as cURL</button>
               <div className="mpop-sep" />
               <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={async () => { if (await dlg.confirm('Delete mock server?', `“${mock.name}” and its URL will stop working.`)) { await mocks.remove(mock.id); setSel(null); } }}><Icon n="trash" s={13} />Delete this mock</button>
             </Pop>
-            <button className="btn sm" data-testid="logs-btn" onClick={() => { setSplit(35); try { localStorage.setItem('mockSplit', '35'); } catch { /* ignore */ } }} title="Show the request log larger">Logs</button>
+            <button className="btn sm" data-testid="logs-btn" onClick={() => { setSplit(35); try { localStorage.setItem('dh.fold.log', '1'); } catch { /* ignore */ } setLogOpen(true); try { localStorage.setItem('mockSplit', '35'); } catch { /* ignore */ } }} title="Show the request log larger">Logs</button>
           </div>
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
             <div className="col" style={{ width: sideW, flex: 'none', borderRight: '1px solid var(--line)', minHeight: 0 }}>
@@ -458,9 +469,9 @@ export default function MockModule({ active }) {
             </div>
             <div className="side-resizer" onMouseDown={dragX} onDoubleClick={() => { setSideW(300); try { localStorage.removeItem('mockSideW'); } catch { /* ignore */ } }} role="separator" aria-orientation="vertical" aria-label="Resize routes list" title="Drag to resize, double-click to reset" />
             <div className="col grow" style={{ minWidth: 0 }} ref={rightBox}>
-              <div className="col" style={{ height: split + '%', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} mock={mock} base={shared || url} copy={copy} /> : <div className="empty">Select a route to edit its response</div>}</div>
+              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} mock={mock} base={shared || url} copy={copy} /> : <div className="empty">Select a route to edit its response</div>}</div>
               <div className="resizer" onMouseDown={dragY} onDoubleClick={() => { setSplit(62); try { localStorage.removeItem('mockSplit'); } catch { /* ignore */ } }} role="separator" aria-orientation="horizontal" aria-label="Resize request log" title="Drag to resize, double-click to reset" />
-              <div style={{ height: (100 - split) + '%', minHeight: 0 }} className="col"><Logs mock={mock} active={active} /></div>
+              <div style={{ height: logOpen ? (100 - split) + '%' : 36, minHeight: 0 }} className="col"><Logs mock={mock} active={active} show={logOpen} onToggle={toggleLog} /></div>
             </div>
           </div>
         </div>)}

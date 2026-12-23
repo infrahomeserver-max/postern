@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Modal, useToast } from '../../ui.jsx';
 import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
+import { BigText } from './ui.jsx';
 import { analyse, build } from './samplegen.js';
 import { inferRules, suggest, schemaOf, checkResponse, toJsonSchema, RULE_TYPES, hasRule } from './rules.js';
 
@@ -35,7 +36,7 @@ export default function FieldRules({ route, onChange, onClose }) {
   return <Modal title="Field rules" onClose={onClose} wide expandable footer={<button className="btn" onClick={onClose}>Close</button>}>
     {!schema ? <div data-testid="rules-empty">
       <p className="muted" style={{ marginTop: 0 }}>Optional. Rules say what each field may look like: its data type, whether it must be there, whether it may be empty, and its length. Paste a real response to list its fields. Everything starts as “none”.</p>
-      <textarea value={sample} onChange={(e) => setSample(e.target.value)} style={{ width: '100%', height: 150 }} spellCheck={false} aria-label="Sample response for the rules" placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' />
+      <BigText value={sample} onChange={setSample} noFile minHeight={150} label="Sample response for the rules" placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' style={{ height: 150 }} />
       {err && <div className="err-text" role="alert">{err}</div>}
       <div className="row" style={{ marginTop: 8 }}><button className="btn primary" disabled={!sample.trim()} onClick={() => create(false)} data-testid="rules-create">List the fields</button><button className="btn" disabled={!sample.trim()} onClick={() => create(true)}>List them and suggest from the sample</button></div>
       <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>The sample is read in this page only. Only the field names and your rules are saved, never the values.</div>

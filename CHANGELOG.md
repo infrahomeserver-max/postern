@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.27
+- **One place to copy.** The top "Copy URL" button and the cURL line in Settings are gone. Click the Mock URL to copy the base address, and use **Copy** on a route for the full address, a cURL command, the mock:// address or Open in Requests.
+- **Clearer mock editor.** Example responses, Response headers, Response body and the request log fold (each remembers whether you left it open). Field rules, Request filters and Echo the request sit in a visible toolbar above the body. The list of placeholders is folded under "Placeholders you can use".
+- **Request filters.** The parameter names are offered as you type, and as one-click chips taken from recent calls and from the body's {{query.name}} placeholders. "Add from last call" is gone. The date range help is one line.
+- **Large data.** Text over 200 KB (a pasted sample, a response body, a WSDL, field rules) is shown as a short preview instead of a text box, so a several-MB paste or file does not freeze the page. Bodies up to 5 MB are kept. "Edit anyway" opens the full text.
+- **SFTP.** A connection reset says what to check instead of "getConnection: read ECONNRESET".
+
 ## 0.2.26
 - Examples, tests and docs use neutral sample names (acme/mock/orders, codes A1 and B2). No behaviour changes.
 

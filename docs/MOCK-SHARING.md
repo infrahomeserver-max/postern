@@ -153,7 +153,7 @@ Calling `/journals/42` returns `"id": "42"` and the current time.
 Before sharing anything, check that the mock answers.
 
 1. In the Orders mock, add a route: `GET`, path `/journals`, status `200`, body `{"ok":true}`.
-2. Use the classic address shown next to **Base URL** (use **Copy URL** or **cURL** for a ready command):
+2. Use the classic address shown next to **Base URL** (click the address, or use **Copy** on a route for a ready cURL command):
 
    ```bash
    curl http://127.0.0.1:<app port>/mock/<id>/journals

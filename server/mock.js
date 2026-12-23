@@ -103,7 +103,7 @@ function cleanRoute(rt) {
       const when = Array.isArray(sc.when) ? sc.when.slice(0, 8).filter((c) => c && WHEN_SRC.includes(c.src) && WHEN_OP.includes(c.op) && String(c.name || '').trim())
         .map((c) => ({ src: c.src, name: String(c.name).trim().slice(0, 80), op: c.op, value: String(c.value ?? '').slice(0, 200) })) : [];
       return { id: String(sc.id || name).slice(0, 40), name, status: clampInt(sc.status, 100, 599, 200), headers: Array.isArray(sc.headers) ? sc.headers.slice(0, 30) : [],
-        body: String(sc.body ?? '').slice(0, 1_000_000), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when };
+        body: String(sc.body ?? '').slice(0, 5_000_000), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when };
     });
   }
   if (rt.schema !== undefined) { const sc = cleanSchema(rt.schema); if (sc) out.schema = sc; else delete out.schema; }
@@ -357,7 +357,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   if (!hasCt) res.type(mode === 'json' ? 'application/json; charset=utf-8' : mode === 'xml' ? 'text/xml; charset=utf-8' : 'text/plain; charset=utf-8');
   let out = renderBody(bodyText, ctx, mode, page, seedBase);
   if (route?.filters?.length && !forced) out = applyFilters(out, route.filters, req.query, mode, `${mock.id}:${route.id}`);
-  out = out.slice(0, 1_000_000);
+  out = out.slice(0, 5_000_000);
   res.status(status).send(req.method === 'HEAD' ? undefined : out);
   const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
 

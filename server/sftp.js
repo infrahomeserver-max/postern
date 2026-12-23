@@ -87,6 +87,7 @@ function friendly(e) {
   if (e.code === 'ENOTFOUND') return 'Host not found';
   if (e.code === 'ECONNREFUSED') return 'Connection refused — is the SFTP server running on that port?';
   if (/Timed out while waiting for handshake|ETIMEDOUT/i.test(m)) return 'Connection timed out';
+  if (e.code === 'ECONNRESET' || /ECONNRESET|socket hang up|EPIPE|ECONNABORTED|Connection lost before handshake/i.test(m)) return 'The server closed the connection while connecting (reset). Check the host and port, that SSH is open to this computer (firewall, VPN, too many recent logins), and try again.';
   if (/passphrase/i.test(m)) return 'Private key is encrypted — passphrase missing or wrong';
   if (/Cannot parse privateKey/i.test(m)) return 'Could not parse private key';
   return m;

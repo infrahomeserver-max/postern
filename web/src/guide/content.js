@@ -30,7 +30,7 @@ export const WALKTHROUGHS = [
   { id: 'sample-mock', group: 'Mocks', title: 'Make a mock from a sample response', time: '3 min', steps: [
     { go: 'mock', target: 'mock-new', click: true, title: 'Open the New menu', text: 'Click New, then choose "From a sample response…".' },
     { title: 'Paste a real response', text: 'Paste a JSON or XML response and press "Review fields". Each field shows what it becomes (name, email, amount, date…). Change any type, pick how many records you want, then create the mock. A list becomes as many records as you ask for. You can also press "Mock this response" under any response in Requests.' },
-    { target: 'mock-copy', click: true, title: 'Copy its address', text: 'Click Copy URL and call it from Requests or any tool.' },
+    { target: 'mock-copy', click: true, title: 'Copy its address', text: 'Click Copy on a route: the full address, a cURL command, a mock:// address, or open it straight in Requests.' },
     { target: 'mock-log', title: 'Watch the calls', text: 'Each call shows up in the request log as it arrives.' },
   ] },
   { id: 'try-failures', group: 'Mocks', title: 'Test failures, empty reports and paging', time: '4 min', steps: [
