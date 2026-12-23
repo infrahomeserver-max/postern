@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.28
+- **Mocks side panel.** Mocks now have a panel on the left, like Requests: All mock servers, the sample ERP and On the network are pinned at the top, then your folders, mocks and each mock's routes. The old mock dropdown and the separate routes column are gone. The panel folds, and its width can be dragged.
+- **Folders.** New folder, rename, delete and pick an icon for each folder from its ⋯ menu. A mock's ⋯ menu moves it to a folder. Folders are saved with the mocks, so they come along in backups.
+- **Drag and drop.** Drag a mock onto a folder (or "No folder"). Drag a route onto another route to reorder it (routes are matched top to bottom), or onto another mock to move it there.
+- **Delete route** is now a button in the route editor.
+
 ## 0.2.27
 - **One place to copy.** The top "Copy URL" button and the cURL line in Settings are gone. Click the Mock URL to copy the base address, and use **Copy** on a route for the full address, a cURL command, the mock:// address or Open in Requests.
 - **Clearer mock editor.** Example responses, Response headers, Response body and the request log fold (each remembers whether you left it open). Field rules, Request filters and Echo the request sit in a visible toolbar above the body. The list of placeholders is folded under "Placeholders you can use".

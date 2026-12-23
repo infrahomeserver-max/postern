@@ -434,3 +434,19 @@ details.adv > :not(summary) { margin-left: 18px; margin-right: 2px; margin-top: 
 .ph-help summary { cursor: pointer; }
 .ph-help code { white-space: normal; overflow-wrap: anywhere; line-height: 1.8; }
 .rqf-seen { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; }
+
+/* Mocks side panel */
+.mt-head { padding: 8px 8px 6px 12px; gap: 6px; }
+.mt-sep { height: 1px; background: var(--line); margin: 6px 4px; }
+.mock-tree .tree-item { gap: 6px; min-height: 28px; }
+.mt-children { margin-left: 12px; border-left: 1px solid var(--line); padding-left: 4px; }
+.mt-routes { margin-left: 22px; border-left: 1px solid var(--line); padding-left: 4px; }
+.mt-folder.drop, .mt-mock.drop, .mt-route.drop { outline: 2px dashed var(--accent2); outline-offset: -2px; background: color-mix(in srgb, var(--accent2) 10%, transparent); }
+.mt-route { font-size: 12px; }
+.tree-arrow { background: none; border: 0; color: var(--muted); cursor: pointer; width: 14px; padding: 0; font-size: 11px; line-height: 1; flex: none; }
+.tree-more { opacity: 0; width: 22px; height: 22px; line-height: 1; }
+.tree-item:hover .tree-more, .tree-item:focus-within .tree-more { opacity: 1; }
+.tree-add { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; border-radius: 6px; }
+.tree-add:hover { color: var(--text); background: var(--panel2); }
+.tree-menu { position: fixed; z-index: 3000; min-width: 210px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: var(--shadow); }
+.tree-icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 2px 6px 6px; }

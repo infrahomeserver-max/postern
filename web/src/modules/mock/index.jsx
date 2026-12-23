@@ -12,6 +12,7 @@ import { anonymize } from './anonymize.js';
 import SampleStep from './SampleStep.jsx';
 import FieldRules from './FieldRules.jsx';
 import { Fold, BigText } from './ui.jsx';
+import MockTree from './Tree.jsx';
 import Filters from './Filters.jsx';
 import { takePendingMock } from './pending.js';
 import { setPendingReq } from '../api/pending.js';
@@ -94,7 +95,7 @@ function RouteCopy({ route, mock, base, copy }) {
     <button role="menuitem" className="mi" data-testid="open-in-requests" onClick={open}><Icon n="send" s={13} /><span className="grow"><span style={{ display: 'block' }}>Open in Requests</span><span className="muted" style={{ fontSize: 11 }}>a new request tab, ready to send</span></span></button>
   </>;
 }
-function RouteEditor({ route, onChange, mock, base, copy }) {
+function RouteEditor({ route, onChange, onDelete, mock, base, copy }) {
   const scs = route.scenarios || []; const [view, setView] = useState('');
   const sc = scs.find((x) => x.id === view); const cur = sc || route;
   useEffect(() => { if (view && !scs.some((x) => x.id === view)) setView(''); }, [route.id, scs.length]); // eslint-disable-line
@@ -127,6 +128,7 @@ function RouteEditor({ route, onChange, mock, base, copy }) {
         <input className="grow mono" value={route.path} onChange={(e) => set({ path: e.target.value })} placeholder="/users/:id   or   /files/*" aria-label="Route path" />
         <label className="row" title="Status code"><span className="muted">Status</span><input type="number" min="100" max="599" value={cur.status} onChange={(e) => setCur({ status: +e.target.value })} style={{ width: 74 }} aria-label="Status" /></label>
         <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><input type="number" min="0" max="10000" value={cur.delay || 0} onChange={(e) => setCur({ delay: +e.target.value })} style={{ width: 80 }} aria-label="Delay" /></label>
+        <button className="btn sm ghost" data-testid="route-delete" onClick={onDelete} title="Delete this route" aria-label="Delete route"><Icon n="trash" s={13} />Delete</button>
         <Pop name="route-copy" label="Copy" icon="copy" right tour="mock-copy" title="Copy the address of this route: full address, cURL, mock:// or open it in Requests"><RouteCopy route={route} mock={mock} base={base} copy={copy} /></Pop></div>
       <Fold id="examples" title="Example responses" hint={`${scs.length + 1} answer${scs.length ? "s" : ""} · the dot marks the one that answers calls`}>
       <div className="scn" data-tour="mock-scenarios" data-testid="scenarios">
@@ -392,13 +394,26 @@ export default function MockModule({ active }) {
   const wasActive = useRef(active); useEffect(() => { if (active && !wasActive.current) setSel(null); wasActive.current = active; }, [active]);
   // No mock is opened by itself: the Mocks button lands on the overview (sel null); a mock that was deleted sends you back to it.
   useEffect(() => { if (sel && sel !== '__samples' && sel !== '__network' && mocks.items && !mocks.items.some((m) => m.id === sel)) setSel(null); }, [mocks.items, sel]);
-  useEffect(() => { setRsel(mock?.routes?.[0]?.id || null); }, [sel]); // eslint-disable-line
+  const wantRoute = useRef(null);
+  useEffect(() => { setRsel(wantRoute.current || mock?.routes?.[0]?.id || null); wantRoute.current = null; }, [sel]); // eslint-disable-line
   const save = (m) => mocks.save(m);
   const create = async (name, routes = []) => { const m = { id: newId(), name, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
   useEffect(() => { const take = () => { const p = takePendingMock(); if (p) { setSel(null); setSmp(p); } }; take(); addEventListener('postern:mock-from', take); return () => removeEventListener('postern:mock-from', take); }, []);
   const route = mock?.routes?.find(r => r.id === rsel);
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
-  const addRoute = () => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...mock, routes: [...(mock.routes || []), r] }); setRsel(r.id); };
+  const addRoute = (m0 = mock) => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...m0, routes: [...(m0.routes || []), r] }); if (m0.id !== sel) { wantRoute.current = r.id; setSel(m0.id); } else setRsel(r.id); };
+  const [treeOpen, setTreeOpen] = useState(() => { try { return localStorage.getItem('dh.fold.mocktree') !== '0'; } catch { return true; } });
+  const toggleTree = () => setTreeOpen((o) => { try { localStorage.setItem('dh.fold.mocktree', o ? '0' : '1'); } catch { /* ignore */ } return !o; });
+  const openMock = (id) => { wantRoute.current = null; setSel(id); };
+  const openRoute = (mid, rid) => { if (mid === sel) setRsel(rid); else { wantRoute.current = rid; setSel(mid); } };
+  const deleteMock = async (m) => { if (await dlg.confirm('Delete mock server?', `“${m.name}” and its URL will stop working.`)) { await mocks.remove(m.id); if (sel === m.id) setSel(null); } };
+  const moveRoute = async (fromId, routeId, toId, beforeId) => {
+    const src = mocks.items.find((m) => m.id === fromId); const dst = mocks.items.find((m) => m.id === toId); const r = src?.routes?.find((x) => x.id === routeId); if (!src || !dst || !r) return;
+    const same = (dst.routes || []).find((x) => x.method === r.method && x.path === r.path && (x.soapOperation || '') === (r.soapOperation || '') && (x.soapAction || '') === (r.soapAction || ''));
+    if (same) { toast(`“${dst.name}” already has ${r.method} ${r.path}`); return; }
+    const to = [...(dst.routes || [])]; const at = beforeId ? to.findIndex((x) => x.id === beforeId) : -1; if (at >= 0) to.splice(at, 0, r); else to.push(r);
+    try { await mocks.save({ ...dst, routes: to }, { immediate: true }); await mocks.save({ ...src, routes: src.routes.filter((x) => x.id !== routeId) }, { immediate: true }); wantRoute.current = r.id; setSel(toId); setRsel(r.id); toast(`Moved to “${dst.name}”`); } catch (e) { toast(String(e.message || e)); mocks.setItems((p) => p); }
+  };
   const [shInfo, setShInfo] = useState(null);
   useEffect(() => { if (!mock?.id || !active) return undefined; let live = true; const load = () => api('/public/info').then((i) => live && setShInfo(i)).catch(() => {}); load(); const t = setInterval(load, 4000); return () => { live = false; clearInterval(t); }; }, [mock?.id, mock?.reach, mock?.publicPath, active]); // eslint-disable-line
   const shared = mock ? sharedUrl(mock, shInfo) : '';
@@ -409,29 +424,19 @@ export default function MockModule({ active }) {
 
   return (
     <>
+      <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: 'stretch' }}>
+      {treeOpen ? <div className="col mock-side" data-tour="mock-picker" style={{ width: sideW, flex: 'none', borderRight: '1px solid var(--line)', minHeight: 0 }}>
+        <MockTree mocks={mocks.items} sel={sel} rsel={rsel} onHome={() => openMock(null)} onSpecial={openMock} onOpenMock={openMock} onOpenRoute={openRoute} saveMock={save} deleteMock={deleteMock} moveRoute={moveRoute} addRoute={addRoute} dlg={dlg} toast={toast}
+          newMenu={<><Pop label="New" icon="plus" tour="mock-new" right>
+            <button role="menuitem" className="mi" onClick={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }}><Icon n="plus" s={13} />Blank mock…</button>
+            <button role="menuitem" className="mi" onClick={() => setPick(true)}><Icon n="box" s={13} />From a collection…</button>
+            <button role="menuitem" className="mi" onClick={() => setWsdl(true)}><Icon n="code" s={13} />From a WSDL (SOAP)…</button>
+            <button role="menuitem" className="mi" onClick={() => setSmp(true)} title="Fake data with the structure of a real JSON/XML response"><Icon n="shield" s={13} />From a sample response…</button>
+          </Pop><button className="icon-btn" onClick={toggleTree} data-testid="tree-fold" aria-label="Fold the mocks panel" title="Fold this panel"><Icon n="chevl" s={14} /></button></>} />
+      </div> : <div className="col mock-side-folded" style={{ width: 34, flex: 'none', borderRight: '1px solid var(--line)', alignItems: 'center', paddingTop: 8 }}><button className="icon-btn" onClick={toggleTree} data-testid="tree-unfold" aria-label="Open the mocks panel" title="Open the mocks panel"><Icon n="chev" s={14} /></button></div>}
+      {treeOpen && <div className="side-resizer" onMouseDown={dragX} onDoubleClick={() => { setSideW(300); try { localStorage.removeItem('mockSideW'); } catch { /* ignore */ } }} role="separator" aria-orientation="vertical" aria-label="Resize the mocks panel" title="Drag to resize" />}
       <div className="col grow" style={{ minWidth: 0 }}>
-      <div className="row mock-top" data-testid="mock-top">
-        <Pop label={<span className="ellipsis" style={{ maxWidth: 260 }}>{sel === '__samples' ? 'Workday-Mock ERP' : sel === '__network' ? 'On the network' : mock ? mock.name : 'Mock servers'}</span>} wide tour="mock-picker">
-          <button role="menuitem" className={'mi' + (!sel ? ' on' : '')} data-testid="mock-home" onClick={() => setSel(null)}><Icon n="server" s={14} c="var(--accent2)" /><span className="grow"><span style={{ display: 'block' }}>All mock servers</span><span className="muted" style={{ fontSize: 11 }}>overview · create new</span></span></button>
-          <div className="mpop-sep" />
-          {mocks.items === null ? <div className="skeleton" style={{ height: 40, margin: 4 }} /> : mocks.items.map(m => (
-            <button key={m.id} role="menuitem" className={'mi' + (sel === m.id ? ' on' : '')} onClick={() => setSel(m.id)}>
-              <span className="dot" style={{ background: m.enabled === false ? 'var(--muted)' : 'var(--ok)' }} />
-              <span className="grow" style={{ minWidth: 0 }}><span className="ellipsis" style={{ display: 'block' }}>{m.name}</span><span className="muted" style={{ fontSize: 11 }}>{m.routes?.length || 0} routes<MockNetBadge mock={m} /></span></span></button>))}
-          {mocks.items?.length === 0 && <div className="muted" style={{ padding: '8px 10px' }}>No mocks yet. Use New.</div>}
-          <div className="mpop-sep" />
-          <button role="menuitem" className={'mi' + (sel === '__samples' ? ' on' : '')} onClick={() => setSel('__samples')}><Icon n="box" s={14} c="var(--accent2)" /><span className="grow"><span style={{ display: 'block' }}>Workday-Mock ERP</span><span className="muted" style={{ fontSize: 11 }}>dummy data · REST + SOAP</span></span></button>
-          <button role="menuitem" className={'mi' + (sel === '__network' ? ' on' : '')} onClick={() => setSel('__network')}><Icon n="globe" s={14} c="var(--accent2)" /><span className="grow"><span style={{ display: 'block' }}>On the network</span><span className="muted" style={{ fontSize: 11 }}>shared mocks · all machines</span></span></button>
-        </Pop>
-        <Pop label="New" icon="plus" tour="mock-new">
-          <button role="menuitem" className="mi" onClick={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }}><Icon n="plus" s={13} />Blank mock…</button>
-          <button role="menuitem" className="mi" onClick={() => setPick(true)}><Icon n="box" s={13} />From a collection…</button>
-          <button role="menuitem" className="mi" onClick={() => setWsdl(true)}><Icon n="code" s={13} />From a WSDL (SOAP)…</button>
-          <button role="menuitem" className="mi" onClick={() => setSmp(true)} title="Fake data with the structure of a real JSON/XML response"><Icon n="shield" s={13} />From a sample response…</button>
-        </Pop>
-        <span className="muted" style={{ fontSize: 12 }}>{mocks.items?.length ? `${mocks.items.length} mock${mocks.items.length === 1 ? '' : 's'}` : ''}</span>
-      </div>
-      {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
+      {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
         <div className="col grow" style={{ minWidth: 0 }}>
           <div className="row mock-head" data-testid="mock-head" style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)', gap: 8, flexWrap: 'wrap' }}>
             <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, width: 190 }} aria-label="Mock name" />
@@ -452,29 +457,14 @@ export default function MockModule({ active }) {
             <button className="btn sm" data-testid="logs-btn" onClick={() => { setSplit(35); try { localStorage.setItem('dh.fold.log', '1'); } catch { /* ignore */ } setLogOpen(true); try { localStorage.setItem('mockSplit', '35'); } catch { /* ignore */ } }} title="Show the request log larger">Logs</button>
           </div>
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
-            <div className="col" style={{ width: sideW, flex: 'none', borderRight: '1px solid var(--line)', minHeight: 0 }}>
-              <div className="row" style={{ padding: '8px 10px' }}><b className="grow">Routes</b><button className="btn sm" onClick={addRoute}><Icon n="plus" s={12} />Add route</button></div>
-              <div style={{ overflow: 'auto', flex: 1, padding: '0 6px 6px' }}>
-                {ordered.map(r => (
-                  <div key={r.id} className={'tree-item' + (rsel === r.id ? ' active' : '')} onClick={() => setRsel(r.id)} style={{ opacity: r.enabled === false ? .5 : 1 }}>
-                    <input type="checkbox" checked={r.enabled !== false} onClick={(e) => e.stopPropagation()} onChange={(e) => setRoute({ ...r, enabled: e.target.checked })} aria-label="route enabled" />
-                    <span className={'method m-' + (r.soapOperation || r.soapAction ? 'SOAP' : r.method)} style={{ width: 44 }}>{r.soapOperation || r.soapAction ? 'SOAP' : r.method}</span>{renId === r.id
-                      ? <input autoFocus className="grow" defaultValue={r.name || ''} placeholder={r.path} aria-label="Rename route" data-testid="route-rename" style={{ minWidth: 0, fontSize: 12 }} onClick={(e) => e.stopPropagation()} onBlur={(e) => { setRoute({ ...r, name: e.target.value.trim() }); setRenId(null); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = r.name || ''; setRenId(null); } }} />
-                      : <span className="grow" style={{ minWidth: 0 }} onDoubleClick={(e) => { e.stopPropagation(); setRenId(r.id); }} title={(r.name ? r.name + '\n' : '') + (r.soapOperation || r.soapAction || r.path) + '\n(double-click to rename)'}><span className={'ellipsis' + (r.name ? '' : ' mono')} style={{ display: 'block', fontSize: r.name ? 12.5 : 12, fontWeight: r.name ? 600 : 400 }}>{r.name || (r.soapOperation || r.soapAction || r.path)}</span>{r.name && <span className="ellipsis mono muted" style={{ display: 'block', fontSize: 11 }}>{r.soapOperation || r.soapAction || r.path}</span>}</span>}
-                    <span className={'chip ' + (r.status < 400 ? 'ok' : 'warn')} style={{ padding: '0 6px' }}>{r.status}</span>
-                    <span className="acts"><button className="icon-btn" title="Delete route" onClick={(e) => { e.stopPropagation(); save({ ...mock, routes: ordered.filter(x => x.id !== r.id) }); }}><Icon n="trash" s={12} /></button></span></div>))}
-                {!ordered.length && <div className="muted" style={{ padding: 10 }}>No routes yet. Add one, or import a collection.</div>}
-                <div className="muted" style={{ padding: '10px 6px', fontSize: 11.5 }}>Routes are matched top to bottom; the first match wins. Unmatched requests get the fallback response.</div>
-              </div>
-            </div>
-            <div className="side-resizer" onMouseDown={dragX} onDoubleClick={() => { setSideW(300); try { localStorage.removeItem('mockSideW'); } catch { /* ignore */ } }} role="separator" aria-orientation="vertical" aria-label="Resize routes list" title="Drag to resize, double-click to reset" />
             <div className="col grow" style={{ minWidth: 0 }} ref={rightBox}>
-              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} mock={mock} base={shared || url} copy={copy} /> : <div className="empty">Select a route to edit its response</div>}</div>
+              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={async () => { if (await dlg.confirm('Delete this route?', `${route.method} ${route.path} will stop answering.`, false)) { const rest = ordered.filter((x) => x.id !== route.id); save({ ...mock, routes: rest }); setRsel(rest[0]?.id || null); } }} mock={mock} base={shared || url} copy={copy} /> : <div className="empty">Select a route to edit its response</div>}</div>
               <div className="resizer" onMouseDown={dragY} onDoubleClick={() => { setSplit(62); try { localStorage.removeItem('mockSplit'); } catch { /* ignore */ } }} role="separator" aria-orientation="horizontal" aria-label="Resize request log" title="Drag to resize, double-click to reset" />
               <div style={{ height: logOpen ? (100 - split) + '%' : 36, minHeight: 0 }} className="col"><Logs mock={mock} active={active} show={logOpen} onToggle={toggleLog} /></div>
             </div>
           </div>
         </div>)}
+      </div>
       </div>
       {wsdl && <FromWsdl onClose={() => setWsdl(false)} onCreate={async (m, ep) => { setWsdl(false); const x = await create(`${m.title} (SOAP mock)`, routesFromWsdl(ep)); toast(`Created ${x.routes.length} SOAP routes — POST to the mock URL`, 'success'); }} />}
       {smp && <FromSample initial={smp === true ? null : smp} hasMock={!!mock && sel !== '__samples' && sel !== '__network'} onClose={() => setSmp(false)} onCreate={async (o) => {

@@ -64,6 +64,8 @@ export function checkMockDoc(data, uid, id, { onConflict = 'fail' } = {}) {
     if (!Array.isArray(data.routes)) throw httpError(400, 'routes must be a list');
     out.routes = data.routes.map((rt) => cleanRoute(rt));
   }
+  if (data.folder !== undefined) out.folder = String(data.folder ?? '').trim().slice(0, 60);          // the folder the mock is listed under in the side panel
+  if (data.folderIcon !== undefined) out.folderIcon = /^[a-z]{2,12}$/.test(String(data.folderIcon)) ? String(data.folderIcon) : '';
   out.reach = reachOf(data); out.shared = out.reach !== 'me';   // 'shared' is kept for older clients; 'reach' is the real setting
   if (out.publicPath) {
     const o = pathIndex.get(out.publicPath);
