@@ -12,3 +12,9 @@ test('the SFTP reset message tells what to check', () => {
   const src = readFileSync(new URL('../server/sftp.js', import.meta.url), 'utf8');
   assert.match(src, /ECONNRESET[\s\S]{0,200}closed the connection while connecting/);
 });
+
+test('request body editor uses the large-text guard', async () => {
+  const { readFileSync } = await import('node:fs');
+  const s = readFileSync(new URL('../web/src/modules/api/Editor.jsx', import.meta.url), 'utf8');
+  assert.ok(s.includes('BigText') && s.includes('area-big'));
+});

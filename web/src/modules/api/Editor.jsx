@@ -3,6 +3,7 @@ import { Icon, Tabs, KVEditor, MethodSelect, useToast, PasswordInput } from '../
 import { METHODS, urlFromParams, paramsFromUrl, resolve, fetchOAuthToken, SOAP_NS } from './engine.js';
 import { uid } from '../../api.js';
 import { pickFile, readBase64 } from '../../api.js';
+import { BigText } from '../mock/ui.jsx';
 
 const tabKey = (e) => {
   if (e.key !== 'Tab') return;
@@ -12,8 +13,9 @@ const tabKey = (e) => {
   t.dispatchEvent(new Event('input', { bubbles: true }));
 };
 const Area = ({ value, onChange, placeholder, style }) => (
-  <textarea className="grow" spellCheck={false} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onKeyDown={tabKey}
-    style={{ width: '100%', height: '100%', borderRadius: 0, border: 0, padding: 12, ...style }} />
+  // BigText keeps pasting or opening a multi-MB body from freezing the page: above ~200 KB it shows the first lines only
+  <BigText wrapClass="area-big" noFile label="Request body" value={value || ''} onChange={onChange} placeholder={placeholder} onKeyDown={tabKey} className="grow" minHeight={0}
+    style={{ width: '100%', height: '100%', resize: 'none', borderRadius: 0, border: 0, padding: 12, ...style }} />
 );
 const Field = ({ label, children }) => <><label>{label}</label><div>{children}</div></>;
 

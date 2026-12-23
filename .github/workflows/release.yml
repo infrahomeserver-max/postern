@@ -69,7 +69,7 @@ jobs:
           # because the publish job merges all artifacts into one folder and same-named files would overwrite each other
           - { name: linux-x64,   runner: ubuntu-24.04,     args: "--linux --x64",   deb: amd64, ai: x86_64 }
           - { name: linux-arm64, runner: ubuntu-24.04-arm, args: "--linux --arm64", deb: arm64, ai: arm64 }
-          - { name: macos-arm64, runner: macos-latest,     args: "--mac --arm64",   deb: none,  ai: none }
+          - { name: macos-arm64, runner: macos-14,         args: "--mac --arm64",   deb: none,  ai: none }
           - { name: macos-x64,   runner: macos-15-intel,   args: "--mac --x64",     deb: none,  ai: none }
           - { name: windows-x64, runner: windows-2022,     args: "--win --x64",     deb: none,  ai: none }
     steps:
