@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.29
+- **FTP and FTPS in Transfer.** A site can now use SFTP, FTP, FTPS (explicit) or FTPS (implicit). Browsing, upload, download, preview, edit, rename, delete, permissions and folder transfers work the same for all of them. Quick connect has a protocol picker too. For FTPS, the server certificate is pinned on first use like the SSH host key, and "Accept an untrusted certificate" is an opt-in for self-signed servers.
+- **New site form.** Protocol, Server and Login are separate cards, with a one-line note about what each protocol protects. Anonymous FTP login is a checkbox.
+- **More options (Advanced).** Connect timeout, keep-alive, retries (empty = the defaults from Settings), SSH compression, FTP file-name encoding, notes, and a **jump host** for SFTP (the host key of the jump host is pinned as well). Jump host passwords are encrypted like other secrets and are not exported.
+
 ## 0.2.28
 - **Mocks side panel.** Mocks now have a panel on the left, like Requests: All mock servers, the sample ERP and On the network are pinned at the top, then your folders, mocks and each mock's routes. The old mock dropdown and the separate routes column are gone. The panel folds, and its width can be dragged.
 - **Folders.** New folder, rename, delete and pick an icon for each folder from its ⋯ menu. A mock's ⋯ menu moves it to a folder. Folders are saved with the mocks, so they come along in backups.

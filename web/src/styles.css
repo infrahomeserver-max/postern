@@ -450,3 +450,19 @@ details.adv > :not(summary) { margin-left: 18px; margin-right: 2px; margin-top: 
 .tree-add:hover { color: var(--text); background: var(--panel2); }
 .tree-menu { position: fixed; z-index: 3000; min-width: 210px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: var(--shadow); }
 .tree-icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 2px 6px 6px; }
+
+/* Transfer: site editor */
+.tx-wrap { max-width: 680px; margin: 0 auto; }
+.tx-title { width: 100%; font-size: 19px; font-weight: 650; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; margin-left: -8px; color: var(--text); }
+.tx-title:hover, .tx-title:focus { border-color: var(--line); background: var(--panel); }
+.tx-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+.tx-h { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; font-weight: 600; }
+.tx-grid { display: grid; grid-template-columns: 110px 1fr; gap: 10px 12px; align-items: center; } .tx-grid > label { color: var(--muted); }
+.tx-seg { display: flex; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.tx-seg button { flex: 1; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600; padding: 7px 6px; border-radius: 8px; cursor: pointer; }
+.tx-seg button:hover { color: var(--text); }
+.tx-seg button.on { background: var(--accent); color: #fff; }
+.tx-note { margin-top: 9px; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.tx-note.warn { color: var(--warn, #e0a030); }
+.tx-wrap .fold { margin-bottom: 12px; }
+@media (max-width: 640px) { .tx-grid { grid-template-columns: 1fr; } }

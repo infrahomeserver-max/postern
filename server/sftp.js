@@ -1,6 +1,7 @@
 import { getNet } from './netconf.js';
 import { Router } from 'express';
 import SftpClient from 'ssh2-sftp-client';
+import { Client as SshClient } from 'ssh2';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -11,17 +12,24 @@ import { httpError } from './auth.js';
 import { LOCAL_ROOT } from './config.js';
 import { createHash } from 'node:crypto';
 import { pipelinedDownload, pipelinedUpload } from './transfer.js';
+import { FtpAdapter, ftpFriendly } from './ftp.js';
 
 const posix = path.posix;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }); // ~8x faster than localeCompare on big folders
-const SECRET_FIELDS = ['password', 'privateKey', 'passphrase'];
+const SECRET_FIELDS = ['password', 'privateKey', 'passphrase', 'jumpPassword'];
+const PROTOCOLS = ['sftp', 'ftp', 'ftps', 'ftps-implicit'];
+const DEFAULT_PORT = { sftp: 22, ftp: 21, ftps: 21, 'ftps-implicit': 990 };
+const proto = (v) => (PROTOCOLS.includes(v) ? v : 'sftp');
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) && v !== '' && v !== null && v !== undefined ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
+// remote helpers that work for both protocols
+const remoteRead = (s, p, a, b, sink, abort) => (s.client.isFtp ? s.client.download(p, a, b, sink, abort) : pipelinedDownload(s.client.sftp, p, a, b, sink, abort));
 
 /* ---------------- Saved sites (credentials encrypted at rest) ---------------- */
 export const sitesRouter = Router();
 const publicSite = (s) => {
   const { secrets, ...rest } = s;
   let has = {};
-  try { const o = JSON.parse(decrypt(s._uid, secrets)); has = { hasPassword: !!o.password, hasKey: !!o.privateKey, hasPassphrase: !!o.passphrase }; } catch { /* ignore */ }
+  try { const o = JSON.parse(decrypt(s._uid, secrets)); has = { hasPassword: !!o.password, hasKey: !!o.privateKey, hasPassphrase: !!o.passphrase, hasJumpPassword: !!o.jumpPassword }; } catch { /* ignore */ }
   delete rest._uid;
   return { ...rest, ...has };
 };
@@ -36,11 +44,15 @@ function storeSite(uid, id, input, prev) {
   const sec = {};
   for (const f of SECRET_FIELDS) sec[f] = input[f] === undefined ? prevSec[f] : input[f]; // undefined = keep, '' = clear
   const rec = {
-    name: String(input.name || input.host || 'Untitled').slice(0, 100),
-    host: String(input.host || '').trim(), port: Number(input.port) || 22,
+    name: String(input.name || input.host || 'Untitled').slice(0, 100), protocol: proto(input.protocol),
+    host: String(input.host || '').trim(), port: Number(input.port) || DEFAULT_PORT[proto(input.protocol)],
     username: String(input.username || ''), authType: ['key', 'agent', 'interactive'].includes(input.authType) ? input.authType : 'password',
     folder: String(input.folder || '').slice(0, 60), defaultPath: String(input.defaultPath || ''), compress: !!input.compress, askCode: input.askCode !== false,
-    hostKey: input.hostKey !== undefined ? input.hostKey : prev?.hostKey || '',
+    // advanced (all optional; empty = use the network defaults from Settings)
+    timeoutSec: num(input.timeoutSec, 0, 300, 0), keepaliveSec: num(input.keepaliveSec, 0, 600, -1), retries: num(input.retries, 0, 5, -1),
+    insecureTls: !!input.insecureTls, encoding: input.encoding === 'latin1' ? 'latin1' : 'utf8', anonymous: !!input.anonymous, notes: String(input.notes || '').slice(0, 500),
+    jumpHost: String(input.jumpHost || '').trim().slice(0, 255), jumpPort: num(input.jumpPort, 1, 65535, 22), jumpUser: String(input.jumpUser || '').slice(0, 100),
+    hostKey: input.hostKey !== undefined ? input.hostKey : prev?.hostKey || '', jumpHostKey: input.jumpHostKey !== undefined ? input.jumpHostKey : prev?.jumpHostKey || '',
     secrets: encrypt(uid, JSON.stringify(sec)),
   };
   if (!rec.host) throw httpError(400, 'Host is required');
@@ -85,7 +97,7 @@ function friendly(e) {
   const m = String(e.message || e);
   if (e.level === 'client-authentication' || /All configured authentication methods failed/i.test(m)) return 'Authentication failed — check username and password/key';
   if (e.code === 'ENOTFOUND') return 'Host not found';
-  if (e.code === 'ECONNREFUSED') return 'Connection refused — is the SFTP server running on that port?';
+  if (e.code === 'ECONNREFUSED') return 'Connection refused — is the server running on that port?';
   if (/Timed out while waiting for handshake|ETIMEDOUT/i.test(m)) return 'Connection timed out';
   if (e.code === 'ECONNRESET' || /ECONNRESET|socket hang up|EPIPE|ECONNABORTED|Connection lost before handshake/i.test(m)) return 'The server closed the connection while connecting (reset). Check the host and port, that SSH is open to this computer (firewall, VPN, too many recent logins), and try again.';
   if (/passphrase/i.test(m)) return 'Private key is encrypted — passphrase missing or wrong';
@@ -107,51 +119,81 @@ sftpRouter.post('/connect', async (req, res) => {
   let site = null, cfg;
   if (req.body.siteId) { site = loadSite(uid, req.body.siteId); cfg = { ...site, ...site.sec }; }
   else cfg = req.body.adhoc || {};
-  if (!cfg.host || !cfg.username) throw httpError(400, 'Host and username are required');
+  const protocol = proto(cfg.protocol);
+  const anon = protocol !== 'sftp' && !!cfg.anonymous;
+  if (!cfg.host || (!cfg.username && !anon)) throw httpError(400, anon ? 'Host is required' : 'Host and username are required');
 
   const nc = getNet(uid);
-  let seen = '', mismatch = false;
-  const conn = {
-    host: cfg.host, port: Number(cfg.port) || 22, username: cfg.username,
-    readyTimeout: nc.sftpConnectTimeoutSec * 1000, keepaliveInterval: nc.sftpKeepaliveSec * 1000, hostHash: 'sha256',
-    hostVerifier: (h) => { seen = h; if (site?.hostKey && site.hostKey !== h) { mismatch = true; return false; } return true; },
-  };
-  if (cfg.compress) conn.algorithms = { compress: ['zlib@openssh.com', 'none'] }; // opt-in: helps text-heavy transfers on slow links
-  if (cfg.authType === 'key') { conn.privateKey = cfg.privateKey; if (cfg.passphrase) conn.passphrase = cfg.passphrase; }
-  else if (cfg.authType === 'agent') { // keys held by ssh-agent / Pageant / the Windows OpenSSH agent; nothing secret is stored here
-    conn.agent = process.env.SSH_AUTH_SOCK || (process.platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : '');
-    if (!conn.agent) throw httpError(400, 'No SSH agent found. Start one (ssh-agent) and add your key with ssh-add, then try again.');
-  } else if (cfg.authType === 'interactive') { conn.tryKeyboard = true; } // password + one-time code prompts are answered below
-  else conn.password = cfg.password;
+  const timeoutSec = cfg.timeoutSec > 0 ? cfg.timeoutSec : nc.sftpConnectTimeoutSec;
+  const keepSec = cfg.keepaliveSec >= 0 ? cfg.keepaliveSec : nc.sftpKeepaliveSec;
+  const retries = cfg.retries >= 0 ? cfg.retries : nc.sftpRetries;
+  let seen = '', mismatch = false, jumpSeen = '', jumpMismatch = false, jump = null;
   const code = typeof req.body.code === 'string' ? req.body.code.slice(0, 256) : '';
-
-  const client = new SftpClient();
-  client.on('error', () => {});
-  if (cfg.authType === 'interactive') client.client.on('keyboard-interactive', (_n, _i, _l, prompts, finish) => {
-    finish(prompts.map(p => (/pass(word)?\b/i.test(p.prompt) && !/(code|token|verification|otp)/i.test(p.prompt)) ? String(cfg.password || '') : code));
-  });
+  let client;
+  const closeAll = () => { try { jump?.end(); } catch { /* ignore */ } };
   try {
-    for (let attempt = 0; ; attempt++) {
-      try { await client.connect(conn); break; }
-      catch (e) { if (mismatch || attempt >= nc.sftpRetries || /Authentication|auth/i.test(String(e.message))) throw e; await new Promise(r => setTimeout(r, 1000 * (attempt + 1))); }
+    if (protocol !== 'sftp') {
+      client = new FtpAdapter(); client.on('error', () => {});
+      const port = Number(cfg.port) || DEFAULT_PORT[protocol];
+      const conn = { protocol, host: cfg.host, port, username: anon ? 'anonymous' : cfg.username, password: anon ? 'postern@localhost' : cfg.password, timeoutMs: timeoutSec * 1000, keepaliveMs: keepSec * 1000, insecureTls: !!cfg.insecureTls, encoding: cfg.encoding };
+      for (let attempt = 0; ; attempt++) {
+        try { await client.connect(conn); break; }
+        catch (e) { if (attempt >= retries || e.code === 530) throw e; await new Promise(r => setTimeout(r, 1000 * (attempt + 1))); }
+      }
+      seen = client.fingerprint || '';
+      if (seen && site?.hostKey && site.hostKey !== seen) { mismatch = true; await client.end(); throw new Error('certificate changed'); }
+    } else {
+      const conn = {
+        host: cfg.host, port: Number(cfg.port) || 22, username: cfg.username,
+        readyTimeout: timeoutSec * 1000, keepaliveInterval: keepSec * 1000, hostHash: 'sha256',
+        hostVerifier: (h) => { seen = h; if (site?.hostKey && site.hostKey !== h) { mismatch = true; return false; } return true; },
+      };
+      if (cfg.compress) conn.algorithms = { compress: ['zlib@openssh.com', 'none'] }; // opt-in: helps text-heavy transfers on slow links
+      if (cfg.authType === 'key') { conn.privateKey = cfg.privateKey; if (cfg.passphrase) conn.passphrase = cfg.passphrase; }
+      else if (cfg.authType === 'agent') { // keys held by ssh-agent / Pageant / the Windows OpenSSH agent; nothing secret is stored here
+        conn.agent = process.env.SSH_AUTH_SOCK || (process.platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : '');
+        if (!conn.agent) throw httpError(400, 'No SSH agent found. Start one (ssh-agent) and add your key with ssh-add, then try again.');
+      } else if (cfg.authType === 'interactive') { conn.tryKeyboard = true; } // password + one-time code prompts are answered below
+      else conn.password = cfg.password;
+      if (cfg.jumpHost) { // reach the server through a jump (bastion) host
+        jump = new SshClient();
+        jump.on('error', () => {});
+        await new Promise((ok, no) => {
+          jump.on('ready', ok).on('error', no).connect({ host: cfg.jumpHost, port: Number(cfg.jumpPort) || 22, username: cfg.jumpUser || cfg.username, password: cfg.jumpPassword || undefined,
+            privateKey: !cfg.jumpPassword && cfg.authType === 'key' ? cfg.privateKey : undefined, passphrase: !cfg.jumpPassword && cfg.authType === 'key' ? cfg.passphrase : undefined,
+            agent: !cfg.jumpPassword && cfg.authType === 'agent' ? conn.agent : undefined, readyTimeout: timeoutSec * 1000, keepaliveInterval: keepSec * 1000, hostHash: 'sha256',
+            hostVerifier: (h) => { jumpSeen = h; if (site?.jumpHostKey && site.jumpHostKey !== h) { jumpMismatch = true; return false; } return true; } });
+        });
+        conn.sock = await new Promise((ok, no) => jump.forwardOut('127.0.0.1', 0, cfg.host, conn.port, (e, st) => (e ? no(e) : ok(st))));
+      }
+      client = new SftpClient();
+      client.on('error', () => {});
+      if (cfg.authType === 'interactive') client.client.on('keyboard-interactive', (_n, _i, _l, prompts, finish) => {
+        finish(prompts.map(p => (/pass(word)?\b/i.test(p.prompt) && !/(code|token|verification|otp)/i.test(p.prompt)) ? String(cfg.password || '') : code));
+      });
+      for (let attempt = 0; ; attempt++) {
+        try { await client.connect(conn); break; }
+        catch (e) { if (mismatch || attempt >= retries || /Authentication|auth/i.test(String(e.message))) throw e; await new Promise(r => setTimeout(r, 1000 * (attempt + 1))); }
+      }
     }
   }
   catch (e) {
-    if (mismatch) throw Object.assign(httpError(409, `Host key for ${cfg.host} has CHANGED since you first connected. This could be a man-in-the-middle attack. Connection refused.`), { code: 'HOST_KEY_CHANGED' });
-    throw httpError(502, friendly(e));
+    closeAll();
+    if (mismatch || jumpMismatch) throw Object.assign(httpError(409, `${protocol === 'sftp' ? 'Host key' : 'TLS certificate'} for ${jumpMismatch ? cfg.jumpHost : cfg.host} has CHANGED since you first connected. This could be a man-in-the-middle attack. Connection refused.`), { code: jumpMismatch ? 'JUMP_KEY_CHANGED' : 'HOST_KEY_CHANGED' });
+    throw httpError(502, (protocol !== 'sftp' && ftpFriendly(e)) || friendly(e));
   }
   let newHostKey = false;
-  if (site && !site.hostKey && seen) { // trust on first use
-    storeSite(uid, site.id, { ...site, ...site.sec, hostKey: seen }, site); newHostKey = true;
+  if (site && ((!site.hostKey && seen) || (jumpSeen && !site.jumpHostKey))) { // trust on first use
+    storeSite(uid, site.id, { ...site, ...site.sec, hostKey: site.hostKey || seen, jumpHostKey: site.jumpHostKey || jumpSeen }, site); newHostKey = !!seen && !site.hostKey;
   }
   const sid = crypto.randomUUID();
-  const s = { uid, client, last: Date.now(), chain: Promise.resolve(), name: site?.name || `${cfg.username}@${cfg.host}` };
+  const s = { uid, client, last: Date.now(), chain: Promise.resolve(), protocol, name: site?.name || `${cfg.username || 'anonymous'}@${cfg.host}` };
   sessions.set(sid, s);
-  client.on('close', () => sessions.delete(sid));
-  client.on('end', () => sessions.delete(sid));
+  client.on('close', () => { sessions.delete(sid); closeAll(); });
+  client.on('end', () => { sessions.delete(sid); closeAll(); });
   let cwd = '/';
   try { cwd = await client.cwd(); } catch { try { cwd = await client.realPath('.'); } catch { /* keep / */ } }
-  res.json({ sid, name: s.name, cwd: site?.defaultPath || cwd, home: cwd, fingerprint: seen, newHostKey });
+  res.json({ sid, name: s.name, protocol, cwd: site?.defaultPath || cwd, home: cwd, fingerprint: seen, newHostKey });
 });
 
 sftpRouter.post('/:sid/disconnect', async (req, res) => {
@@ -162,7 +204,7 @@ sftpRouter.post('/:sid/disconnect', async (req, res) => {
 
 sftpRouter.get('/:sid/list', async (req, res) => {
   const s = sess(req); const p = rpath(req.query.path);
-  const list = await s.client.list(p).catch(e => { throw httpError(e.code === 2 ? 404 : e.code === 3 ? 403 : 500, e.code === 3 ? 'Permission denied' : e.code === 2 ? 'No such directory' : e.message); });
+  const list = await s.client.list(p).catch(e => { throw httpError([2, 450, 501, 550].includes(e.code) ? 404 : e.code === 3 ? 403 : 500, e.code === 3 ? 'Permission denied' : [2, 450, 501, 550].includes(e.code) ? 'No such directory' : e.message); });
   const items = list.map(f => ({
     name: f.name, type: f.type === 'd' ? 'dir' : f.type === 'l' ? 'link' : 'file',
     size: f.size, mtime: f.modifyTime, perm: (f.longname || '').slice(0, 10), owner: String(f.owner ?? ''), group: String(f.group ?? ''),
@@ -198,7 +240,7 @@ sftpRouter.put('/:sid/upload', async (req, res) => {
   const s = sess(req); const p = rpath(req.query.path);
   s.busy = true;
   try {
-    const sent = await pipelinedUpload(s.client.sftp, p, req);
+    const sent = s.client.isFtp ? await s.client.upload(p, req) : await pipelinedUpload(s.client.sftp, p, req);
     const st = await s.client.stat(p); // data-quality guard: what the server stored must equal what we streamed
     if (st.size !== sent) throw httpError(502, `Upload verification failed (sent ${sent} bytes, server has ${st.size})`);
   } finally { s.busy = false; }
@@ -221,7 +263,7 @@ sftpRouter.get('/:sid/download', async (req, res) => {
   if (st.size - start <= 0) return res.end();
   s.busy = true; let aborted = false;
   res.on('close', () => { aborted = true; });
-  try { await pipelinedDownload(s.client.sftp, p, start, st.size, res, () => aborted); if (!aborted) res.end(); }
+  try { await remoteRead(s, p, start, st.size, res, () => aborted); if (!aborted) res.end(); }
   catch { res.destroy(); }
   finally { s.busy = false; }
 });
@@ -313,7 +355,7 @@ sftpRouter.get('/:sid/view', async (req, res) => {
   if (r) res.set('Content-Range', `bytes ${a}-${b}/${st.size}`);
   if (st.size === 0) return res.end();
   let aborted = false; res.on('close', () => { aborted = true; }); s.busy = true;
-  try { await pipelinedDownload(s.client.sftp, p, a, b + 1, res, () => aborted); if (!aborted) res.end(); } catch { res.destroy(); } finally { s.busy = false; }
+  try { await remoteRead(s, p, a, b + 1, res, () => aborted); if (!aborted) res.end(); } catch { res.destroy(); } finally { s.busy = false; }
 });
 localRouter.get('/view', async (req, res) => {
   const abs = await localSafe(req.query.path); const name = path.basename(abs);
@@ -349,14 +391,14 @@ async function walkRemote(client, p, rel = '') {
 
 /* Data-quality checks for server-side transfers: always compare sizes; optionally compare SHA-256 end to end. */
 async function sha256Local(file) { const h = createHash('sha256'); for await (const c of fs.createReadStream(file)) h.update(c); return h.digest('hex'); }
-async function sha256Remote(sftp, file, size) {
+async function sha256Remote(client, file, size) {
   const h = createHash('sha256'); const sink = { write: (b) => { h.update(b); return true; }, once() { return sink; } };
-  await pipelinedDownload(sftp, file, 0, size, sink, () => false); return h.digest('hex');
+  await (client.isFtp ? client.download(file, 0, size, sink, () => false) : pipelinedDownload(client.sftp, file, 0, size, sink, () => false)); return h.digest('hex');
 }
 async function verifyTransfer(client, localFile, remoteFile, verify) {
   const [ls, rs] = [await fsp.stat(localFile), await client.stat(remoteFile)];
   if (ls.size !== rs.size) throw new Error(`Verification failed: local ${ls.size} bytes vs remote ${rs.size} bytes`);
-  if (verify && ls.size > 0) { const [a, b] = await Promise.all([sha256Local(localFile), sha256Remote(client.sftp, remoteFile, rs.size)]); if (a !== b) throw new Error('Verification failed: SHA-256 mismatch'); }
+  if (verify && ls.size > 0) { const [a, b] = await Promise.all([sha256Local(localFile), sha256Remote(client, remoteFile, rs.size)]); if (a !== b) throw new Error('Verification failed: SHA-256 mismatch'); }
 }
 
 async function runJob(job, s) {
