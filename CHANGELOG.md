@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.23
+- **Fix:** no more empty line between the records of a repeated block (XML and JSON). The mock removes the line breaks the block itself adds, so mocks made earlier are fixed too, and the template preview matches.
+- **Route name:** the old "Description" is now **Name**, the first row of the route editor. The route list shows the name on the first line and the path under it, so long paths are readable. Double-click a route in the list to rename it there.
+- **Saved ✓:** next to the mock name; shows "Saving…" while a change goes out and "Not saved" in red if it could not be saved (before, a failed save was silent).
+- **Copy on every route:** a Copy menu next to Delay with the full address, a ready cURL command and the `mock://` address, plus **Open in Requests**, which opens a request tab with that address. The top **Copy URL** copies the base address and now says that a route path must be added.
+- **Names** (language of fake names) moved from the create dialog to **Settings → Mock sharing → Fake data**.
+- **Fix: the close button did nothing, with no message.** A request tab with unsaved changes (the yellow dot) silently cancelled closing the window. Now Postern asks "Close Postern? Keep open / Close without saving".
+- **Spacing:** the field table, the field rules table and the opened Advanced section now have padding.
+
 ## 0.2.22
 - **Update notice inside the app:** the "Update available" popup is gone. When a new version is found, a blue dot appears on **Settings** (with a soft two-note tone, once per version; switch it off in Settings → About & updates) and the new version shows as a card there with **Install update**, **Release notes** and **Skip this version**. The first click on Settings after a new version goes straight to that card.
 - **No more separate windows for updates:** "Postern is up to date", "Could not check", "Ready to install" and the failure messages are now shown as text in Settings → About & updates. The system password window is explained there before it appears. If the install fails, the card shows the `sudo apt install` command for the already-verified file with a Copy button.

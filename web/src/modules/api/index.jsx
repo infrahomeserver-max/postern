@@ -9,6 +9,7 @@ import Sidebar from './Sidebar.jsx';
 import Editor from './Editor.jsx';
 import Response from './Response.jsx';
 import { setPendingMock } from '../mock/pending.js';
+import { takePendingReq } from './pending.js';
 import EnvEditor from './EnvEditor.jsx';
 import VarHover from './VarHover.jsx';
 
@@ -70,6 +71,7 @@ export default function ApiTester({ active }) {
   const patch = useCallback((id, fn) => setTabs(ts => ts.map(t => t.tid === id ? { ...t, ...(typeof fn === 'function' ? fn(t) : fn) } : t)), []);
   const setReq = (p) => cur.req && patch(cur.tid, t => ({ req: { ...t.req, ...p }, dirty: true }));
   const openTab = (t) => { setTabs(ts => [...ts, t]); setTid(t.tid); };
+  useEffect(() => { const take = () => { const p = takePendingReq(); if (p) openTab(mkTab(newRequest(p))); }; take(); addEventListener('postern:request-from', take); return () => removeEventListener('postern:request-from', take); }, []); // eslint-disable-line
 
   const updateColl = (cid, fn) => { const c = coll.items.find(x => x.id === cid); if (c) coll.save({ ...c, items: fn(c.items) }); };
 

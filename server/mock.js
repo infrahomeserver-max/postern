@@ -228,13 +228,16 @@ function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodi
 /** Fills a body: {{#each records}}…{{/each}} is repeated for this page (its own random source per record, so a repeatable route gives the same record n every time), then the rest is rendered once. */
 function renderBody(tpl, ctx, mode, page, seedBase) {
   const chunks = [];
-  const withRecords = String(tpl ?? '').replace(EACH, (_, inner) => {
-    let out = '';
+  const withRecords = String(tpl ?? '').replace(EACH, (all, inner, at, whole) => {
+    let out = ''; const lineBefore = at === 0 || whole[at - 1] === '\n';
     if (page) for (let i = 0; i < page.count; i++) {
       const n = page.offset + i + 1; const first = i === 0, last = i === page.count - 1;
       const rec = inner.replace(/\{\{@(index|n|comma|first|last)(?::(\d+))?\}\}/g, (__, name, w) => (name === 'index' ? String(n - 1) : name === 'n' ? String(n).padStart(Number(w) || 0, '0') : name === 'comma' ? (last ? '' : ',') : name === 'first' ? String(first) : String(last)));
-      out += render(rec, { ...ctx, __rnd: seedBase ? seeded(`${seedBase}:${n}`) : cryptoRand }, mode);
+      let one = render(rec, { ...ctx, __rnd: seedBase ? seeded(`${seedBase}:${n}`) : cryptoRand }, mode);
+      if ((i === 0 ? lineBefore : out.endsWith('\n')) && one.startsWith('\n')) one = one.slice(1);   // the loop's own line breaks must not add an empty line between records
+      out += one;
     }
+    if (whole[at + all.length] === '\n' && out.endsWith('\n')) out = out.slice(0, -1);
     chunks.push(out); return `\u0000${chunks.length - 1}\u0000`;
   });
   const done = render(withRecords, { ...ctx, __rnd: seedBase ? seeded(`${seedBase}:body`) : cryptoRand }, mode);

@@ -98,9 +98,14 @@ check('update: a checksum mismatch installs nothing and says so in the app', u?.
 const sk = await ev(`window.posternShell.updateAction('skip').then(async (r) => [r, await window.posternShell.getUpdateState()])`);
 check('update: Skip this version clears the dot', sk?.[0]?.status === 'skipped' && sk[1]?.phase === 'idle', sk);
 updMode = 'new'; fs.rmSync(DLOG, { force: true }); process.env.POSTERN_TEST_X = '1';
+await ev(`window.addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; }); 1`);   // like a request tab with unsaved changes
+el.kill('SIGUSR2'); await sleep(1500);
+check('close button: with unsaved changes it asks first (it used to do nothing, silently) and "Keep open" keeps the window', dl().length === 1 && dl()[0].message === 'Close Postern?' && (await ev('1 + 1')) === 2, [dl()]);
 await cdp('Page.captureScreenshot', { format: 'png' }).then(r => fs.writeFileSync(path.join(DATA, 'window.png'), Buffer.from(r.result.data, 'base64')));
 const eng = () => execSync("pgrep -P " + el.pid + " || true").toString().trim();
 check('engine process running while app is open', eng().length > 0);
-el.kill('SIGTERM'); await sleep(2500);
+el.kill('SIGUSR2'); await sleep(4000);   // the second answer is "Close without saving"
+check('close button: "Close without saving" closes the window and the app', dl().length === 2 && el.exitCode !== null, [dl().length, el.exitCode]);
+el.kill('SIGTERM'); await sleep(1500);
 check('engine process exits when the app closes', eng() === '', eng());
 upSrv.close(); console.log(`RESULT ${R.filter(Boolean).length}/${R.length}`); process.exit(0);

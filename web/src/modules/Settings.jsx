@@ -7,6 +7,7 @@ import { useAppearance, BRANDS, DEFAULTS } from '../theme.js';
 import { PARTS, applyBackup, countText, downloadBackup, readBackupFile } from '../backup.js';
 import { useUi, UI_DEFAULTS } from '../prefs.js';
 import PublicServer from './PublicServer.jsx';
+import { REGIONS } from './mock/regions.js';
 import Usage from './Usage.jsx';
 import { useUpdateState, UpdateProgress, UpdateCard, toneOn, chime } from '../update.jsx';
 
@@ -69,6 +70,12 @@ function LocalServer() {
     <label>Fixed port</label><div className="row" style={{ gap: 8 }}><input type="number" min="1024" max="65535" value={val} placeholder="automatic" onChange={(e) => setVal(e.target.value)} style={{ maxWidth: 160 }} aria-label="Fixed port" /><button className="btn sm" onClick={apply} disabled={!st || String(st.fixed || '') === val.trim()}>Apply and restart</button></div>
     <span /><span className="muted">The sample ERP and the app itself use this port (<code className="mono">http://127.0.0.1:{st?.port}/…</code>). Mock servers have their own fixed port under Mock sharing, so their addresses never depend on this one. Leave empty to let Postern pick (it reuses the last one when free).</span>
     {msg && <><span /><span className="err-text" role="alert">{msg}</span></>}</>;
+}
+function FakeData() {
+  const [v, setV] = useState(() => { try { return localStorage.getItem('dh.mockRegion') || 'mixed'; } catch { return 'mixed'; } });
+  return <div className="form"><label htmlFor="fd-region">Language of fake names</label>
+    <select id="fd-region" value={v} onChange={(e) => { setV(e.target.value); try { localStorage.setItem('dh.mockRegion', e.target.value); } catch { /* private mode */ } }}>{REGIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+    <span /><span className="muted">Names, e-mails, cities and phone numbers in a mock made from a sample response come from this language or region. It applies to the next mock you create from a sample.</span></div>;
 }
 function Network() {
   const docs = useDocs('settings');
@@ -262,7 +269,7 @@ export default function Settings({ user }) {
         {tab === 'network' && (<>
         <Card icon="globe" title="Network"><Network /></Card>
         </>)}
-        {tab === 'sharing' && <PublicServer />}
+        {tab === 'sharing' && <><PublicServer /><Card icon="mock" title="Fake data"><FakeData /></Card></>}
         {tab === 'usage' && (<Card icon="pulse" title="Usage"><Usage dlg={dlg} /></Card>)}
         {tab === 'files' && (<>
         <Card icon="file" title="File types (SFTP double-click & Open with)"><FileTypes /></Card>

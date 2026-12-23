@@ -2,13 +2,12 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { analyse, build, fieldsOf, previewValue, tokenFor, TYPES, fillTemplate } from './samplegen.js';
 import { inferRules, suggest, schemaOf, RULE_TYPES } from './rules.js';
 
-const REGIONS = [['mixed', 'Mixed'], ['english', 'English'], ['spanish', 'Spanish'], ['french', 'French'], ['japanese', 'Japanese'], ['indian', 'Indian']];
 const short = (s, n = 26) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
 /** Typed preview: every field of the sample, what it becomes, and how many records the mock will serve. */
 export default function SampleStep({ text, onChange }) {
   const an = useMemo(() => analyse(text), [text]);
-  const [choices, setChoices] = useState({}); const [region, setRegion] = useState('mixed'); const [li, setLi] = useState(null);
+  const [choices, setChoices] = useState({}); const [region] = useState(() => { try { return localStorage.getItem('dh.mockRegion') || 'mixed'; } catch { return 'mixed'; } }); const [li, setLi] = useState(null);   // names: chosen in Settings > Mock sharing > Fake data
   const [total, setTotal] = useState(250); const [size, setSize] = useState(100); const [same, setSame] = useState(true); const [nodata, setNodata] = useState(true); const [errors, setErrors] = useState(true);
   const [useRules, setUseRules] = useState(false); const [rules, setRules] = useState({});
   const listIndex = li ?? an.listIndex;
@@ -27,7 +26,6 @@ export default function SampleStep({ text, onChange }) {
       <b data-testid="typed-stats">{res.stats.replaced} replaced · {res.stats.kept} kept</b>
       {res.warnings.map((w, i) => <span key={i} className="chip warn" role="alert">{w}</span>)}
       <span className="grow" />
-      <label className="row" title="Names, e-mails, cities and phone numbers come from this language / region"><span className="muted">Names</span><select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Name region">{REGIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
     </div>
     {an.lists.length > 0 && <div className="card" style={{ padding: 8, marginBottom: 8 }} data-testid="list-box">
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>

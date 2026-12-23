@@ -87,6 +87,8 @@ function createWindow() {
   wc.on('will-navigate', (e, url) => { if (!url.startsWith(origin + '/')) { e.preventDefault(); openExternal(url); } });
   wc.on('will-redirect', (e, url) => { if (!url.startsWith(origin + '/')) e.preventDefault(); });
   wc.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
+  // A page that says "wait, there are unsaved changes" (request tabs with changes) used to make the close button do nothing at all, with no message. Ask, and let the person choose.
+  wc.on('will-prevent-unload', (e) => { const r = dialog.showMessageBoxSync(win, { type: 'question', message: 'Close Postern?', detail: 'Some request tabs have changes that are not saved. Closing now loses them.', buttons: ['Keep open', 'Close without saving'], defaultId: 0, cancelId: 0 }); if (r === 1) e.preventDefault(); });
   wc.on('will-attach-webview', (e) => e.preventDefault());
   wc.on('render-process-gone', () => { win && win.reload(); });
   win.on('close', () => { if (!win.isMinimized() && !win.isMaximized()) writeConf({ ...readConf(), bounds: win.getBounds() }); });
@@ -129,6 +131,9 @@ const upd = require('./update.cjs');
 // Test hooks (env only): answer dialogs automatically and log them, and allow the self-update path without being under /opt/Postern.
 if (process.env.POSTERN_TEST_DIALOG) {
   const ans = (process.env.POSTERN_TEST_ANSWER || '0').split(',').map(Number); let n = 0;
+  process.on('SIGUSR2', () => { if (win) win.close(); });   // test only: press the window's close button
+  const closeAns = [0, 1]; let cn = 0;   // first the close button is answered "Keep open", then "Close without saving"
+  dialog.showMessageBoxSync = (...a) => { const o = a.find((x) => x && typeof x === 'object' && 'message' in x) || {}; fs.appendFileSync(process.env.POSTERN_TEST_DIALOG, JSON.stringify({ message: o.message, buttons: o.buttons, detail: o.detail }) + '\n'); return closeAns[Math.min(cn++, 1)]; };
   dialog.showMessageBox = async (...a) => { const o = a.find((x) => x && typeof x === 'object' && 'message' in x) || {}; fs.appendFileSync(process.env.POSTERN_TEST_DIALOG, JSON.stringify({ message: o.message, buttons: o.buttons, detail: o.detail }) + '\n'); return { response: ans[Math.min(n++, ans.length - 1)], checkboxChecked: false }; };
 }
 const canSelf = () => upd.canSelfUpdate() || (!!process.env.POSTERN_UPDATE_DRYRUN && process.env.POSTERN_TEST_SELF === '1');

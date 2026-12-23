@@ -33,7 +33,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 export const docsChanged = (kind) => window.dispatchEvent(new CustomEvent('postern:docs-changed', { detail: kind }));
 export function useDocs(kind) {
   const [items, setItems] = useState(null);
-  const timers = useRef({});
+  const timers = useRef({}); const pend = useRef(0); const [saveState, setSaveState] = useState('saved');   // 'saved' | 'saving' | 'error': shown next to the name, since there is no Save button
   useEffect(() => {
     let on = true; const load = () => api('/docs/' + kind).then(d => on && setItems(d)).catch(() => on && setItems(p => p || []));
     load();
@@ -43,12 +43,13 @@ export function useDocs(kind) {
   const save = useCallback((doc, { immediate } = {}) => {
     setItems(prev => { const rest = (prev || []).filter(x => x.id !== doc.id); return [doc, ...rest]; });
     clearTimeout(timers.current[doc.id]);
-    const run = () => api(`/docs/${kind}/${doc.id}`, { method: 'PUT', body: doc }).catch(() => {});
+    setSaveState('saving');
+    const run = () => { pend.current += 1; return api(`/docs/${kind}/${doc.id}`, { method: 'PUT', body: doc }).then(() => { pend.current -= 1; if (!pend.current && !Object.values(timers.current).some(Boolean)) setSaveState((s) => (s === 'error' ? s : 'saved')); }).catch(() => { pend.current -= 1; setSaveState('error'); }); };
     if (immediate) return run();
-    timers.current[doc.id] = setTimeout(run, 400);
+    timers.current[doc.id] = setTimeout(() => { timers.current[doc.id] = 0; run(); }, 400);
   }, [kind]);
   const remove = useCallback((id) => { setItems(p => (p || []).filter(x => x.id !== id)); return api(`/docs/${kind}/${id}`, { method: 'DELETE' }); }, [kind]);
   const clear = useCallback(() => { setItems([]); return api(`/docs/${kind}`, { method: 'DELETE' }); }, [kind]);
   const bulk = useCallback(async (list) => { await api(`/docs/${kind}/bulk`, { method: 'POST', body: { items: list } }); setItems(p => [...list, ...(p || []).filter(x => !list.some(l => l.id === x.id))]); }, [kind]);
-  return { items, save, remove, clear, bulk, setItems };
+  return { items, save, remove, clear, bulk, setItems, saveState };
 }

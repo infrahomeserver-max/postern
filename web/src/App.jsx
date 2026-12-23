@@ -137,6 +137,7 @@ export default function App() {
   useEffect(() => { const h = (e) => { if (e.detail) open(e.detail); }; addEventListener('postern:goto', h); return () => removeEventListener('postern:goto', h); }); // eslint-disable-line
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); setVisited(new Set([active])); };
   const updSt = useUpdateState(); useUpdateTone(updSt);
+  useEffect(() => { const go = (e) => open(String(e.detail || '')); addEventListener('postern:goto', go); return () => removeEventListener('postern:goto', go); }, []); // eslint-disable-line
   const openAbout = () => { try { localStorage.setItem('dh.settingsTab', 'about'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'about' })); };
   // The first click on Settings after a new version is found goes straight to Settings > About; after that Settings opens where you left it.
   const openSettings = () => { let first = false; try { first = updSt.phase === 'available' && localStorage.getItem('dh.updSeen') !== updSt.version; if (first) localStorage.setItem('dh.updSeen', updSt.version); } catch { /* private mode */ } if (first) openAbout(); else open('settings'); };

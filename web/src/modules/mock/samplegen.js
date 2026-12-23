@@ -338,7 +338,7 @@ export function previewValue(token, seedText = 'preview') {
 }
 /** Fill a template with sample values so its shape can be read: one record per list, tokens replaced. */
 export function fillTemplate(tpl) {
-  const t = String(tpl).replace(/\{\{#each records\}\}([\s\S]*?)\{\{\/each\}\}/g, (_, inner) => inner.replace(/\{\{@comma\}\}/g, ''));
+  const t = String(tpl).replace(/\{\{#each records\}\}([\s\S]*?)\{\{\/each\}\}/g, (all, inner, at, whole) => { let one = inner.replace(/\{\{@comma\}\}/g, ''); if ((at === 0 || whole[at - 1] === '\n') && one.startsWith('\n')) one = one.slice(1); if (whole[at + all.length] === '\n' && one.endsWith('\n')) one = one.slice(0, -1); return one; });
   return previewValue(t, 'shape');
 }
 
