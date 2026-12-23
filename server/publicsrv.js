@@ -296,7 +296,7 @@ export function resolveMock(user, raw) {
   const at = rest.indexOf('@'); const slash = rest.indexOf('/');
   if (at >= 0 && (slash < 0 || at < slash)) { want = rest.slice(0, at).toLowerCase(); rest = rest.slice(at + 1); }
   const segs = rest.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
-  if (!segs.length) throw httpError(400, 'mock:// needs a public path, for example mock://gltran/mock/orders');
+  if (!segs.length) throw httpError(400, 'mock:// needs a public path, for example mock://acme/mock/orders');
   const q = m[2] || '';
   const enc = (a) => a.map(encodeURIComponent).join('/');
   const here = machine().toLowerCase();

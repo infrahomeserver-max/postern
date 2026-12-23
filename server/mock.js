@@ -25,7 +25,7 @@ function lookup(id) {
 }
 
 
-/* ---- public paths: an optional friendly address per mock, e.g. gltran/mock/orders (instance-wide unique) ---- */
+/* ---- public paths: an optional friendly address per mock, e.g. acme/mock/orders (instance-wide unique) ---- */
 const pathIndex = new Map(); // publicPath -> { uid, id }
 export function refreshIndex(uid) {
   cache.clear(); // an edited mock answers with its new routes at once

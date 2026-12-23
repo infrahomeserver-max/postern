@@ -59,7 +59,7 @@ export function clientIp(req, trusted) {
 /* ---- validators for user-supplied names ---- */
 const RESERVED_FIRST = new Set(['mock', 'api', 'assets', 'sample', 'sandbox', '.well-known', 'favicon.ico', 'robots.txt']);
 const SEG = /^[a-z0-9][a-z0-9._-]{0,39}$/;
-/** "GlTran/Mock/Orders/" -> "gltran/mock/orders". Returns '' for empty, or throws an Error with a user-facing message. */
+/** "Acme/Mock/Orders/" -> "acme/mock/orders". Returns '' for empty, or throws an Error with a user-facing message. */
 export function cleanPublicPath(v) {
   if (v == null) return '';
   if (typeof v !== 'string') throw new Error('Public path must be text');

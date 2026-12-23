@@ -37,7 +37,7 @@ test('clientIp only trusts X-Forwarded-For from a trusted proxy and takes the ri
   assert.equal(clientIp(req('127.0.0.1', '10.0.0.3'), trusted), '127.0.0.1');                  // only trusted hops
 });
 test('public path validation', () => {
-  assert.equal(cleanPublicPath(' /GlTran/Mock/Orders/ '), 'gltran/mock/orders');
+  assert.equal(cleanPublicPath(' /Acme/Mock/Orders/ '), 'acme/mock/orders');
   assert.equal(cleanPublicPath(''), ''); assert.equal(cleanPublicPath(null), ''); assert.equal(cleanPublicPath('///'), '');
   assert.equal(cleanPublicPath('a/b_c/d.e-f'), 'a/b_c/d.e-f');
   for (const bad of ['mock/x', 'api/x', 'assets', '.well-known/postern', 'a/../b', 'a//..', '../x', 'a b', 'a/b?c', 'a/b#c', 'a\\b', 'a/%2e%2e/b', 'a/<b>', 'a/b\u0000', '/a/b/c/d/e/f/g', 'x'.repeat(130), '-a', '.a', 'a/' + 'x'.repeat(41), 'ünï', 'a;b'])

@@ -21,25 +21,25 @@ const id = 'd'.repeat(32);
 const XML = '<wd:Report_Data>\n{{#each records}}\n  <wd:Report_Entry>\n    <wd:companycode>XX</wd:companycode>\n    <wd:updatedmoment>2020-01-01T00:00:00.000-08:00</wd:updatedmoment>\n  </wd:Report_Entry>\n{{/each}}\n</wd:Report_Data>';
 const route = (extra = {}) => ({ id: 'a', enabled: true, method: 'GET', path: '/ccx/service/customreport2/acme/ISU/Journal_Extract', status: 200, headers: [{ key: 'Content-Type', value: 'application/xml' }], body: XML, delay: 0, paging: { enabled: true, style: 'offset', total: 5, size: 5 },
   scenarios: [{ id: 's1', name: 'No data', status: 200, headers: [{ key: 'Content-Type', value: 'application/xml' }], body: '<wd:Report_Data/>', delay: 0, empty: false, when: [] }],
-  filters: [{ kind: 'param', param: 'Company!Organization_Reference_ID', only: ['RB', 'FQ'], otherwise: 'No data', echo: ['wd:companycode'] },
+  filters: [{ kind: 'param', param: 'Company!Code', only: ['A1', 'B2'], otherwise: 'No data', echo: ['wd:companycode'] },
             { kind: 'range', start: 'Last_Updated_Moment_Start', end: 'Last_Updated_Moment_End', fields: ['wd:updatedmoment'] }], ...extra });
 const put = (r) => api('PUT', '/docs/mock/' + id, { name: 'Filt', enabled: true, cors: true, requireKey: false, key: '', routes: [r] });
 const P = '/ccx/service/customreport2/acme/ISU/Journal_Extract';
 const call = async (qs) => { const r = await fetch(`${B}/mock/${id}${P}${qs}`); return [r.status, await r.text()]; };
 
 test('the filters are stored with the route, cleaned', async () => {
-  const [s] = await put(route({ filters: [{ kind: 'param', param: 'Company!Organization_Reference_ID', only: ['RB', 'FQ'], otherwise: 'No data', echo: ['wd:companycode'], junk: 1 }, { kind: 'x' }] })); assert.equal(s, 200);
+  const [s] = await put(route({ filters: [{ kind: 'param', param: 'Company!Code', only: ['A1', 'B2'], otherwise: 'No data', echo: ['wd:companycode'], junk: 1 }, { kind: 'x' }] })); assert.equal(s, 200);
   const m = (await api('GET', '/docs/mock'))[1].find((x) => x.id === id); assert.equal(m.routes[0].filters.length, 1); assert.equal(m.routes[0].filters[0].junk, undefined);
   await put(route());
 });
 test('an allowed value is echoed into the answer; the long parameter names with ! in them work', async () => {
-  const [s, t] = await call('?Period!WID=a!b!c&Company!Organization_Reference_ID=FQ&Include_Beginning_Balance=0');
-  assert.equal(s, 200); assert.equal((t.match(/<wd:companycode>FQ<\/wd:companycode>/g) || []).length, 5, t); assert.ok(!/\n\s*\n/.test(t));
+  const [s, t] = await call('?Period!WID=a!b!c&Company!Code=B2&Include_Beginning_Balance=0');
+  assert.equal(s, 200); assert.equal((t.match(/<wd:companycode>B2<\/wd:companycode>/g) || []).length, 5, t); assert.ok(!/\n\s*\n/.test(t));
 });
 test('a value that is not allowed answers with the example chosen for it, or with a 400', async () => {
-  const [s, t] = await call('?Company!Organization_Reference_ID=ZZ'); assert.equal(s, 200); assert.equal(t, '<wd:Report_Data/>');
-  await put(route({ filters: [{ kind: 'param', param: 'Company!Organization_Reference_ID', only: ['RB'], otherwise: '', required: true }] }));
-  const [s2, t2] = await call('?Company!Organization_Reference_ID=ZZ'); assert.equal(s2, 400); assert.match(JSON.parse(t2).error, /"ZZ" is not an allowed value for Company!Organization_Reference_ID\. Allowed: RB/);
+  const [s, t] = await call('?Company!Code=ZZ'); assert.equal(s, 200); assert.equal(t, '<wd:Report_Data/>');
+  await put(route({ filters: [{ kind: 'param', param: 'Company!Code', only: ['A1'], otherwise: '', required: true }] }));
+  const [s2, t2] = await call('?Company!Code=ZZ'); assert.equal(s2, 400); assert.match(JSON.parse(t2).error, /"ZZ" is not an allowed value for Company!Code\. Allowed: A1/);
   const [s3, t3] = await call(''); assert.equal(s3, 400); assert.match(JSON.parse(t3).error, /is required/);
   await put(route());
 });

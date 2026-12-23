@@ -30,7 +30,7 @@ Every mock has two kinds of address:
 | Address | Looks like | Who can use it | Stable? |
 |---|---|---|---|
 | **Classic** | `http://127.0.0.1:<app port>/mock/<id>` | This computer only | No. The app port can change between launches. |
-| **Shared (public path)** | `http://<computer>:18080/gltran/mock/orders` | This computer, and others if you allow it | Yes. Port 18080 and the path stay the same. |
+| **Shared (public path)** | `http://<computer>:18080/acme/mock/orders` | This computer, and others if you allow it | Yes. Port 18080 and the path stay the same. |
 
 The shared address is served by a separate **mock listener** on a fixed port (default **18080**). It serves mocks only. It never exposes the Postern app, your requests, or your data.
 
@@ -210,13 +210,13 @@ Sharing has two levels, and both must be on:
 
 ### Steps to share Orders with a colleague
 
-1. In the mock editor set **Public path** `gltran/mock/orders`, press Enter, and tick **Visible to**.
+1. In the mock editor set **Public path** `acme/mock/orders`, press Enter, and tick **Visible to**.
 2. Set **Sharing allowed up to** to **My network**.
 3. Open Settings → Mock sharing → **Test my address**. Each address of this computer shows a tick or a cross.
 4. Give your colleague the **Base address** from the same page, for example `http://ub.local:18080`, plus the public path:
 
    ```
-   http://ub.local:18080/gltran/mock/orders/journals
+   http://ub.local:18080/acme/mock/orders/journals
    ```
 
    Use the numeric address (`http://192.168.4.162:18080/...`) if the `.local` name does not resolve on their machine.
@@ -227,10 +227,10 @@ If a colleague cannot connect, see [Troubleshooting](#14-troubleshooting). The m
 
 ## 6. Public path: an address that never changes
 
-The **Public path** is the friendly part of the address, such as `gltran/mock/orders`. Rules:
+The **Public path** is the friendly part of the address, such as `acme/mock/orders`. Rules:
 
 - Letters, numbers, dot, dash and underscore, separated by `/`.
-- Up to 6 parts and 120 characters. Stored in lower case: `GlTran/Mock/Orders` becomes `gltran/mock/orders`, and callers may use any case.
+- Up to 6 parts and 120 characters. Stored in lower case: `Acme/Mock/Orders` becomes `acme/mock/orders`, and callers may use any case.
 - Unique on the whole computer, across all accounts. If a path is taken you get a clear message and the other mock keeps it.
 - The first part cannot be `mock`, `api`, `assets`, `sample`, `sandbox`, `.well-known`, `favicon.ico` or `robots.txt`. A good convention is `<system>/<project>/<mock>`.
 - Type it and press **Enter** (or click out of the box) to save.
@@ -258,9 +258,9 @@ Without keys, anyone who can reach the mock can call it. Keys let you:
 ### Send a key
 
 ```bash
-curl -H "X-Mock-Key: <key>" http://ub.local:18080/gltran/mock/orders/journals
+curl -H "X-Mock-Key: <key>" http://ub.local:18080/acme/mock/orders/journals
 # or, if headers are awkward:
-curl "http://ub.local:18080/gltran/mock/orders/journals?mockKey=<key>"
+curl "http://ub.local:18080/acme/mock/orders/journals?mockKey=<key>"
 ```
 
 The key is masked (`••••`) in the log and never stored in Usage.
@@ -288,32 +288,32 @@ After 20 wrong keys from one address for one mock within a minute, that address 
 ### curl
 
 ```bash
-curl http://192.168.4.162:18080/gltran/mock/orders/journals
+curl http://192.168.4.162:18080/acme/mock/orders/journals
 ```
 
 ### From a program (JavaScript example)
 
 ```js
-const r = await fetch('http://ub.local:18080/gltran/mock/orders/journals', {
+const r = await fetch('http://ub.local:18080/acme/mock/orders/journals', {
   headers: { 'X-Mock-Key': process.env.ORDERS_KEY, 'X-Mock-Caller': 'nightly-build' },
 });
 console.log(r.status, await r.json());
 ```
 
-Point the application under test at `http://<computer>:18080/gltran/mock/orders` as its base URL. The base URL stays the same on every machine and every day.
+Point the application under test at `http://<computer>:18080/acme/mock/orders` as its base URL. The base URL stays the same on every machine and every day.
 
 ### From Postern: `mock://`
 
 In **Requests**, type the URL as:
 
 ```
-mock://gltran/mock/orders/journals
+mock://acme/mock/orders/journals
 ```
 
 Postern looks for that public path on **this computer first**, then on the other Posterns it knows about, and sends the request for you. Your username travels as the caller. If the same path exists on two other machines Postern stops and asks you to choose:
 
 ```
-mock://priya-mac@gltran/mock/orders/journals
+mock://priya-mac@acme/mock/orders/journals
 ```
 
 The part before `@` is the computer's name, as shown in **Mocks → On the network**.
@@ -482,13 +482,13 @@ You can set the default port for a launch with the environment variable `POSTERN
 
 Use this to confirm sharing works on your network. Computer **A** shares, computer **B** calls.
 
-1. **A:** create the `Orders` mock with `GET /journals` returning `{"ok":true}`. Set public path `gltran/mock/orders` and tick **Visible to**.
-2. **A:** from A itself, `curl http://127.0.0.1:18080/gltran/mock/orders/journals` returns `{"ok":true}`.
-3. **B:** `curl http://<A>:18080/gltran/mock/orders/journals` fails to connect. This is correct: A is in **This computer only**.
+1. **A:** create the `Orders` mock with `GET /journals` returning `{"ok":true}`. Set public path `acme/mock/orders` and tick **Visible to**.
+2. **A:** from A itself, `curl http://127.0.0.1:18080/acme/mock/orders/journals` returns `{"ok":true}`.
+3. **B:** `curl http://<A>:18080/acme/mock/orders/journals` fails to connect. This is correct: A is in **This computer only**.
 4. **A:** choose **My network**. Settings → **Test my address** shows ticks.
 5. **B:** the same curl now returns `{"ok":true}`. Open `http://<A>:18080/` in a browser to see the listing.
 6. **A:** the request log shows B's address. Settings → Usage → Incoming counts the call.
 7. **A:** add a key `b-team` and tick **Require key**. **B:** the curl without a key returns `401`; with `-H "X-Mock-Key: <key>"` returns `{"ok":true}`, and A's log shows `b-team`.
-8. **B (Postern):** add `http://<A>:18080` under Other Posterns, then send a request to `mock://gltran/mock/orders/journals`. A's log shows B's username. B's Usage → Outgoing counts the call.
+8. **B (Postern):** add `http://<A>:18080` under Other Posterns, then send a request to `mock://acme/mock/orders/journals`. A's log shows B's username. B's Usage → Outgoing counts the call.
 9. **A:** choose **This computer only**. **B**'s curl fails again at once.
 10. Optional: turn on **Announce** on A and **Find other Posterns automatically** on B (both in My network mode). A appears under B's Mocks → On the network within about a minute, if the network allows multicast.

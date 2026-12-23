@@ -61,24 +61,24 @@ test('public paths and sharing fields are validated and normalised', async () =>
   assert.equal((await put(rid(), { keys: [{ label: 'a', key: 'short' }] })).status, 400);
   assert.equal((await put(rid(), { keys: [{ label: 'a', key: 'k'.repeat(20) }, { label: 'A', key: 'j'.repeat(20) }] })).status, 400, 'labels unique, case-insensitive');
   assert.equal((await put(rid(), { keys: new Array(21).fill(0).map((_, i) => ({ label: 'k' + i, key: 'k'.repeat(20) })) })).status, 400);
-  const id = rid(); assert.equal((await put(id, { publicPath: '  /GlTran/Mock/Orders/  ', system: 'Work<day>' })).status, 200);
+  const id = rid(); assert.equal((await put(id, { publicPath: '  /Acme/Mock/Orders/  ', system: 'Work<day>' })).status, 200);
   const list = (await alice.req('GET', '/docs/mock')).json; const m = list.find((x) => x.id === id);
-  assert.equal(m.publicPath, 'gltran/mock/orders'); assert.equal(m.system, 'Workday'); assert.equal(m.shared, false);
-  assert.equal((await put(id, { publicPath: 'gltran/mock/orders' })).status, 200, 'same mock may re-save its own path');
-  assert.equal((await put(rid(), { publicPath: 'GLTRAN/mock/orders' })).status, 409, 'path already used, case-insensitively');
-  assert.equal((await bob.req('PUT', '/docs/mock/' + rid(), mockDoc({ publicPath: 'gltran/mock/orders' }))).status, 409, 'and across accounts');
+  assert.equal(m.publicPath, 'acme/mock/orders'); assert.equal(m.system, 'Workday'); assert.equal(m.shared, false);
+  assert.equal((await put(id, { publicPath: 'acme/mock/orders' })).status, 200, 'same mock may re-save its own path');
+  assert.equal((await put(rid(), { publicPath: 'ACME/mock/orders' })).status, 409, 'path already used, case-insensitively');
+  assert.equal((await bob.req('PUT', '/docs/mock/' + rid(), mockDoc({ publicPath: 'acme/mock/orders' }))).status, 409, 'and across accounts');
   assert.equal((await alice.req('DELETE', '/docs/mock/' + id)).status, 200);
-  assert.equal((await put(rid(), { publicPath: 'gltran/mock/orders' })).status, 200, 'a deleted mock frees its path');
+  assert.equal((await put(rid(), { publicPath: 'acme/mock/orders' })).status, 200, 'a deleted mock frees its path');
 });
 
 const M1 = rid(), M2 = rid(), M3 = rid();
 test('friendly address serves shared mocks; unshared ones are indistinguishable from unknown', async () => {
   assert.equal((await alice.req('DELETE', '/docs/mock')).status, 200);
-  assert.equal((await alice.req('PUT', '/docs/mock/' + M1, mockDoc({ name: 'Orders', publicPath: 'GlTran/mock/Orders', shared: true, system: 'Workday' }))).status, 200);
+  assert.equal((await alice.req('PUT', '/docs/mock/' + M1, mockDoc({ name: 'Orders', publicPath: 'Acme/mock/Orders', shared: true, system: 'Workday' }))).status, 200);
   assert.equal((await alice.req('PUT', '/docs/mock/' + M2, mockDoc({ name: 'Private', publicPath: 'private/thing', shared: false, routes: [{ id: 'x', enabled: true, method: 'GET', path: '/x', status: 200, headers: [], body: 'secret' }] }))).status, 200);
-  const ok = await get(`${S.mbase}/gltran/mock/orders/journals`); assert.equal(ok.status, 200); assert.deepEqual(await ok.json(), { ok: true });
-  assert.equal((await get(`${S.mbase}/GLTRAN/Mock/ORDERS/journals`)).status, 200, 'case-insensitive');
-  assert.equal((await get(`${S.mbase}/gltran/mock/orders/journals?x=1&y=2`)).status, 200);
+  const ok = await get(`${S.mbase}/acme/mock/orders/journals`); assert.equal(ok.status, 200); assert.deepEqual(await ok.json(), { ok: true });
+  assert.equal((await get(`${S.mbase}/ACME/Mock/ORDERS/journals`)).status, 200, 'case-insensitive');
+  assert.equal((await get(`${S.mbase}/acme/mock/orders/journals?x=1&y=2`)).status, 200);
   const hidden = await get(`${S.mbase}/private/thing/x`), unknown = await get(`${S.mbase}/nope/nope/x`);
   assert.equal(hidden.status, 404); assert.equal(unknown.status, 404); assert.equal(await hidden.text(), await unknown.text(), 'same body: no existence oracle');
   const byId = await get(`${S.mbase}/mock/${M2}/x`); assert.equal(byId.status, 200); assert.equal(await byId.text(), 'secret', 'the local machine can still use the classic address');
@@ -108,12 +108,12 @@ test('keys: labelled, constant-time checked, masked in logs; caller names are sa
   assert.equal((await alice.req('DELETE', `/mocks/${M3}/keys/carol`)).status, 200);
   assert.equal((await get(`${S.mbase}/keyed/mock/one/journals`, { 'x-mock-key': k1.key })).status, 401, 'a deleted key stops working immediately');
   // self-declared caller on an open mock
-  await get(`${S.mbase}/gltran/mock/orders/journals`, { 'x-mock-caller': 'dave' });
-  await get(`${S.mbase}/gltran/mock/orders/journals`, { 'x-mock-caller': '<script>alert(1)</script>' });
-  await get(`${S.mbase}/gltran/mock/orders/journals`, { 'x-mock-caller': 'x'.repeat(200) });
+  await get(`${S.mbase}/acme/mock/orders/journals`, { 'x-mock-caller': 'dave' });
+  await get(`${S.mbase}/acme/mock/orders/journals`, { 'x-mock-caller': '<script>alert(1)</script>' });
+  await get(`${S.mbase}/acme/mock/orders/journals`, { 'x-mock-caller': 'x'.repeat(200) });
   const l1 = (await alice.req('GET', `/mocks/${M1}/logs`)).json;
   assert.ok(l1.some((l) => l.caller === 'dave' && l.verified === false)); assert.ok(l1.every((l) => !l.caller || !/[<>]/.test(l.caller)), 'the parsed caller is never markup (raw headers stay in the log as text, as sent)'); assert.equal(l1.filter((l) => l.caller && l.caller.length > 40).length, 0);
-  const raws = await raw(S.mock, `GET /gltran/mock/orders/journals HTTP/1.1\r\nHost: x\r\nX-Mock-Caller: a\u0000b\r\nConnection: close\r\n\r\n`); assert.ok([200, 400].includes(status(raws)));
+  const raws = await raw(S.mock, `GET /acme/mock/orders/journals HTTP/1.1\r\nHost: x\r\nX-Mock-Caller: a\u0000b\r\nConnection: close\r\n\r\n`); assert.ok([200, 400].includes(status(raws)));
   const u = (await alice.req('GET', '/usage?days=1')).json; assert.ok(u.byCaller.some((c) => c.key === 'carol') && u.byCaller.some((c) => c.key === 'dave'));
 });
 
@@ -123,7 +123,7 @@ test('key guessing from one address is slowed down per mock', async () => {
   const codes = []; for (let i = 0; i < 24; i++) codes.push((await get(`${S.mbase}/lock/mock/one/journals`, { 'x-mock-key': 'guess' + i + 'x'.repeat(16) })).status);
   assert.ok(codes.slice(0, 20).every((c) => c === 401), codes.join()); assert.ok(codes.slice(20).every((c) => c === 429), codes.join());
   assert.equal((await get(`${S.mbase}/lock/mock/one/journals`, { 'x-mock-key': k.key })).status, 429, 'locked even for the right key for a minute');
-  assert.equal((await get(`${S.mbase}/gltran/mock/orders/journals`)).status, 200, 'other mocks are unaffected');
+  assert.equal((await get(`${S.mbase}/acme/mock/orders/journals`)).status, 200, 'other mocks are unaffected');
 });
 
 test('settings API: admin only, validated, atomic (a failed change keeps the old listener)', async () => {
@@ -134,10 +134,10 @@ test('settings API: admin only, validated, atomic (a failed change keeps the old
   assert.equal((await alice.req('PUT', '/public/settings', undefined)).status, 400);
   const busy = net.createServer(); const bp = await freePort(); await new Promise((r) => busy.listen(bp, '127.0.0.1', r)); cleanups.push(() => new Promise((r) => busy.close(r)));
   const r = await put(alice, { port: bp }); assert.equal(r.status, 409); assert.match(r.json.error, /in use/i);
-  assert.equal((await get(`${S.mbase}/gltran/mock/orders/journals`)).status, 200, 'old listener still serving');
+  assert.equal((await get(`${S.mbase}/acme/mock/orders/journals`)).status, 200, 'old listener still serving');
   const np = await freePort(); const ok = await put(alice, { port: np }); assert.equal(ok.status, 200); assert.equal(ok.json.status.port, np);
-  assert.equal((await get(`http://127.0.0.1:${np}/gltran/mock/orders/journals`)).status, 200);
-  await assert.rejects(get(`${S.mbase}/gltran/mock/orders/journals`), undefined, 'old port is closed');
+  assert.equal((await get(`http://127.0.0.1:${np}/acme/mock/orders/journals`)).status, 200);
+  await assert.rejects(get(`${S.mbase}/acme/mock/orders/journals`), undefined, 'old port is closed');
   S.mock = np; S.mbase = `http://127.0.0.1:${np}`;
   assert.equal((await alice.req('GET', '/public/info')).json.port, np);
 });
@@ -147,11 +147,11 @@ test('LAN gate: private sources only, allow-list, trusted-proxy rule, shared-onl
   const j = await cfg({ shareOnLan: true, trustProxy: ['127.0.0.1'], allowedNets: [], internetExposure: false });
   assert.equal(j.status.host, '0.0.0.0'); assert.equal(j.status.listening, true);
   const as = (ip, p, h = {}) => get(S.mbase + p, { 'x-forwarded-for': ip, ...h });
-  assert.equal((await as('192.168.1.50', '/gltran/mock/orders/journals')).status, 200, 'private LAN address, shared mock');
+  assert.equal((await as('192.168.1.50', '/acme/mock/orders/journals')).status, 200, 'private LAN address, shared mock');
   assert.equal((await as('192.168.1.50', '/private/thing/x')).status, 404, 'unshared by friendly path');
   assert.equal((await as('192.168.1.50', `/mock/${M2}/x`)).status, 404, 'unshared by id from a remote address');
   assert.equal((await as('192.168.1.50', `/mock/${M1}/journals`)).status, 200, 'shared by id works remotely');
-  const deny = await as('8.8.8.8', '/gltran/mock/orders/journals'); assert.equal(deny.status, 403); assert.deepEqual(await deny.json(), { error: 'Not allowed from this address' });
+  const deny = await as('8.8.8.8', '/acme/mock/orders/journals'); assert.equal(deny.status, 403); assert.deepEqual(await deny.json(), { error: 'Not allowed from this address' });
   assert.equal((await as('2001:4860:4860::8888', '/.well-known/postern')).status, 403);
   assert.equal((await as('8.8.8.8, 192.168.1.50', '/.well-known/postern')).status, 200, 'right-most untrusted hop is the caller');
   assert.equal((await as('192.168.1.50, 8.8.8.8', '/.well-known/postern')).status, 403, 'a forged private address on the left does not help');
@@ -161,7 +161,7 @@ test('LAN gate: private sources only, allow-list, trusted-proxy rule, shared-onl
   assert.equal((await as('10.1.2.3', '/.well-known/postern')).status, 200);
   assert.equal((await get(`${S.mbase}/.well-known/postern`)).status, 200, 'loopback is always allowed');
   await cfg({ allowedNets: [], internetExposure: true });
-  assert.equal((await as('8.8.8.8', '/gltran/mock/orders/journals')).status, 404, 'internet caller, mock without a key: refused like unknown');
+  assert.equal((await as('8.8.8.8', '/acme/mock/orders/journals')).status, 404, 'internet caller, mock without a key: refused like unknown');
   const k = (await alice.req('POST', `/mocks/${M3}/keys`, { label: 'net' })).json;
   assert.equal((await as('8.8.8.8', '/keyed/mock/one/journals')).status, 401);
   assert.equal((await as('8.8.8.8', '/keyed/mock/one/journals', { 'x-mock-key': k.key })).status, 200);
@@ -180,7 +180,7 @@ test('turning sharing off again closes the LAN socket', async () => {
   const r = await alice.req('PUT', '/public/settings', { shareOnLan: false, internetExposure: false, trustProxy: [] }); assert.equal(r.status, 200); assert.equal(r.json.status.host, '127.0.0.1');
   S.mock = r.json.status.port; S.mbase = `http://127.0.0.1:${S.mock}`;
   const ip = nonLoopbackIp(); if (ip) await assert.rejects(get(`http://${ip}:${S.mock}/.well-known/postern`));
-  assert.equal((await get(`${S.mbase}/gltran/mock/orders/journals`)).status, 200);
+  assert.equal((await get(`${S.mbase}/acme/mock/orders/journals`)).status, 200);
 });
 
 test('per-address rate limit protects the listener', async () => {
@@ -199,22 +199,22 @@ test('listing page and well-known document are safe and complete', async () => {
   const page = await get(S.mbase + '/'); const html = await page.text();
   assert.equal(page.status, 200); assert.ok(!html.includes('<img src=x') && !html.includes('<b>x</b>'), 'markup in names cannot become elements');
   assert.match(page.headers.get('content-security-policy'), /default-src 'none'/); assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
-  assert.ok(html.includes('alice') && html.includes('gltran/mock/orders') && !html.includes('private/thing') && !html.includes('off/one'), 'only shared + enabled + with a path');
+  assert.ok(html.includes('alice') && html.includes('acme/mock/orders') && !html.includes('private/thing') && !html.includes('off/one'), 'only shared + enabled + with a path');
   const wk = await (await get(S.mbase + '/.well-known/postern')).text(); const j = JSON.parse(wk);
-  assert.equal(j.app, 'postern'); assert.ok(j.mocks.some((m) => m.path === 'gltran/mock/orders' && m.owner === 'alice' && m.system === 'Workday'));
+  assert.equal(j.app, 'postern'); assert.ok(j.mocks.some((m) => m.path === 'acme/mock/orders' && m.owner === 'alice' && m.system === 'Workday'));
   assert.ok(!/"key"|"keys"|"id"|mockKey/.test(wk), 'no keys or internal ids are ever listed'); assert.ok(!wk.includes(M1) && !wk.includes(M2));
   assert.ok(!JSON.stringify(j).includes('<'));
 });
 
 test('the listener never exposes the app, and shrugs off hostile requests', async () => {
   for (const p of ['/api/ping', '/api/docs/mock', '/api/auth/me', '/assets/index.js', '/sandbox', '/index.html', '/sample/workday/x']) { const r = await get(S.mbase + p); assert.equal(r.status, 404, p); assert.ok(!/postern|users|alice/i.test((await r.text()).replace(/"app":"postern"/, '')), p); }
-  for (const p of ['/../../etc/passwd', '/%2e%2e/%2e%2e/etc/passwd', '/gltran/mock/orders/..%2f..%2f..%2fetc%2fpasswd', '/gltran/mock/orders/%00', '/%', '/gltran/mock/orders/%E0%A4%A', '//gltran/mock/orders/journals', '/gltran/../gltran/mock/orders/journals']) {
+  for (const p of ['/../../etc/passwd', '/%2e%2e/%2e%2e/etc/passwd', '/acme/mock/orders/..%2f..%2f..%2fetc%2fpasswd', '/acme/mock/orders/%00', '/%', '/acme/mock/orders/%E0%A4%A', '//acme/mock/orders/journals', '/acme/../acme/mock/orders/journals']) {
     const r = await raw(S.mock, `GET ${p} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`); assert.ok([200, 400, 404].includes(status(r)), p + ' -> ' + r.slice(0, 40)); assert.ok(!/root:|bin\/bash/.test(r));
   }
   assert.equal(status(await raw(S.mock, `GET / HTTP/1.1\r\nHost: x\r\nX-Big: ${'a'.repeat(20000)}\r\nConnection: close\r\n\r\n`)), 431, 'oversized headers');
-  const big = await fetch(S.mbase + '/gltran/mock/orders/echo', { method: 'POST', body: Buffer.alloc(2 * 1024 * 1024, 65) }); assert.equal(big.status, 413);
-  assert.equal((await fetch(S.mbase + '/gltran/mock/orders/echo', { method: 'POST', body: 'small' })).status, 200);
-  assert.equal((await fetch(S.mbase + '/gltran/mock/orders/journals', { method: 'OPTIONS', headers: { 'access-control-request-headers': 'x-mock-key' } })).status, 204);
+  const big = await fetch(S.mbase + '/acme/mock/orders/echo', { method: 'POST', body: Buffer.alloc(2 * 1024 * 1024, 65) }); assert.equal(big.status, 413);
+  assert.equal((await fetch(S.mbase + '/acme/mock/orders/echo', { method: 'POST', body: 'small' })).status, 200);
+  assert.equal((await fetch(S.mbase + '/acme/mock/orders/journals', { method: 'OPTIONS', headers: { 'access-control-request-headers': 'x-mock-key' } })).status, 204);
   assert.ok([404, 400].includes(status(await raw(S.mock, 'TRACE / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'))));
   assert.equal(status(await raw(S.mock, 'GARBAGE\r\n\r\n')), 400);
   assert.equal((await get(S.mbase + '/.well-known/postern')).status, 200, 'still alive');
@@ -255,13 +255,13 @@ test('usage: outgoing requests are counted by host with sizes; keep=false and cl
 test('settings and usage survive a restart (flushed on shutdown)', async () => {
   await alice.req('PUT', '/public/settings', { shareOnLan: true, allowedNets: ['192.168.0.0/16'], announce: false });
   const s0 = (await alice.req('GET', '/public/settings')).json; const port = s0.status.port;
-  await get(`${S.mbase}/gltran/mock/orders/journals`); const before = (await alice.req('GET', '/usage?days=1')).json.totals.in.calls; assert.ok(before >= 1);
+  await get(`${S.mbase}/acme/mock/orders/journals`); const before = (await alice.req('GET', '/usage?days=1')).json.totals.in.calls; assert.ok(before >= 1);
   await S.stop();
   const S2 = await start({ data: S.data, app: S.app, mock: port }); const a2 = new Client(S2.base);
   assert.equal((await a2.req('POST', '/auth/login', { username: 'alice', password: 'S3cure-passw0rd!' })).status, 200);
   const s1 = (await a2.req('GET', '/public/settings')).json; assert.equal(s1.settings.shareOnLan, true); assert.deepEqual(s1.settings.allowedNets, ['192.168.0.0/16']); assert.equal(s1.status.host, '0.0.0.0');
   assert.equal((await a2.req('GET', '/usage?days=1')).json.totals.in.calls, before, 'usage kept across the restart');
-  assert.equal((await get(`${S2.mbase}/gltran/mock/orders/journals`)).status, 200, 'public paths are rebuilt at startup');
+  assert.equal((await get(`${S2.mbase}/acme/mock/orders/journals`)).status, 200, 'public paths are rebuilt at startup');
   assert.equal(fs.statSync(path.join(S.data, 'public.json')).mode & 0o077, 0, 'settings file is private');
 });
 
@@ -281,33 +281,33 @@ test('port already taken at startup: the app still starts and says why', async (
 test('peers: add by address, mock:// reaches a shared mock on another machine, caller identity travels', async () => {
   const B = await start(); const C = await start(); const A = await start();
   const b = await new Client(B.base).register('priya'); const c = await new Client(C.base).register('dave'); const a = await new Client(A.base).register('carol');
-  const bid = rid(); await b.req('PUT', '/docs/mock/' + bid, mockDoc({ name: 'B orders', publicPath: 'gltran/mock/orders', shared: true, routes: [{ id: 'j', enabled: true, method: 'GET', path: '/journals', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{"from":"B"}' }] }));
+  const bid = rid(); await b.req('PUT', '/docs/mock/' + bid, mockDoc({ name: 'B orders', publicPath: 'acme/mock/orders', shared: true, routes: [{ id: 'j', enabled: true, method: 'GET', path: '/journals', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{"from":"B"}' }] }));
   await b.req('PUT', '/public/settings', { shareOnLan: true });
   for (const bad of ['ftp://x', 'javascript:alert(1)', 'http://user:pw@host:1', 'not a url', '', 5, null]) assert.equal((await a.req('PUT', '/public/peers', { peers: [bad] })).status, 400, String(bad));
   assert.equal((await a.req('PUT', '/public/peers', { peers: new Array(31).fill('http://127.0.0.1:1') })).status, 400);
   const chk = await a.req('POST', '/public/peers/check', { url: B.mbase }); assert.equal(chk.json.ok, true); assert.equal(chk.json.mocks, 1);
   assert.equal((await a.req('POST', '/public/peers/check', { url: `http://127.0.0.1:${await freePort()}` })).json.ok, false);
   assert.equal((await a.req('PUT', '/public/peers', { peers: [B.mbase, B.mbase + '/'] })).json.peers.length, 1, 'duplicates collapse');
-  await a.req('POST', '/public/peers/refresh'); const peers = (await a.req('GET', '/public/peers')).json.peers; assert.equal(peers[0].ok, true); assert.equal(peers[0].data.mocks[0].path, 'gltran/mock/orders'); assert.equal(peers[0].data.mocks[0].owner, 'priya');
+  await a.req('POST', '/public/peers/refresh'); const peers = (await a.req('GET', '/public/peers')).json.peers; assert.equal(peers[0].ok, true); assert.equal(peers[0].data.mocks[0].path, 'acme/mock/orders'); assert.equal(peers[0].data.mocks[0].owner, 'priya');
   const sh = (await a.req('GET', '/public/shared')).json; assert.equal(sh.peers.length, 1);
   const send = (client, url) => client.req('POST', '/http/send', { method: 'GET', url, headers: [] });
-  const r = await send(a, 'mock://gltran/mock/orders/journals?x=1'); assert.equal(r.status, 200, r.text); assert.deepEqual(JSON.parse(r.json.bodyText), { from: 'B' });
+  const r = await send(a, 'mock://acme/mock/orders/journals?x=1'); assert.equal(r.status, 200, r.text); assert.deepEqual(JSON.parse(r.json.bodyText), { from: 'B' });
   const blog = (await b.req('GET', `/mocks/${bid}/logs`)).json; assert.ok(blog.some((l) => l.caller === 'carol' && l.verified === false), "B's log shows the calling user");
   const bu = (await b.req('GET', '/usage?days=1')).json; assert.ok(bu.byCaller.some((x) => x.key === 'carol'));
-  const nf = await send(a, 'mock://gltran/mock/orders/nothing'); assert.equal(nf.status, 200); assert.equal(nf.json.status, 404, "the mock's own fallback answer is passed through");
+  const nf = await send(a, 'mock://acme/mock/orders/nothing'); assert.equal(nf.status, 200); assert.equal(nf.json.status, 404, "the mock's own fallback answer is passed through");
   assert.equal((await send(a, 'mock://nope/nothing/here')).status, 404);
   for (const bad of ['mock://', 'mock:///', 'mock://a@', 'mock://../etc', 'mock://x y']) assert.ok([400, 404].includes((await send(a, bad)).status), bad);
-  assert.equal((await send(a, 'MOCK://gltran/mock/orders/journals')).status, 200, 'scheme is case-insensitive');
+  assert.equal((await send(a, 'MOCK://acme/mock/orders/journals')).status, 200, 'scheme is case-insensitive');
   // own mock wins and works while private (classic id address, never the guessable path)
-  const aid = rid(); await a.req('PUT', '/docs/mock/' + aid, mockDoc({ name: 'A private', publicPath: 'gltran/mock/orders', shared: false, routes: [{ id: 'j', enabled: true, method: 'GET', path: '/journals', status: 200, headers: [], body: 'from A' }] }));
-  const own = await send(a, 'mock://gltran/mock/orders/journals'); assert.equal(own.json.bodyText, 'from A');
+  const aid = rid(); await a.req('PUT', '/docs/mock/' + aid, mockDoc({ name: 'A private', publicPath: 'acme/mock/orders', shared: false, routes: [{ id: 'j', enabled: true, method: 'GET', path: '/journals', status: 200, headers: [], body: 'from A' }] }));
+  const own = await send(a, 'mock://acme/mock/orders/journals'); assert.equal(own.json.bodyText, 'from A');
   // another account on A cannot use someone's unshared path through mock://
-  const bob2 = await new Client(A.base).register('bob2'); assert.equal((await send(bob2, 'mock://gltran/mock/orders/journals')).json?.bodyText === 'from A', false, 'unshared mock of another account is not reachable');
+  const bob2 = await new Client(A.base).register('bob2'); assert.equal((await send(bob2, 'mock://acme/mock/orders/journals')).json?.bodyText === 'from A', false, 'unshared mock of another account is not reachable');
   // ambiguity between two peers
-  const cid = rid(); await c.req('PUT', '/docs/mock/' + cid, mockDoc({ name: 'C orders', publicPath: 'gltran/mock/orders', shared: true })); await c.req('PUT', '/public/settings', { shareOnLan: true });
+  const cid = rid(); await c.req('PUT', '/docs/mock/' + cid, mockDoc({ name: 'C orders', publicPath: 'acme/mock/orders', shared: true })); await c.req('PUT', '/public/settings', { shareOnLan: true });
   const d = await new Client((await start()).base).register('eve');
   await d.req('PUT', '/public/peers', { peers: [B.mbase, C.mbase] }); await d.req('POST', '/public/peers/refresh');
-  const amb = await send(d, 'mock://gltran/mock/orders/journals'); assert.equal(amb.status, 409); assert.match(amb.json.error, /exists on/);
+  const amb = await send(d, 'mock://acme/mock/orders/journals'); assert.equal(amb.status, 409); assert.match(amb.json.error, /exists on/);
   // only the admin may change peers
   assert.equal((await bob2.req('PUT', '/public/peers', { peers: [] })).status, 403);
   // own address is never listed as a peer

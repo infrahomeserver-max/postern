@@ -84,7 +84,7 @@ test('GUID-like ids become GUIDs (same shape), ID patterns keep their width and 
 });
 
 const WD = (inner, ns = 'urn:com.workday.report/X') => `<?xml version='1.0' encoding='UTF-8'?>\n<wd:Report_Data xmlns:wd="${ns}">${inner}</wd:Report_Data>`;
-test('Workday report (GLTRANS style): one Report_Entry is still the list; both wd:ID kinds stay; codes stay; names and ids change', () => {
+test('Workday report (ledger style): one Report_Entry is still the list; both wd:ID kinds stay; codes stay; names and ids change', () => {
   const x = WD(`<wd:Report_Entry><wd:Company wd:Descriptor="Blue Cross and Blue Shield of Alabama"><wd:ID wd:type="WID">e3dba8ee1b44019ce63faffc7f005c20</wd:ID><wd:ID wd:type="Company_Reference_ID">BC1</wd:ID></wd:Company><wd:CCY1 wd:Descriptor="USD"><wd:ID wd:type="Currency_ID">USD</wd:ID><wd:ID wd:type="Currency_Numeric_Code">840</wd:ID></wd:CCY1><wd:CCY1AMT>15000</wd:CCY1AMT><wd:Supplier wd:Descriptor="FINE GEDDIE AND ASSOCIATES LLC"><wd:ID wd:type="Supplier_ID">S-003901</wd:ID></wd:Supplier><wd:JournalStatus wd:Descriptor="Posted"><wd:ID wd:type="Journal_Entry_Status_ID">POSTED</wd:ID></wd:JournalStatus></wd:Report_Entry>`);
   const an = analyse(x); assert.equal(an.lists[an.listIndex].name, 'Report_Entry');
   const r = build(an, {}); assert.match(r.body, /\{\{#each records\}\}/);

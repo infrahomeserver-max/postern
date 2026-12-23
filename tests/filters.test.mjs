@@ -29,18 +29,18 @@ test('cleanFilters keeps only known shapes and caps lists', () => {
   assert.equal(cleanFilters({}).length, 0);
 });
 test('checkFilters: allowed values, required, bad dates, end before start', () => {
-  const rows = cleanFilters([{ param: 'Co!Id', only: ['RB', 'FQ'], otherwise: 'No data' }, { param: 'Must', required: true }, { kind: 'range', start: 'From', end: 'To' }]);
-  assert.equal(checkFilters(rows, { 'Co!Id': 'RB', Must: '1' }), null);
+  const rows = cleanFilters([{ param: 'Co!Id', only: ['A1', 'B2'], otherwise: 'No data' }, { param: 'Must', required: true }, { kind: 'range', start: 'From', end: 'To' }]);
+  assert.equal(checkFilters(rows, { 'Co!Id': 'A1', Must: '1' }), null);
   assert.equal(checkFilters(rows, { Must: '1' }), null, 'a missing optional parameter is fine');
-  const bad = checkFilters(rows, { 'Co!Id': 'ZZ', Must: '1' }); assert.match(bad.message, /"ZZ" is not an allowed value for Co!Id\. Allowed: RB, FQ/); assert.equal(bad.otherwise, 'No data');
-  assert.match(checkFilters(rows, { 'Co!Id': 'RB' }).message, /Must is required/);
+  const bad = checkFilters(rows, { 'Co!Id': 'ZZ', Must: '1' }); assert.match(bad.message, /"ZZ" is not an allowed value for Co!Id\. Allowed: A1, B2/); assert.equal(bad.otherwise, 'No data');
+  assert.match(checkFilters(rows, { 'Co!Id': 'A1' }).message, /Must is required/);
   assert.match(checkFilters(rows, { Must: '1', From: 'yesterday' }).message, /From must be a date/);
   assert.match(checkFilters(rows, { Must: '1', From: '2026-12-16', To: '2026-12-15' }).message, /To is before From/);
   assert.match(checkFilters(rows, { 'Co!Id': '{{echo}}', Must: '1' }).message, /"echo" is not/, 'braces are removed so a value cannot be read as a template');
 });
 test('applyFilters: echo into XML and JSON fields, numbers stay numbers', () => {
   const rows = cleanFilters([{ param: 'Company', echo: ['wd:companycode', 'code', 'n'] }]);
-  assert.equal(applyFilters('<r><wd:companycode>AA</wd:companycode><x:companycode a="1">BB</x:companycode><b>AA</b></r>', rows, { Company: 'FQ&Co' }, 'xml', 's'), '<r><wd:companycode>FQ&amp;Co</wd:companycode><x:companycode a="1">FQ&amp;Co</x:companycode><b>AA</b></r>');
+  assert.equal(applyFilters('<r><wd:companycode>AA</wd:companycode><x:companycode a="1">BB</x:companycode><b>AA</b></r>', rows, { Company: 'B2&Co' }, 'xml', 's'), '<r><wd:companycode>B2&amp;Co</wd:companycode><x:companycode a="1">B2&amp;Co</x:companycode><b>AA</b></r>');
   assert.deepEqual(JSON.parse(applyFilters('{"a":[{"code":"AA","n":5,"other":"AA"}]}', rows, { Company: '77' }, 'json', 's')), { a: [{ code: '77', n: 77, other: 'AA' }] });
   assert.equal(applyFilters('<r><c>AA</c></r>', rows, {}, 'xml', 's'), '<r><c>AA</c></r>', 'without the parameter nothing changes');
 });
