@@ -11,6 +11,7 @@ import { FORMATS } from './formats.js';
 import { anonymize } from './anonymize.js';
 import SampleStep from './SampleStep.jsx';
 import FieldRules from './FieldRules.jsx';
+import Filters from './Filters.jsx';
 import { takePendingMock } from './pending.js';
 import { setPendingReq } from '../api/pending.js';
 
@@ -113,7 +114,7 @@ function RouteEditor({ route, onChange, mock, base, copy }) {
     } catch { /* keep the copy as is */ }
     addSc('No data', 200, body, { empty: true, headers: route.headers || [] });
   };
-  const [advOpen, setAdvOpen] = useState(false); const [rulesOpen, setRulesOpen] = useState(false);
+  const [advOpen, setAdvOpen] = useState(false); const [rulesOpen, setRulesOpen] = useState(false); const [filtersOpen, setFiltersOpen] = useState(false);
   const pg = route.paging || { enabled: false, style: 'offset', total: 100, size: 100 };
   const setPg = (p) => set({ paging: { ...pg, ...p } });
   const when = sc?.when || [];
@@ -161,7 +162,7 @@ function RouteEditor({ route, onChange, mock, base, copy }) {
         {[...hs, { key: '', value: '' }].map((h, i) => <tr key={i}><td><input placeholder="Header" value={h.key} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true }), key: e.target.value, value: n[i]?.value || '' }; setCur({ headers: n }); }} /></td>
           <td><input placeholder="Value" value={h.value} onChange={(e) => { const n = [...hs]; n[i] = { ...(n[i] || { enabled: true, key: '' }), value: e.target.value }; setCur({ headers: n.filter(x => x.key || x.value) }); }} /></td>
           <td className="del">{h.key && <button className="icon-btn" onClick={() => setCur({ headers: hs.filter((_, j) => j !== i) })}><Icon n="x" s={12} /></button>}</td></tr>)}</tbody></table>
-      <div className="muted" style={{ fontSize: 12 }}>Response body — templating: <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}} {{jwt.claims.sub}} {{echo}}'}</code> <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={() => setCur({ body: '{{echo}}' })}>Echo the request</button> <button className="btn sm" data-testid="field-rules-btn" title="What each field may look like: data type, required, empty allowed, length. Check a real response against them." onClick={() => setRulesOpen(true)}>Field rules{route.schema ? ` · ${route.schema.fields.length}` : ''}</button></div>
+      <div className="muted" style={{ fontSize: 12 }}>Response body — templating: <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}} {{jwt.claims.sub}} {{echo}}'}</code> <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={() => setCur({ body: '{{echo}}' })}>Echo the request</button> <button className="btn sm" data-testid="field-rules-btn" title="What each field may look like: data type, required, empty allowed, length. Check a real response against them." onClick={() => setRulesOpen(true)}>Field rules{route.schema ? ` · ${route.schema.fields.length}` : ''}</button> <button className="btn sm" data-testid="filters-btn" title="What a query parameter does: only some values, put the value in the answer, dates inside a requested range" onClick={() => setFiltersOpen(true)}>Request filters{route.filters?.length ? ` · ${route.filters.length}` : ''}</button></div>
       <textarea className="grow" style={{ minHeight: 180, width: '100%', resize: 'vertical' }} spellCheck={false} value={cur.body} onChange={(e) => setCur({ body: e.target.value })} aria-label="Response body" />
 
       <details className="adv" data-testid="advanced" data-tour="mock-advanced" open={!!(pg.enabled || route.soapOperation || route.soapAction || advOpen)} onToggle={(e) => setAdvOpen(e.currentTarget.open)}>
@@ -182,6 +183,7 @@ function RouteEditor({ route, onChange, mock, base, copy }) {
         </>}
       </div>
       </details>
+      {filtersOpen && <Filters route={route} mock={mock} onChange={set} onClose={() => setFiltersOpen(false)} />}
       {rulesOpen && <FieldRules route={route} onChange={set} onClose={() => setRulesOpen(false)} />}
     </div>
   );

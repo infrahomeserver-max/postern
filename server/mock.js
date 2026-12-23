@@ -107,6 +107,7 @@ function cleanRoute(rt) {
     });
   }
   if (rt.schema !== undefined) { const sc = cleanSchema(rt.schema); if (sc) out.schema = sc; else delete out.schema; }
+  if (rt.filters !== undefined) { const fl = cleanFilters(rt.filters); if (fl.length) out.filters = fl; else delete out.filters; }
   if (rt.repeatable !== undefined) out.repeatable = rt.repeatable === true;
   if (rt.activeScenario !== undefined) out.activeScenario = String(rt.activeScenario || '').slice(0, 60);
   if (rt.paging !== undefined && rt.paging !== null) {
@@ -194,6 +195,7 @@ const escXml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 
 /* ---- templating: {{params.id}} {{query.q}} {{headers.x-foo}} {{body.user.name}} {{$guid}} ... ---- */
 import { seeded, dynamic, cryptoRand } from './fakedata.js';
+import { cleanFilters, checkFilters, applyFilters } from './mockfilters.js';
 export { seeded };
 function path(obj, p) { return p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
 /** Decodes a Bearer token that looks like a JWT so it can be shown and echoed. It is only DECODED: the signature is never checked, so nothing here proves the token is genuine. */
@@ -333,7 +335,9 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
     scenario = pickScenario(route, req, ctx, rawBody); page = pageOf(route, req);
     if (page) { ctx.page = page; if (!scenario && page.count === 0) scenario = (route.scenarios || []).find((x) => x.empty) || null; }
   }
-  const resp = scenario ? { ...route, ...scenario } : route || (unmatchedSoap ? { status: 500, headers: [{ key: 'Content-Type', value: soap.version === '1.2' ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8' }], body: soapFault(soap.version, `No mock operation matches ${soap.operation ? escXml(soap.operation) : 'this request'}`) } : mock.fallback || { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' });
+  let forced = null;   // a request that breaks a request filter (value not allowed, missing, not a date)
+  if (route?.filters?.length) { const bad = checkFilters(route.filters, req.query); if (bad) { const sc = (route.scenarios || []).find((x) => sameCI(x.name, bad.otherwise)); if (sc) scenario = sc; else forced = { status: 400, headers: [{ key: 'Content-Type', value: 'application/json' }], body: JSON.stringify({ error: bad.message }), delay: 0 }; } }
+  const resp = forced ? forced : scenario ? { ...route, ...scenario } : route || (unmatchedSoap ? { status: 500, headers: [{ key: 'Content-Type', value: soap.version === '1.2' ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8' }], body: soapFault(soap.version, `No mock operation matches ${soap.operation ? escXml(soap.operation) : 'this request'}`) } : mock.fallback || { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' });
   const status = clampStatus(req.query?.mockStatus ?? req.get('x-mock-status')) ?? Math.min(599, Math.max(100, Number(resp.status) || 200));
   const bodyText = resp.body ?? '';
   const seedBase = route?.repeatable === true ? `${mock.id}:${route.id}` : '';
@@ -351,7 +355,9 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   }
   const mode = /^\s*</.test(bodyText) ? 'xml' : /^\s*[{[]/.test(bodyText) ? 'json' : false;
   if (!hasCt) res.type(mode === 'json' ? 'application/json; charset=utf-8' : mode === 'xml' ? 'text/xml; charset=utf-8' : 'text/plain; charset=utf-8');
-  const out = renderBody(bodyText, ctx, mode, page, seedBase).slice(0, 1_000_000);
+  let out = renderBody(bodyText, ctx, mode, page, seedBase);
+  if (route?.filters?.length && !forced) out = applyFilters(out, route.filters, req.query, mode, `${mock.id}:${route.id}`);
+  out = out.slice(0, 1_000_000);
   res.status(status).send(req.method === 'HEAD' ? undefined : out);
   const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
 

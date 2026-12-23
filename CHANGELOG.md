@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.24
+- **Request filters:** a new button on every route says what a query parameter does. Only some values are allowed (anything else gets an example of your choice or a 400), the value is put into fields of the answer, or the dates in the answer fall inside a requested range (a start and an end parameter; date or timestamp with milliseconds or microseconds and a time zone; the dates read like the request and like your sample). Nothing is tied to a service: you name the parameters and the fields.
+- **Add from last call:** lists the parameters of the latest call in the request log, so long names do not have to be typed.
+
 ## 0.2.23
 - **Fix:** no more empty line between the records of a repeated block (XML and JSON). The mock removes the line breaks the block itself adds, so mocks made earlier are fixed too, and the template preview matches.
 - **Route name:** the old "Description" is now **Name**, the first row of the route editor. The route list shows the name on the first line and the path under it, so long paths are readable. Double-click a route in the list to rename it there.

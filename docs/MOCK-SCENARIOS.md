@@ -35,3 +35,16 @@ A sample shows what a response looks like, not which fields are required. **Fiel
 - **Copy as JSON Schema** (JSON samples) gives the rules to other tools. A number that the sample wrote as text stays text, with a pattern.
 
 You can use the same filters in any body by hand: `{{$name ~max=12}}` cuts to 12 characters, `{{$pick a|b ~min=8}}` pads to 8, `{{$name ~null=20}}` gives nothing (JSON `null`, an empty XML element) one time in five.
+
+## Request filters (optional)
+
+A mock cannot look anything up, so by default the answer does not depend on the query parameters of a call. **Request filters** (the button next to Field rules on every route) say what a parameter does. They work for any parameter name and any field name: nothing is built in.
+
+- **Only these values** (per parameter): other values get the example you choose, or a 400 that names the allowed values. **Required** refuses a call without the parameter.
+- **Put the value in the answer**: the value of the parameter is written into the listed fields (every field with that name, XML or JSON; a number stays a number).
+- **Date range**: a start parameter and an end parameter. The listed date fields in the answer get a moment inside the range. A date or a timestamp is accepted, with milliseconds or microseconds and a time zone; a date alone as the end means the whole day; with only one end the range is one day from it. The new moments are written in the time zone of the request and with the number of decimals of the sample. The same request gives the same dates.
+- A timestamp that cannot be read gets a 400 that says which parameter is wrong.
+- **Add from last call** reads the parameter names from the latest call in the request log (names and, for display only, the value seen; values are not saved).
+
+A parameter with nothing set is ignored. Field names match the local name, so `wd:updatedmoment` and `updatedmoment` are the same.
+
