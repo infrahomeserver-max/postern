@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.25
+- **Find in the response.** Press Ctrl+F (or the magnifier) over a response body to search it. The bar shows "3 of 36", Enter and Shift+Enter move between matches, Aa switches case matching, Esc closes. Works in Pretty and Raw, and opens folded blocks that hold a match.
+- **Fold blocks in Pretty view.** JSON and XML blocks have an arrow and a clickable guide line for each level. A folded block shows how many lines it hides. "Collapse all" and "Expand all" sit in the toolbar.
+- **Mocks opens on an overview.** One card for each mock (name, Running or Off, route count, reach, address with Copy), the four ways to create a mock, and shortcuts to Workday-Mock ERP and On the network. Choose "All mock servers" in the top list to come back to it.
+
 ## 0.2.24
 - **Request filters:** a new button on every route says what a query parameter does. Only some values are allowed (anything else gets an example of your choice or a 400), the value is put into fields of the answer, or the dates in the answer fall inside a requested range (a start and an end parameter; date or timestamp with milliseconds or microseconds and a time zone; the dates read like the request and like your sample). Nothing is tied to a service: you name the parameters and the fields.
 - **Add from last call:** lists the parameters of the latest call in the request log, so long names do not have to be typed.

@@ -323,6 +323,50 @@ function ReachPill({ mock }) {
   return <span className={'reach-pill ' + (reach === 'me' ? 'me' : on ? 'on' : 'paused')} data-testid="reach-pill" title={reach === 'me' ? 'Private: only this computer can use this mock' : on ? 'Shared as set in Sharing' : 'Chosen, but the server does not allow it yet. Open Sharing, step 4.'}>{bits.join(' · ')}{reach !== 'me' && !on ? ' · not active' : ''}</span>;
 }
 
+/** The first screen of Mocks: every mock as a card, the four ways to create one, and the two shared sections. */
+function MockHome({ mocks, toast, onOpen, onBlank, onCollection, onWsdl, onSample }) {
+  const copy = async (url) => { try { await navigator.clipboard.writeText(url); toast('Address copied. Add a route path to the end to call it.'); } catch { toast('Could not copy. Select the address and copy it.'); } };
+  const make = [
+    { k: 'sample', t: 'From a sample response', d: 'Paste a real JSON or XML reply. You get fake data with the same shape. The quickest way.', i: 'shield', f: onSample, main: true },
+    { k: 'collection', t: 'From a collection', d: 'One route for each saved request in a collection.', i: 'box', f: onCollection },
+    { k: 'wsdl', t: 'From a WSDL (SOAP)', d: 'One route for each operation in the service.', i: 'code', f: onWsdl },
+    { k: 'blank', t: 'Blank mock', d: 'Start empty and add routes yourself.', i: 'plus', f: onBlank },
+  ];
+  return (
+    <div className="grow mock-home" data-testid="mock-landing" style={{ overflow: 'auto', padding: '22px 26px' }}>
+      <div style={{ maxWidth: 980, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <div><h2 style={{ margin: 0 }}>Mock servers</h2><p className="muted" style={{ margin: '6px 0 0' }}>A mock answers with the responses you define, at an address you can call from Requests, from code or from curl.</p></div>
+        <section aria-label="Your mocks" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <b>Your mocks</b>
+          {mocks === null ? <div className="skeleton" style={{ height: 72 }} /> : mocks.length === 0 ? <div className="muted" data-testid="mock-home-empty" style={{ padding: '10px 0' }}>No mocks yet. Pick one of the ways to create it below.</div>
+            : <div className="mh-grid">{mocks.map((m) => { const on = m.enabled !== false; const url = base(m.id); return (
+              <div key={m.id} className="mh-card" data-testid="mock-card">
+                <button className="mh-open" onClick={() => onOpen(m.id)} aria-label={'Open ' + m.name}>
+                  <span className="row" style={{ gap: 8, minWidth: 0 }}><span className="dot" style={{ background: on ? 'var(--ok)' : 'var(--muted)' }} /><b className="ellipsis grow">{m.name}</b><span className="muted" style={{ fontSize: 11 }}>{on ? 'Running' : 'Off'}</span></span>
+                  <span className="row" style={{ gap: 8, fontSize: 12 }}><span className="muted">{m.routes?.length || 0} route{(m.routes?.length || 0) === 1 ? '' : 's'}</span><MockNetBadge mock={m} /></span>
+                </button>
+                <div className="row" style={{ gap: 6 }}><code className="ellipsis grow" style={{ fontSize: 11 }} title={url}>{url}</code><button className="btn sm" data-testid="mock-card-copy" onClick={() => copy(url)}>Copy</button></div>
+              </div>); })}</div>}
+        </section>
+        <section aria-label="Create a mock" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <b>Create a mock</b>
+          <div className="mh-grid">{make.map((c) => (
+            <button key={c.k} className={'mh-card mh-make' + (c.main ? ' main' : '')} data-testid={'mock-make-' + c.k} onClick={c.f}>
+              <span className="row" style={{ gap: 8 }}><Icon n={c.i} s={16} c="var(--accent2)" /><b>{c.t}</b>{c.main && <span className="pill" style={{ fontSize: 10 }}>Quickest</span>}</span>
+              <span className="muted" style={{ fontSize: 12, textAlign: 'left' }}>{c.d}</span>
+            </button>))}</div>
+        </section>
+        <section aria-label="More" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <b>More</b>
+          <div className="mh-grid">
+            <button className="mh-card mh-make" data-testid="mock-more-samples" onClick={() => onOpen('__samples')}><span className="row" style={{ gap: 8 }}><Icon n="box" s={16} c="var(--accent2)" /><b>Workday-Mock ERP</b></span><span className="muted" style={{ fontSize: 12, textAlign: 'left' }}>Ready-made dummy data over REST and SOAP.</span></button>
+            <button className="mh-card mh-make" data-testid="mock-more-network" onClick={() => onOpen('__network')}><span className="row" style={{ gap: 8 }}><Icon n="globe" s={16} c="var(--accent2)" /><b>On the network</b></span><span className="muted" style={{ fontSize: 12, textAlign: 'left' }}>Mocks shared by other machines.</span></button>
+          </div>
+        </section>
+      </div>
+    </div>);
+}
+
 export default function MockModule({ active }) {
   const mocks = useDocs('mock'); const toast = useToast(); const dlg = useDialogs();
   const lsn = (k, d, lo, hi) => { try { const v = Number(localStorage.getItem(k)); return v >= lo && v <= hi ? v : d; } catch { return d; } };
@@ -331,7 +375,10 @@ export default function MockModule({ active }) {
   const dragX = (e) => { e.preventDefault(); const x0 = e.clientX, w0 = sideW; let v = w0; const mv = (ev) => { v = Math.round(Math.min(640, Math.max(180, w0 + ev.clientX - x0))); setSideW(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-x'); try { localStorage.setItem('mockSideW', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-x'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
   const [renId, setRenId] = useState(null); const [sel, setSel] = useState(null); const [rsel, setRsel] = useState(null); const [pick, setPick] = useState(false); const [smp, setSmp] = useState(false); const [wsdl, setWsdl] = useState(false);
   const mock = mocks.items?.find(m => m.id === sel) || null;
-  useEffect(() => { if (!sel && mocks.items?.length) setSel(mocks.items[0].id); }, [mocks.items, sel]);
+  // Clicking Mocks in the sidebar always lands on the overview, also when a mock was open before.
+  const wasActive = useRef(active); useEffect(() => { if (active && !wasActive.current) setSel(null); wasActive.current = active; }, [active]);
+  // No mock is opened by itself: the Mocks button lands on the overview (sel null); a mock that was deleted sends you back to it.
+  useEffect(() => { if (sel && sel !== '__samples' && sel !== '__network' && mocks.items && !mocks.items.some((m) => m.id === sel)) setSel(null); }, [mocks.items, sel]);
   useEffect(() => { setRsel(mock?.routes?.[0]?.id || null); }, [sel]); // eslint-disable-line
   const save = (m) => mocks.save(m);
   const create = async (name, routes = []) => { const m = { id: newId(), name, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
@@ -352,6 +399,8 @@ export default function MockModule({ active }) {
       <div className="col grow" style={{ minWidth: 0 }}>
       <div className="row mock-top" data-testid="mock-top">
         <Pop label={<span className="ellipsis" style={{ maxWidth: 260 }}>{sel === '__samples' ? 'Workday-Mock ERP' : sel === '__network' ? 'On the network' : mock ? mock.name : 'Mock servers'}</span>} wide tour="mock-picker">
+          <button role="menuitem" className={'mi' + (!sel ? ' on' : '')} data-testid="mock-home" onClick={() => setSel(null)}><Icon n="server" s={14} c="var(--accent2)" /><span className="grow"><span style={{ display: 'block' }}>All mock servers</span><span className="muted" style={{ fontSize: 11 }}>overview · create new</span></span></button>
+          <div className="mpop-sep" />
           {mocks.items === null ? <div className="skeleton" style={{ height: 40, margin: 4 }} /> : mocks.items.map(m => (
             <button key={m.id} role="menuitem" className={'mi' + (sel === m.id ? ' on' : '')} onClick={() => setSel(m.id)}>
               <span className="dot" style={{ background: m.enabled === false ? 'var(--muted)' : 'var(--ok)' }} />
@@ -369,8 +418,7 @@ export default function MockModule({ active }) {
         </Pop>
         <span className="muted" style={{ fontSize: 12 }}>{mocks.items?.length ? `${mocks.items.length} mock${mocks.items.length === 1 ? '' : 's'}` : ''}</span>
       </div>
-      {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <div className="empty grow"><div><Icon n="server" s={34} c="var(--muted)" /><h3>Mock servers</h3><p className="muted" style={{ maxWidth: 420 }}>Create a mock to get a public URL that answers with the responses you define — with path parameters, templating, delays and a live request log.</p>
-        <button className="btn primary" onClick={() => setPick(true)}>Create from a collection</button> <button className="btn" onClick={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }}>Blank mock</button></div></div> : (
+      {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
         <div className="col grow" style={{ minWidth: 0 }}>
           <div className="row mock-head" data-testid="mock-head" style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)', gap: 8, flexWrap: 'wrap' }}>
             <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, width: 190 }} aria-label="Mock name" />

@@ -1,10 +1,11 @@
 import { useState, useMemo } from 'react';
-import { Icon, Tabs, highlightJson, Spinner, useToast } from '../../ui.jsx';
+import { Icon, Tabs, Spinner, useToast } from '../../ui.jsx';
 import { fmtBytes, download } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { prettyXml } from './xml.js';
+import CodeView from './CodeView.jsx';
 
-const HL_LIMIT = 300 * 1024, SHOW_LIMIT = 512 * 1024, PRETTY_LIMIT = 512 * 1024;
+const SHOW_LIMIT = 512 * 1024, PRETTY_LIMIT = 512 * 1024;
 
 function BodyView({ resp }) {
   const [mode, setMode] = useState('pretty'); const [full, setFull] = useState(false); const [forcePretty, setForce] = useState(false);
@@ -22,7 +23,8 @@ function BodyView({ resp }) {
   const bigRaw = mode === 'pretty' && isJson && (resp.bodyText || '').length >= PRETTY_LIMIT && !forcePretty;
   const cut = !full && shown.length > SHOW_LIMIT;
   const text = cut ? shown.slice(0, SHOW_LIMIT) : shown;
-  const html = useMemo(() => mode === 'pretty' && isJson && text.length < HL_LIMIT ? highlightJson(text) : null, [text, mode, isJson]);
+  const [cmd, setCmd] = useState({ n: 0, type: '' }); const send = (type) => setCmd((c) => ({ n: c.n + 1, type }));
+  const foldable = mode === 'pretty' && (isJson || isXml) && text.length < PRETTY_LIMIT;
   const copy = () => copyWithToast(resp.bodyText || '', toast);
   const save = () => {
     const ext = isJson ? 'json' : isHtml ? 'html' : isXml || /xml/.test(ct) ? 'xml' : 'txt';
@@ -34,6 +36,9 @@ function BodyView({ resp }) {
       <div className="row" style={{ padding: '5px 10px', borderBottom: '1px solid var(--line)' }}>
         {resp.isText && ['pretty', 'raw', ...(isHtml ? ['preview'] : [])].map(m => <button key={m} className={'btn sm ' + (mode === m ? '' : 'ghost')} onClick={() => setMode(m)} style={mode === m ? { background: 'var(--sel)' } : {}}>{m[0].toUpperCase() + m.slice(1)}</button>)}
         <span className="grow" />
+        {resp.isText && mode !== 'preview' && <>
+          {foldable && <><button className="btn sm ghost" data-testid="collapse-all" onClick={() => send('collapse')} title="Fold every block except the outer one">Collapse all</button><button className="btn sm ghost" data-testid="expand-all" onClick={() => send('expand')}>Expand all</button></>}
+          <button className="icon-btn" data-testid="find-open" onClick={() => send('find')} title="Find in response (Ctrl+F)" aria-label="Find in response"><Icon n="search" s={15} /></button></>}
         <button className="icon-btn" onClick={copy} title="Copy body" aria-label="Copy body"><Icon n="copy" s={15} /></button>
         <button className="icon-btn" onClick={save} title="Save response to file" aria-label="Save response"><Icon n="download" s={15} /></button>
       </div>
@@ -42,7 +47,7 @@ function BodyView({ resp }) {
       {!resp.isText && isImg && resp.bodyBase64 ? <div style={{ padding: 16, overflow: 'auto' }}><img src={`data:${ct};base64,${resp.bodyBase64}`} alt="response" style={{ maxWidth: '100%' }} /></div>
         : !resp.isText ? <div className="empty">Binary response ({fmtBytes(resp.size)}) — use the download button to save it.</div>
         : mode === 'preview' ? <iframe title="preview" sandbox="" srcDoc={resp.bodyText} style={{ flex: 1, border: 0, background: '#fff' }} />
-        : <>{html ? <pre className="code" dangerouslySetInnerHTML={{ __html: html }} /> : <pre className="code">{text}</pre>}
+        : <><CodeView text={text} kind={isJson ? 'json' : isXml ? 'xml' : 'text'} fold={foldable} cmd={cmd} />
           {cut && <div className="row" style={{ padding: 8, borderTop: '1px solid var(--line)' }}><span className="muted">Showing first 512 KB of {fmtBytes(shown.length)}.</span><button className="btn sm" onClick={() => setFull(true)}>Show all</button></div>}</>}
     </div>
   );
