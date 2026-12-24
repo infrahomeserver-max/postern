@@ -6,12 +6,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { docs } from './db.js';
 import { encrypt, decrypt } from './security.js';
 import { httpError } from './auth.js';
 import { LOCAL_ROOT } from './config.js';
 import { createHash } from 'node:crypto';
 import { pipelinedDownload, pipelinedUpload } from './transfer.js';
+import { readXlsx } from './sheet.js';
 import { FtpAdapter, ftpFriendly } from './ftp.js';
 
 const posix = path.posix;
@@ -275,6 +277,13 @@ sftpRouter.get('/:sid/text', async (req, res) => {
   if (buf.subarray(0, 4096).includes(0)) throw httpError(415, 'This looks like a binary file');
   res.json({ text: buf.toString('utf8'), size: st.size });
 });
+const SHEET_MAX = 12 * 1024 * 1024;
+sftpRouter.get('/:sid/sheet', async (req, res) => {
+  const s = sess(req); const p = rpath(req.query.path);
+  const st = await s.client.stat(p).catch(() => { throw httpError(404, 'File not found'); });
+  if (st.size > SHEET_MAX) throw httpError(413, 'Workbook is larger than 12 MB — download it instead');
+  try { res.json(readXlsx(await s.client.get(p))); } catch (e) { throw httpError(415, e.message); }
+});
 sftpRouter.put('/:sid/text', async (req, res) => {
   const s = sess(req);
   if (typeof req.body?.text !== 'string') throw httpError(400, 'text required');
@@ -307,6 +316,22 @@ localRouter.get('/list', async (req, res) => {
   }))).filter(Boolean);
   items.sort((a, b) => (a.type === 'dir') === (b.type === 'dir') ? collator.compare(a.name, b.name) : a.type === 'dir' ? -1 : 1);
   res.json({ path: posix.normalize('/' + String(req.query.path ?? '/')).replace(/\/+$/, '') || '/', items });
+});
+localRouter.get('/text', async (req, res) => {
+  const abs = await localSafe(req.query.path); const st = await fsp.stat(abs).catch(() => { throw httpError(404, 'File not found'); });
+  if (!st.isFile()) throw httpError(400, 'Not a file');
+  if (st.size > 2 * 1024 * 1024) throw httpError(413, 'File is larger than 2 MB');
+  const buf = await fsp.readFile(abs); if (buf.subarray(0, 4096).includes(0)) throw httpError(415, 'This looks like a binary file');
+  res.json({ text: buf.toString('utf8'), size: st.size });
+});
+localRouter.put('/text', async (req, res) => {
+  if (typeof req.body?.text !== 'string') throw httpError(400, 'text required');
+  await fsp.writeFile(await localSafe(req.query.path), req.body.text, 'utf8'); res.json({ ok: true });
+});
+localRouter.get('/sheet', async (req, res) => {
+  const abs = await localSafe(req.query.path); const st = await fsp.stat(abs).catch(() => { throw httpError(404, 'File not found'); });
+  if (!st.isFile() || st.size > SHEET_MAX) throw httpError(413, 'Not a file, or larger than 12 MB');
+  try { res.json(readXlsx(await fsp.readFile(abs))); } catch (e) { throw httpError(415, e.message); }
 });
 localRouter.post('/mkdir', async (req, res) => { await fsp.mkdir(await localSafe(req.body.path), { recursive: true }); res.json({ ok: true }); });
 localRouter.post('/rename', async (req, res) => { await fsp.rename(await localSafe(req.body.from), await localSafe(req.body.to)); res.json({ ok: true }); });
@@ -420,6 +445,22 @@ async function runJob(job, s) {
         await verifyTransfer(client, e.abs, target, job.verify);
         job.files++;
       }
+    } else if (job.dir === 'copy') {   // server → server inside one connection, via a temporary file
+      const st = await client.stat(job.remote);
+      const entries = st.isDirectory ? await walkRemote(client, job.remote) : [{ rel: '', size: st.size }];
+      job.total = entries.reduce((a, e) => a + (e.size || 0) * 2, 0);
+      const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'postern-cp-'));
+      try {
+        for (const e of entries) {
+          if (job.cancel) throw new Error('cancelled');
+          const from = e.rel ? posix.join(job.remote, e.rel) : job.remote, to = e.rel ? posix.join(job.to, e.rel) : job.to;
+          if (e.dir) { await client.mkdir(to, true); continue; }
+          const f = path.join(tmp, 'f'); let a = 0, b = 0;
+          await client.fastGet(from, f, { concurrency: NC.sftpConcurrency, chunkSize: NC.sftpChunkKB * 1024, step: (t) => { job.done += t - a; a = t; } });
+          await client.fastPut(f, to, { concurrency: NC.sftpConcurrency, chunkSize: NC.sftpChunkKB * 1024, step: (t) => { job.done += t - b; b = t; } });
+          await fsp.rm(f, { force: true }); job.files++;
+        }
+      } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
     } else {
       const entries = await (async () => {
         const st = await client.stat(job.remote);
@@ -447,7 +488,13 @@ async function runJob(job, s) {
 
 sftpRouter.post('/:sid/transfer', (req, res) => {
   const s = sess(req); const { dir, local, remote, verify } = req.body || {};
-  if (!['up', 'down'].includes(dir)) throw httpError(400, 'dir must be up or down');
+  if (!['up', 'down', 'copy'].includes(dir)) throw httpError(400, 'dir must be up, down or copy');
+  if (dir === 'copy') {
+    const from = rpath(req.body.remote), to = rpath(req.body.to);
+    if (to === from || to.startsWith(from.replace(/\/+$/, '') + '/')) throw httpError(400, 'Cannot copy a folder into itself');
+    const job = { id: crypto.randomUUID(), uid: req.user.id, sid: req.params.sid, dir, remote: from, to, name: posix.basename(from) || '/', total: 0, done: 0, files: 0, state: 'queued', error: '', verify: false };
+    jobs.set(job.id, job); s.chain = s.chain.then(() => runJob(job, s)); return res.json({ id: job.id });
+  }
   localAbs(local); // validates + enforces enabled
   const job = { id: crypto.randomUUID(), uid: req.user.id, sid: req.params.sid, dir, local, remote: rpath(remote),
     name: posix.basename(dir === 'up' ? String(local) : rpath(remote)) || '/', total: 0, done: 0, files: 0, state: 'queued', error: '', verify: !!verify };

@@ -13,7 +13,7 @@ const Node = memo(function Node({ it, cid, depth, open, toggle, q, act, activeId
   if ((q || f !== 'all') && !matches(it, q, f)) return null;
   const pad = 8 + depth * 14;
   if (it.type === 'folder') {
-    const isOpen = q || f !== 'all' || open.has(it.id);
+    const isOpen = q || open.has(it.id);
     return <>
       <div className="tree-item" style={{ paddingLeft: pad }} onClick={() => toggle(it.id)} onContextMenu={(e) => ctx(e, [
         { label: 'Add request', run: () => act('addReq', cid, it) }, { label: 'Add SOAP request', run: () => act('addSoap', cid, it) }, { label: 'Add folder', run: () => act('addFolder', cid, it) }, '-',
@@ -34,7 +34,7 @@ const Node = memo(function Node({ it, cid, depth, open, toggle, q, act, activeId
 
 function Collection({ c, open, toggle, q, act, activeId, f }) {
   const [ctx, ctxEl] = useContextMenu();
-  const isOpen = q || f !== 'all' || open.has(c.id);
+  const isOpen = q || open.has(c.id);
   if ((q || f !== 'all') && !c.items.some(i => matches(i, q, f))) return null;
   return <>
     <div className="tree-item" onClick={() => toggle(c.id)} onContextMenu={(e) => ctx(e, [
@@ -80,9 +80,9 @@ export default function Sidebar({ collections, history, envs, activeEnvId, activ
         <button role="tab" title="Environments" className={'tab' + (view === 'environments' ? ' active' : '')} onClick={() => setView('environments')}><Icon n="sliders" s={13} /><span className="tl">Environments</span></button>
         <button role="tab" title="History" className={'tab' + (view === 'history' ? ' active' : '')} onClick={() => setView('history')}><Icon n="hist" s={13} /><span className="tl">History</span></button>
       </div>
+      {view === 'collections' && collections?.length > 0 && <div className="side-filter"><div className="seg" role="group" aria-label="Request type filter" style={{ margin: 0 }}>
+          {[['all', 'All'], ['rest', 'REST'], ['soap', 'SOAP']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); if (k !== 'all' && collections) { const ids = []; const walk = (items) => items.forEach(i => { if (i.type === 'folder') { ids.push(i.id); walk(i.items); } }); collections.forEach(c => { ids.push(c.id); walk(c.items); }); setOpen(new Set(ids)); } }} aria-pressed={kind === k}>{l}</button>)}</div></div>}
       <div className="col" style={{ flex: 1, overflow: 'auto', padding: 6 }}>
-        {view === 'collections' && collections?.length > 0 && <div className="seg" role="group" aria-label="Request type filter" style={{ alignSelf: 'flex-start', margin: '2px 4px 6px' }}>
-          {[['all', 'All'], ['rest', 'REST'], ['soap', 'SOAP']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)} aria-pressed={kind === k}>{l}</button>)}</div>}
         {view === 'collections' && (collections === null ? [1, 2, 3].map(i => <div key={i} className="skeleton" style={{ height: 24, margin: 4 }} />)
           : collections.length ? collections.map(c => <Collection key={c.id} c={c} open={open} toggle={toggle} q={q} act={act} activeId={activeId} f={kind} />)
           : <div className="empty"><div><Icon n="box" s={28} c="var(--muted)" /><p>No collections yet</p><button className="btn primary" onClick={() => act('newColl')}>Create collection</button> <button className="btn" onClick={() => act('import')}>Import</button></div></div>)}

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.34
+- Transfer: two panes with a layout bar. Local + Server, Server + Server (two views of one server, to move files between its folders), or Server only. Side by side or top / bottom, with Swap. Drag and drop works both ways, and so does double-click (copies to the other pane).
+- The desktop app now has the Local pane (your home folder). A server install still needs DEVHUB_LOCAL_ROOT.
+- Pane header: Back, Forward, Up, Home, Refresh, show/hide hidden files, Copy path, New folder, New file. Second row: Copy to other pane, Upload, Edit, Rename, Delete, Filter.
+- Built-in editor opens CSV and TSV as a spreadsheet grid (add or remove rows and columns). Excel .xlsx opens read-only with sheet tabs. Local files can be edited too.
+- Preview opens inside the app (images, video, audio, PDF, text). The new-tab preview is gone.
+- The "Always" choices left the right-click menu. Per-file-type actions live in Settings → File transfer.
+- Downloads show live progress in the bottom bar and in the Transfers list, with Cancel. Transfers list: server-to-server copies.
+- Column headers line up with the rows.
+- Requests: the All / REST / SOAP filter stays pinned above the tree, and folders can be collapsed while a filter is on.
+
 ## 0.2.33
 - Requests, Mocks and Transfer share one side-panel width and one hidden/shown state. Tab labels turn into icons when the panel is narrow.
 - Closing a request with unsaved changes asks Save / Discard / Cancel (Save all / Discard all for several). Tab right-click: Close, Close other tabs, Close all tabs. Leaving an edited Transfer site asks too.

@@ -43,7 +43,7 @@ function FileTypes() {
   const rows = Object.entries(prefs.assoc).sort(([a], [b]) => a.localeCompare(b));
   return (
     <div className="col" style={{ gap: 10 }}>
-      <p className="muted" style={{ margin: 0 }}>What double-clicking a file in the SFTP browser does. Set a default for every type, then override per extension (also available from a file's right-click → Open with).</p>
+      <p className="muted" style={{ margin: 0 }}>What double-clicking a file in Transfer does: copy it to the other pane (or download it when only one pane is open), edit it, preview it, or ask. Set a default, then override per file type. Right-click → Open with still lets you choose once.</p>
       <label className="row" style={{ gap: 8 }}><span style={{ width: 120 }}>Default for all files</span><select value={prefs.default} onChange={(e) => setDefault(e.target.value)} aria-label="Default file action">{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       {rows.map(([x, a]) => <div key={x} className="row" style={{ gap: 8 }}><code className="mono" style={{ width: 120 }}>.{x}</code>
         <select value={a} onChange={(e) => setAssoc(x, e.target.value)} aria-label={'Action for .' + x}>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
@@ -132,7 +132,7 @@ function Network() {
 
 // Left navigation, grouped. [id, icon, label]; a string is a group heading.
 const SECTIONS = ['Look and feel', ['appearance', 'sun', 'Appearance'], ['interface', 'edit', 'Interface'],
-  'Working', ['requests', 'send', 'Requests & history'], ['network', 'globe', 'Network'], ['sharing', 'server', 'Mock sharing'], ['files', 'file', 'File types'],
+  'Working', ['requests', 'send', 'Requests & history'], ['network', 'globe', 'Network'], ['sharing', 'server', 'Mock sharing'], ['files', 'file', 'File transfer'],
   'Data', ['usage', 'pulse', 'Usage'], ['backup', 'save', 'Backup & restore'],
   'Account', ['account', 'lock', 'Account & security'],
   'Help', ['shortcuts', 'code', 'Shortcuts'], ['about', 'box', 'About & updates']];
@@ -272,7 +272,7 @@ export default function Settings({ user }) {
         {tab === 'sharing' && <><PublicServer /><Card icon="mock" title="Fake data"><FakeData /></Card></>}
         {tab === 'usage' && (<Card icon="pulse" title="Usage"><Usage dlg={dlg} /></Card>)}
         {tab === 'files' && (<>
-        <Card icon="file" title="File types (SFTP double-click & Open with)"><FileTypes /></Card>
+        <Card icon="file" title="Double-click action in Transfer"><FileTypes /></Card>
         </>)}
         {tab === 'backup' && (<>
       <Card icon="save" title="Backup & restore">

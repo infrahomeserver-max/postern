@@ -45,7 +45,7 @@ async function startServer() {
     cwd: APP_DIR, stdio: ['ignore', log, log], windowsHide: true,
     env: { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK,
       HTTP_PROXY: process.env.HTTP_PROXY, HTTPS_PROXY: process.env.HTTPS_PROXY, NO_PROXY: process.env.NO_PROXY,
-      ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production', PORT: String(port), HOST: '127.0.0.1', DEVHUB_DATA: DATA, DEVHUB_DESKTOP: '1', DEVHUB_IDLE_EXIT: '240', POSTERN_TOKEN: token, // engine also self-exits if the window stops pinging (shell crashed / was killed)
+      ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production', PORT: String(port), HOST: '127.0.0.1', DEVHUB_DATA: DATA, DEVHUB_DESKTOP: '1', DEVHUB_LOCAL_ROOT: os.homedir(), DEVHUB_IDLE_EXIT: '240', POSTERN_TOKEN: token, // engine also self-exits if the window stops pinging (shell crashed / was killed)
      
       NODE_OPTIONS: '--disable-warning=ExperimentalWarning' },
   });

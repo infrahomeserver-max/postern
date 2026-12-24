@@ -6,12 +6,17 @@ const ROW = 26;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /* Windowed list: only the rows in view are in the DOM, so 100k-entry directories stay smooth. */
-export default function Pane({ kind, title, path, items, loading, error, onGo, onAction, onDropItems, onDropFiles, menuFor, selection, setSelection, onStatus }) {
+export default function Pane({ id, kind, title, path, items, loading, error, onGo, onAction, onDropItems, onDropFiles, menuFor, selection, setSelection, onStatus, home = '/', copyTo }) {
   const [sort, setSort] = useState({ by: 'name', dir: 1 });
   const [scroll, setScroll] = useState(0); const [h, setH] = useState(400);
   const [filter, setFilter] = useState(''); const [addr, setAddr] = useState(path); const [over, setOver] = useState(false);
   const box = useRef(); const last = useRef(null);
   const [ctx, ctxEl] = useContextMenu();
+  const [hidden, setHiddenS] = useState(() => { try { return localStorage.getItem('dh.txHidden') === '1'; } catch { return false; } });   // true = hide dot-files
+  const setHidden = (v) => { setHiddenS(v); try { localStorage.setItem('dh.txHidden', v ? '1' : '0'); } catch { /* */ } };
+  const nav = useRef({ stack: [], i: -1, skip: false }); const [, force] = useState(0);
+  useEffect(() => { const n = nav.current; if (n.skip) { n.skip = false; return; } if (n.stack[n.i] === path) return; n.stack = n.stack.slice(0, n.i + 1); n.stack.push(path); n.i = n.stack.length - 1; force(x => x + 1); }, [path]);
+  const step = (d) => { const n = nav.current; const t = n.stack[n.i + d]; if (t == null) return; n.i += d; n.skip = true; force(x => x + 1); onGo(t); };
 
   useEffect(() => setAddr(path), [path]);
   useEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => setH(el.clientHeight)); ro.observe(el); setH(el.clientHeight); return () => ro.disconnect(); }, []);
@@ -19,16 +24,16 @@ export default function Pane({ kind, title, path, items, loading, error, onGo, o
 
   const rows = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    const list = (items || []).filter(i => !f || i.name.toLowerCase().includes(f));
+    const list = (items || []).filter(i => (!hidden || !i.name.startsWith('.')) && (!f || i.name.toLowerCase().includes(f)));
     const k = sort.by, d = sort.dir;
     return list.sort((a, b) => {
       if ((a.type === 'dir') !== (b.type === 'dir')) return a.type === 'dir' ? -1 : 1;
       const r = k === 'name' ? collator.compare(a.name, b.name) : (a[k] ?? 0) - (b[k] ?? 0);
       return r * d;
     });
-  }, [items, sort, filter]);
+  }, [items, sort, filter, hidden]);
 
-  const start = Math.max(0, Math.floor(scroll / ROW) - 8), end = Math.min(rows.length, Math.ceil((scroll + h) / ROW) + 8);
+  const start = Math.max(0, Math.floor((scroll - 26) / ROW) - 8), end = Math.min(rows.length, Math.ceil((scroll + h) / ROW) + 8);
   const sel = selection;
   const click = (e, it, i) => {
     let n = new Set(sel);
@@ -51,7 +56,7 @@ export default function Pane({ kind, title, path, items, loading, error, onGo, o
     else if (e.key === 'F5') { e.preventDefault(); onAction('refresh', []); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault(); const i = rows.findIndex(r => r.name === [...sel].pop()); const n = Math.min(rows.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)));
-      if (rows[n]) { setSelection(new Set([rows[n].name])); last.current = n; const el = box.current; if (n * ROW < el.scrollTop) el.scrollTop = n * ROW; else if ((n + 1) * ROW > el.scrollTop + h) el.scrollTop = (n + 1) * ROW - h; }
+      if (rows[n]) { setSelection(new Set([rows[n].name])); last.current = n; const el = box.current; if (n * ROW < el.scrollTop) el.scrollTop = n * ROW; else if (26 + (n + 1) * ROW > el.scrollTop + h) el.scrollTop = 26 + (n + 1) * ROW - h; }
     }
   };
   const sortBy = (by) => setSort(s => ({ by, dir: s.by === by ? -s.dir : 1 }));
@@ -60,39 +65,45 @@ export default function Pane({ kind, title, path, items, loading, error, onGo, o
   const dragStart = (e, it) => {
     const names = sel.has(it.name) ? [...sel] : [it.name];
     if (!sel.has(it.name)) setSelection(new Set([it.name]));
-    e.dataTransfer.setData('application/x-devhub', JSON.stringify({ kind, path, names }));
+    e.dataTransfer.setData('application/x-devhub', JSON.stringify({ id, kind, path, names }));
     e.dataTransfer.effectAllowed = 'copy';
   };
   const drop = (e) => {
     e.preventDefault(); setOver(false);
     const raw = e.dataTransfer.getData('application/x-devhub');
-    if (raw) { const d = JSON.parse(raw); if (d.kind !== kind) onDropItems(d); }
+    if (raw) { const d = JSON.parse(raw); if (d.id !== id) onDropItems(d); }
     else if (e.dataTransfer.files?.length && onDropFiles) onDropFiles([...e.dataTransfer.files]);
   };
 
   return (
     <div className={'pane' + (over ? ' dropping' : '')} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop={drop}>
       <div className="pane-bar">
-        <span className="chip" style={{ maxWidth: 150 }}><span className="ellipsis">{title}</span></span>
+        <span className="chip" style={{ maxWidth: 150 }} title={kind === 'local' ? 'This computer' : 'Server'}><Icon n={kind === 'local' ? 'panel' : 'server'} s={12} /><span className="ellipsis">{title}</span></span>
+        <button className="icon-btn" title="Back" onClick={() => step(-1)} disabled={nav.current.i <= 0} aria-label="Back"><Icon n="chevl" s={15} /></button>
+        <button className="icon-btn" title="Forward" onClick={() => step(1)} disabled={nav.current.i >= nav.current.stack.length - 1} aria-label="Forward"><Icon n="chev" s={15} /></button>
         <button className="icon-btn" title="Parent folder" onClick={() => onGo(parent(path))} disabled={path === '/'} aria-label="Parent folder"><Icon n="up" s={15} /></button>
+        <button className="icon-btn" title="Home folder" onClick={() => onGo(home)} aria-label="Home folder"><Icon n="home" s={15} /></button>
         <button className="icon-btn" title="Refresh (F5)" onClick={() => onAction('refresh', [])} aria-label="Refresh"><Icon n="refresh" s={15} /></button>
-        <input className="grow mono" style={{ padding: '4px 8px', fontSize: 12 }} value={addr} onChange={(e) => setAddr(e.target.value)} aria-label={title + ' path'}
+        <input className="grow mono pane-addr" value={addr} onChange={(e) => setAddr(e.target.value)} aria-label={title + ' path'}
           onKeyDown={(e) => e.key === 'Enter' && onGo(addr || '/')} onBlur={() => setAddr(path)} spellCheck={false} />
-        <button className="icon-btn" title="New folder" onClick={() => onAction('mkdir', [])} aria-label="New folder"><Icon n="plus" s={15} /></button>
+        <button className={'icon-btn' + (hidden ? '' : ' on')} title={hidden ? 'Hidden files are hidden — click to show' : 'Showing hidden files — click to hide'} onClick={() => setHidden(!hidden)} aria-label="Toggle hidden files" aria-pressed={!hidden}><Icon n="eye" s={15} /></button>
+        <button className="icon-btn" title="Copy path" onClick={() => onAction('copyDir', [])} aria-label="Copy path"><Icon n="copy" s={15} /></button>
+        <button className="icon-btn" title="New folder" onClick={() => onAction('mkdir', [])} aria-label="New folder"><Icon n="folder" s={15} /></button>
+        <button className="icon-btn" title="New file" onClick={() => onAction('newfile', [])} aria-label="New file"><Icon n="file" s={15} /></button>
       </div>
-      <div className="pane-bar" style={{ paddingTop: 4, paddingBottom: 4 }}>
-        {kind === 'remote' ? <>
-          <button className="btn sm" disabled={!selected.length} onClick={() => onAction('download', selected)}><Icon n="download" s={13} />Download</button>
-          <button className="btn sm" onClick={() => onAction('uploadPick', [])}><Icon n="upload" s={13} />Upload</button></>
-          : <button className="btn sm" disabled={!selected.length} onClick={() => onAction('upload', selected)}><Icon n="upload" s={13} />Upload →</button>}
-        <button className="btn sm" disabled={selected.length !== 1} onClick={() => onAction('rename', selected)}><Icon n="edit" s={13} />Rename</button>
+      <div className="pane-bar pane-acts">
+        {copyTo && <button className="btn sm primary" disabled={!selected.length} onClick={() => onAction('copyOver', selected)} title="Copy the selected items to the other pane (or double-click a file)"><Icon n={kind === 'local' ? 'upload' : 'download'} s={13} />{copyTo}</button>}
+        {kind === 'remote' && !copyTo && <button className="btn sm" disabled={!selected.length} onClick={() => onAction('download', selected)}><Icon n="download" s={13} />Download</button>}
+        {kind === 'remote' && <button className="btn sm" onClick={() => onAction('uploadPick', [])}><Icon n="upload" s={13} />Upload</button>}
+        <button className="btn sm" disabled={selected.length !== 1 || selected[0]?.type !== 'file'} onClick={() => onAction('edit', selected)}><Icon n="edit" s={13} />Edit</button>
+        <button className="btn sm" disabled={selected.length !== 1} onClick={() => onAction('rename', selected)}>Rename</button>
         <button className="btn sm danger" disabled={!selected.length} onClick={() => onAction('delete', selected)}><Icon n="trash" s={13} />Delete</button>
         <span className="grow" />
         <input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 110, padding: '3px 8px', fontSize: 12 }} aria-label="Filter files" />
       </div>
-      <div className="fl-head"><span onClick={() => sortBy('name')}>Name{arrow('name')}</span><span onClick={() => sortBy('size')} style={{ textAlign: 'right' }}>Size{arrow('size')}</span><span onClick={() => sortBy('mtime')}>Modified{arrow('mtime')}</span><span>{kind === 'remote' ? 'Perms' : ''}</span></div>
       <div ref={box} tabIndex={0} onKeyDown={keys} onScroll={(e) => setScroll(e.currentTarget.scrollTop)} style={{ flex: 1, overflow: 'auto', position: 'relative', outline: 'none' }}
         onContextMenu={(e) => { if (e.target === e.currentTarget || e.target.dataset.fill) ctx(e, menuFor(null, [])); }} onClick={(e) => { if (e.target === e.currentTarget || e.target.dataset.fill) setSelection(new Set()); }}>
+        <div className="fl-head" style={{ position: 'sticky', top: 0, zIndex: 2 }}><span onClick={() => sortBy('name')}>Name{arrow('name')}</span><span onClick={() => sortBy('size')} className="fl-size">Size{arrow('size')}</span><span onClick={() => sortBy('mtime')}>Modified{arrow('mtime')}</span><span>{kind === 'remote' ? 'Perms' : ''}</span></div>
         {loading && !items && [...Array(8)].map((_, i) => <div key={i} className="skeleton" style={{ height: 16, margin: '5px 10px', width: `${40 + (i * 13) % 50}%` }} />)}
         {error && <div className="empty" role="alert"><div><div className="chip err" style={{ marginBottom: 8 }}>{error}</div></div></div>}
         {!error && items && !rows.length && <div className="empty">{filter ? 'No matches' : 'This folder is empty'}</div>}
@@ -104,7 +115,7 @@ export default function Pane({ kind, title, path, items, loading, error, onGo, o
                 onClick={(e) => click(e, it, i)} onDoubleClick={() => open(it)}
                 onContextMenu={(e) => { if (!sel.has(it.name)) setSelection(new Set([it.name])); ctx(e, menuFor(it, sel.has(it.name) ? selected : [it])); }}>
                 <span className="row ellipsis" style={{ gap: 7 }}><Icon n={it.type === 'dir' ? 'folder' : it.link ? 'link' : 'file'} s={14} c={it.type === 'dir' ? 'var(--warn)' : 'var(--muted)'} /><span className="ellipsis" title={it.name}>{it.name}</span></span>
-                <span className="muted" style={{ textAlign: 'right' }}>{it.type === 'file' ? fmtBytes(it.size) : ''}</span>
+                <span className="muted fl-size">{it.type === 'file' ? fmtBytes(it.size) : ''}</span>
                 <span className="muted ellipsis">{fmtDate(it.mtime)}</span>
                 <span className="muted mono" style={{ fontSize: 11 }}>{it.perm}</span>
               </div>);

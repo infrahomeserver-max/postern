@@ -95,7 +95,7 @@ Only the first account created on a machine can change these machine-wide settin
 
 **Host keys.** The server's key is pinned on the first connection (a *Host key pinned* badge appears on the site). If it later changes, the connection is blocked with a warning; accept the new key only if you know the server was rebuilt.
 
-**Transfers.** The left pane is your computer and the right pane the server (the Local pane needs the local-folder option when running as a server; the desktop app has it). Drag files between panes, or double-click a file to upload/download it. Right-click for *Open with* (transfer, edit remotely, preview), rename, chmod, delete and new folder. The queue shows progress and speed; interrupted downloads resume. Folders transfer recursively.
+**Transfers.** Pick a layout in the bar above the panes: Local + Server, Server + Server (two views of one server) or Server only, side by side or top / bottom. Drag files between panes, or double-click a file to copy it to the other pane. The desktop app shows your home folder as Local; a server install needs `DEVHUB_LOCAL_ROOT`. CSV/TSV open in a spreadsheet editor, Excel files open read-only. Per-file-type double-click actions are in Settings → File transfer.
 
 **Import:** the upload icon in the Site Manager imports a site-manager `sitemanager.xml` (SFTP entries only) or a Postern JSON file.
 
