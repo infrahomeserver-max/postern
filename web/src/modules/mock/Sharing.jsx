@@ -114,7 +114,7 @@ const Row = ({ m, url, onCopy }) => (
   </div>
 );
 /** "On the network": every shared mock this machine knows about, grouped by machine and user. */
-export function OnNetwork({ toast }) {
+export function OnNetwork({ toast, onClose }) {
   const [d, setD] = useState(null); const [err, setErr] = useState('');
   const load = useCallback(() => api('/public/shared').then(setD).catch((e) => setErr(e.message)), []);
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
@@ -123,7 +123,7 @@ export function OnNetwork({ toast }) {
   const here = `http://${d.machine}.local:${d.port}`; const group = (list) => { const g = new Map(); for (const m of list) (g.get(m.owner) || g.set(m.owner, []).get(m.owner)).push(m); return [...g]; };
   return (
     <div className="col grow" style={{ padding: 18, overflow: 'auto', minWidth: 0 }}>
-      <div className="row" style={{ gap: 10 }}><h3 style={{ margin: 0 }} className="grow">Mocks on the network</h3><button className="btn" onClick={() => api('/public/peers/refresh', { method: 'POST' }).then(load)}><Icon n="refresh" s={13} />Refresh</button></div>
+      <div className="row" style={{ gap: 10 }}>{onClose && <button className="btn sm ghost" data-testid="page-close" onClick={onClose}><Icon n="chevl" s={13} />Overview</button>}<h3 style={{ margin: 0 }} className="grow">Mocks on the network</h3><button className="btn" onClick={() => api('/public/peers/refresh', { method: 'POST' }).then(load)}><Icon n="refresh" s={13} />Refresh</button></div>
       <p className="muted">Shared mocks keep the same address for everyone. Copy <code className="mono">mock://…</code> into a Postern request and it finds the right machine.{!d.shareOnLan && ' Sharing is off on this computer, so only you can call your mocks (Settings → Mock sharing).'}</p>
       <h4>This computer ({d.machine})</h4>
       {d.local.length ? d.local.map((m) => <Row key={m.path} m={m} url={`${here}/${m.path}`} onCopy={copy} />) : <p className="muted">You have no mocks with a public path yet. Set one in a mock’s Public path box.</p>}

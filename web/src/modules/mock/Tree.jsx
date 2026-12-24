@@ -81,7 +81,7 @@ export default function MockTree({ mocks, sel, rsel, onHome, onOpenMock, onOpenR
       <div key={m.id}>
         <div className={'tree-item mt-mock' + (sel === m.id ? ' active' : '') + (over === 'm:' + m.id ? ' drop' : '')} draggable data-testid="tree-mock"
           onDragStart={(e) => { e.dataTransfer.setData(T_MOCK, m.id); e.dataTransfer.effectAllowed = 'move'; dragging.current = 'mock'; }} onDragEnd={() => setOver('')}
-          onDragOver={(e) => allow(e, T_ROUTE, 'm:' + m.id)} onDragLeave={() => setOver('')} onDrop={(e) => dropOnMock(e, m)} onClick={() => onOpenMock(m.id)}>
+          onDragOver={(e) => allow(e, T_ROUTE, 'm:' + m.id)} onDragLeave={() => setOver('')} onDrop={(e) => dropOnMock(e, m)} onClick={() => { if (sel === m.id) flip(k, false); else onOpenMock(m.id); }}>
           <button type="button" className="tree-arrow" aria-label={openR ? 'Hide routes' : 'Show routes'} aria-expanded={openR} onClick={(e) => { e.stopPropagation(); flip(k, false); }}>{openR ? '▾' : '▸'}</button>
           <span title={on ? 'Running' : 'Paused'} style={{ display: 'flex' }}><Icon n="server" s={14} c={on ? 'var(--ok)' : 'var(--muted)'} /></span>
           <span className="grow ellipsis" style={{ minWidth: 0 }} title={m.name}>{m.name}</span>

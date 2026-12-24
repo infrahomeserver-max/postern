@@ -1,5 +1,5 @@
 import { useSidePanel, SideResizer, SideRestore } from '../../ui.jsx';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, uid, download, pickFile } from '../../api.js';
 import { Icon, Modal, useToast, Spinner, PasswordInput } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
@@ -36,7 +36,7 @@ export const PROTOCOLS = [
 const portOf = (id) => PROTOCOLS.find(x => x.id === id)?.port || 22;
 const isFtp = (p) => p && p !== 'sftp';
 
-function SiteEditor({ site, isNew, reload, onConnect, onDeleted, busy }) {
+function SiteEditor({ site, isNew, reload, onConnect, onDeleted, busy, dirtyRef }) {
   const clean = (x) => ({ ...x, protocol: x.protocol || 'sftp', password: undefined, privateKey: undefined, passphrase: undefined, jumpPassword: undefined });
   const [draft, setDraft] = useState(clean(site));
   const [saving, setSaving] = useState(false); const toast = useToast(); const dlg = useDialogs();
@@ -45,6 +45,8 @@ function SiteEditor({ site, isNew, reload, onConnect, onDeleted, busy }) {
   const proto = draft.protocol || 'sftp'; const ftp = isFtp(proto); const tls = proto === 'ftps' || proto === 'ftps-implicit';
   const pickProto = (id) => set({ protocol: id, port: Number(draft.port) === portOf(proto) || !draft.port ? portOf(id) : draft.port, ...(id !== 'sftp' ? { authType: 'password' } : {}) });
   const save = async () => { setSaving(true); try { await api(`/sites/${draft.id}`, { method: 'PUT', body: draft }); await reload(); toast('Site saved', 'success'); return true; } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); } };
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(clean(site));
+  useEffect(() => { if (dirtyRef) dirtyRef.current = { dirty: isDirty, name: draft.name || draft.host || 'this site', save }; return () => { if (dirtyRef) dirtyRef.current = null; }; }); // eslint-disable-line
   const remove = async () => { if (await dlg.confirm('Delete site?', `“${draft.name || draft.host}” and its saved credentials will be removed.`)) { await api(`/sites/${draft.id}`, { method: 'DELETE' }); await reload(); onDeleted(); } };
   const canConnect = draft.host && (draft.username || (ftp && draft.anonymous));
   const num = (k, ph) => <input type="number" min="0" value={draft[k] ?? ''} placeholder={ph} aria-label={k} onChange={(e) => set({ [k]: e.target.value === '' ? '' : Number(e.target.value) })} style={{ width: 110 }} />;
@@ -54,7 +56,8 @@ function SiteEditor({ site, isNew, reload, onConnect, onDeleted, busy }) {
       <div className="tx-wrap">
         <div className="row" style={{ marginBottom: 14 }}>
           <div className="grow" style={{ minWidth: 0 }}>
-            <input className="tx-title" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={isNew ? 'Name this site (e.g. Production web server)' : draft.host} aria-label="Site name" />
+            <label className="tx-namelabel" htmlFor="tx-name">Site name</label>
+            <input id="tx-name" className="tx-title" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={isNew ? 'e.g. Production web server' : draft.host} aria-label="Site name" />
           </div>
           {draft.hostKey && <span className="chip ok" title={draft.hostKey}><Icon n="shield" s={11} />{ftp ? 'Certificate pinned' : 'Host key pinned'}</span>}</div>
 
@@ -71,7 +74,7 @@ function SiteEditor({ site, isNew, reload, onConnect, onDeleted, busy }) {
           <div className="tx-grid">
             <label>Host</label><input value={draft.host} onChange={(e) => set({ host: e.target.value })} placeholder={ftp ? 'ftp.example.com' : 'sftp.example.com'} aria-label="Host" autoComplete="off" />
             <label>Port</label><input type="number" value={draft.port} onChange={(e) => set({ port: Number(e.target.value) })} style={{ width: 110 }} aria-label="Port" />
-            <label>Start folder</label><input value={draft.defaultPath} onChange={(e) => set({ defaultPath: e.target.value })} placeholder="/var/www  (optional)" />
+            <label>Base folder</label><input value={draft.defaultPath} onChange={(e) => set({ defaultPath: e.target.value })} placeholder="/var/www  (optional)" />
           </div>
         </div>
 
@@ -91,7 +94,7 @@ function SiteEditor({ site, isNew, reload, onConnect, onDeleted, busy }) {
           </div>
         </div>
 
-        <Fold id="tx-adv" title="Advanced" hint={ftp ? 'timeouts, keep-alive, encoding, TLS' : 'timeouts, keep-alive, compression, jump host'}>
+        <Fold id="tx-adv" defaultOpen={false} title="Advanced" hint={ftp ? 'timeouts, keep-alive, encoding, TLS' : 'timeouts, keep-alive, compression, jump host'}>
           <div className="tx-grid" data-testid="tx-advanced">
             <label>Timeout</label><div className="row" style={{ gap: 8 }}>{num('timeoutSec', 'default')}<span className="muted">seconds to wait while connecting</span></div>
             <label>Keep-alive</label><div className="row" style={{ gap: 8 }}>{num('keepaliveSec', 'default')}<span className="muted">seconds between pings (0 = off)</span></div>
@@ -198,7 +201,8 @@ function SitesSidebar({ panel, sites, editing, setEditing, connect, busy, reload
 }
 
 export default function Sftp({ active }) {
-  const toast = useToast(); const dlg = useDialogs(); const panel = useSidePanel('sftp', 270, active);
+  const dirtyRef = useRef(null);
+  const toast = useToast(); const dlg = useDialogs(); const panel = useSidePanel('sftp', 340, active);
   const [sites, setSites] = useState(null); const [cfg, setCfg] = useState({ localEnabled: false });
   const [sessions, setSessions] = useState([]); const [cur, setCur] = useState(null);
   const [editing, setEditing] = useState(null); const [fresh, setFresh] = useState(null); const [busy, setBusy] = useState(false);
@@ -235,13 +239,19 @@ export default function Sftp({ active }) {
     setSessions(s => { const n = s.filter(x => x.sid !== sid); if (cur === sid) setCur(n[n.length - 1]?.sid || null); return n; });
   };
   const site = fresh || sites?.find(s => s.id === editing) || null;
-  const pickSite = (id) => { setFresh(null); setEditing(id); setCur(null); };
+  // leaving a site form with edits asks first: Save, Discard or Cancel
+  const guard = async (go) => {
+    const d = dirtyRef.current; if (!d?.dirty) return go();
+    const a = await dlg.choose('Save changes?', `“${d.name}” has unsaved changes.`, [{ id: 'save', label: 'Save', kind: 'primary' }, { id: 'discard', label: 'Discard', kind: 'danger' }, { id: 'cancel', label: 'Cancel' }]);
+    if (a === 'cancel' || !a) return; if (a === 'save' && !(await d.save())) return; go();
+  };
+  const pickSite = (id) => guard(() => { setFresh(null); setEditing(id); setCur(null); });
   const showEditor = !cur || !sessions.length;
 
   return (
     <>
       <SitesSidebar panel={panel} sites={sites} editing={fresh?.id || editing} setEditing={pickSite} connect={(id, a) => { setCur(null); return connect(id, a); }} busy={busy} reload={reload} sessions={sessions}
-        onNew={() => { const d = blank(); setFresh(d); setEditing(null); setCur(null); }} quick={quick} setQuick={setQuick} saveQuick={saveQuick} setSaveQuick={setSaveQuick} />
+        onNew={() => guard(() => { const d = blank(); setFresh(d); setEditing(null); setCur(null); })} quick={quick} setQuick={setQuick} saveQuick={saveQuick} setSaveQuick={setSaveQuick} />
       <div className="col grow" style={{ minWidth: 0 }}>
         {sessions.length > 0 && (
           <div className="tabs" style={{ background: 'var(--panel)' }}>
@@ -250,7 +260,7 @@ export default function Sftp({ active }) {
             <button className="tab" onClick={() => setCur(null)} aria-label="Site editor" title="Back to site editor"><Icon n="gear" s={13} /></button>
           </div>)}
         {sessions.map(s => <Session key={s.sid} sess={s} localEnabled={cfg.localEnabled} active={active && cur === s.sid} onClose={() => disconnect(s.sid)} />)}
-        {showEditor && (site ? <SiteEditor key={site.id} site={site} isNew={!!fresh} reload={async () => { await reload(); }} busy={busy}
+        {showEditor && (site ? <SiteEditor key={site.id} dirtyRef={dirtyRef} site={site} isNew={!!fresh} reload={async () => { await reload(); }} busy={busy}
           onConnect={(id) => { setFresh(null); setEditing(id); connect(id); }} onDeleted={() => { setFresh(null); setEditing(null); }} />
           : <div className="empty grow"><div><Icon n="server" s={34} c="var(--muted)" /><h3>File transfer</h3><p className="muted" style={{ maxWidth: 420 }}>Double-click a saved site to connect, create a new one, import a site-manager file, or use Quick connect. Saved passwords are encrypted.</p></div></div>)}
       </div>

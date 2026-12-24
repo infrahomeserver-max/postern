@@ -197,7 +197,7 @@ body.resizing-x { cursor: col-resize !important; user-select: none; } body.resiz
 .side-collapsed { width: 0; flex: none; position: relative; z-index: 7; } .side-collapsed .icon-btn { position: absolute; left: 6px; top: 6px; }
 .side-collapsed + * > :first-child { padding-left: 40px !important; }
 .side .tabs .tab { min-width: 0; overflow: hidden; white-space: nowrap; } .side .tabs .tab .tl { overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 200px) { .side .tabs .tab .tl { display: none; } }
+@container (max-width: 330px) { .side .tabs .tab .tl { display: none; } .side .tabs .tab { justify-content: center; } }
 .side .grow.row input { min-width: 0; }
 
 /* ---- confirm-before-send bar ---- */
@@ -477,3 +477,16 @@ details.adv > :not(summary) { margin-left: 18px; margin-right: 2px; margin-top: 
 table.rt { border-collapse: separate; border-spacing: 0; font-size: 12px; width: max-content; min-width: 100%; }
 table.rt th { position: sticky; top: 0; background: var(--panel2); text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--line); font-weight: 600; white-space: nowrap; }
 table.rt td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
+
+/* popup menus of the side panels: same look as the other menus */
+.tree-menu .mi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+.tree-menu .mi:hover, .tree-menu .mi:focus-visible { background: color-mix(in srgb, var(--accent) 22%, transparent); outline: none; }
+.tree-menu .mi:disabled { opacity: .45; cursor: default; }
+.tree-menu .mi.on { color: var(--accent2); }
+.tree-menu { background: var(--panel); border-color: var(--line-strong, var(--line)); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.tree-menu .icon-btn { border-radius: 6px; }
+.tree-menu .icon-btn.on { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); }
+.page-bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.tx-namelabel { display: block; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+.tx-title { margin-left: 0 !important; border: 1px solid var(--line) !important; background: var(--panel) !important; padding: 9px 12px !important; font-size: 17px; }
+.tx-title:focus { border-color: var(--accent) !important; }

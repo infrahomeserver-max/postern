@@ -141,7 +141,7 @@ const Toggle = ({ label, hint, checked, onChange }) => (
   <label className="set-toggle"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /><span><b>{label}</b>{hint && <span className="muted"> {hint}</span>}</span></label>
 );
 function Interface() {
-  const [u, set] = useUi();
+  const [u, set] = useUi(); const [tone, setTone] = useState(toneOn());
   return (
     <div className="form" style={{ maxWidth: 560, rowGap: 12 }}>
       <label>Zoom</label>
@@ -149,6 +149,7 @@ function Interface() {
       <label>Density</label><div><Seg label="Density" value={u.density} onChange={(density) => set({ density })} options={[['comfortable', 'Comfortable'], ['compact', 'Compact']]} /></div>
       <label>When Postern starts</label><div><Seg label="Start page" value={u.startPage === 'last' ? 'last' : 'home'} onChange={(startPage) => set({ startPage })} options={[['home', 'Open Home'], ['last', 'Where I left off']]} /></div>
       <label>Motion</label><div><Toggle label="Reduce animations" hint="(spinners and transitions stay minimal)" checked={u.reduceMotion} onChange={(reduceMotion) => set({ reduceMotion })} /></div>
+      <label>Updates</label><div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><Toggle label="Soft tone when a new version is found" checked={tone} onChange={(v) => { setTone(v); try { localStorage.setItem('dh.updTone', v ? '1' : '0'); } catch { /* private mode */ } if (v) chime(); }} /></div>
       <span /><div><button type="button" className="btn sm" onClick={() => set({ zoom: UI_DEFAULTS.zoom, density: UI_DEFAULTS.density, reduceMotion: UI_DEFAULTS.reduceMotion })}>Reset</button></div>
     </div>);
 }
@@ -189,7 +190,7 @@ function InstallElsewhere() {
 }
 function About() {
   const shell = window.posternShell; const plat = /Mac/i.test(navigator.platform) ? '~/Library/Application Support/Postern' : /Win/i.test(navigator.platform) ? '%APPDATA%\\Postern' : '~/.local/share/postern';
-  const [pref, setPref] = useState(null); const [busy, setBusy] = useState(false); const [res, setRes] = useState(''); const upd = useUpdateState(); const [tone, setTone] = useState(toneOn());
+  const [pref, setPref] = useState(null); const [busy, setBusy] = useState(false); const [res, setRes] = useState(''); const upd = useUpdateState();
   useEffect(() => { shell?.getShellPrefs?.().then(setPref).catch(() => {}); }, []); // eslint-disable-line
   const check = async () => {
     setBusy(true); setRes('');
@@ -204,8 +205,7 @@ function About() {
         {upd.phase === 'available' && <UpdateCard st={upd} current={typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''} />}
         <div className="upd-box"><button className="btn" onClick={check} disabled={upd.active || upd.phase === 'installed' || busy}>{upd.active ? 'Updating…' : busy ? 'Checking…' : 'Check for updates'}</button>{upd.text && upd.phase !== 'available' ? <UpdateProgress st={upd} /> : res && <span className="muted" role="status">{res}</span>}</div>
         <Toggle label="Check automatically when Postern starts" hint="(at most once a day; it only contacts github.com)" checked={pref ? pref.autoUpdate : true} onChange={(autoUpdate) => { setPref({ ...(pref || {}), autoUpdate }); shell.setShellPrefs({ autoUpdate }); }} />
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><Toggle label="Soft tone when a new version is found" hint="(a blue dot also appears on Settings)" checked={tone} onChange={(v) => { setTone(v); try { localStorage.setItem('dh.updTone', v ? '1' : '0'); } catch { /* private mode */ } if (v) chime(); }} /></div>
-        <span className="muted">{pref?.canSelfUpdate ? 'A new version is installed from the card above: it is downloaded from GitHub, checked against its published SHA-256 and installed with your system package manager (you will be asked for your password). Your data is kept and Postern restarts afterwards.' : 'For a new version the card above opens its download page (this copy was not installed from the .deb, so it cannot update itself).'}</span>
+        <span className="muted">{pref?.canSelfUpdate ? 'Installed from the card above after a SHA-256 check. Your data is kept.' : 'The card above opens the download page (this copy cannot update itself).'}</span>
       </div> : <span className="muted">Update by running the installer again: <code className="mono">curl -fsSL https://github.com/infrahomeserver-max/postern/releases/latest/download/install.sh | bash</code></span>}
       <label>Install elsewhere</label><InstallElsewhere />
       <label>Your data</label><span><code className="mono">{plat}</code> <span className="muted">(desktop and lite builds share it)</span></span>

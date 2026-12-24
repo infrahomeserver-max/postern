@@ -134,12 +134,15 @@ export function useDebounced(value, ms = 200) {
 }
 
 /* Side panel that can be dragged to any width (240-700 px), hidden with Ctrl+B and remembered between sessions. */
-export function useSidePanel(key, def = 290, active = true) {
-  const kw = 'dh.sideW.' + key, kc = 'dh.sideC.' + key;
+// One width and one open/closed state for the side panel of Requests, Mocks and Transfer, so switching between them doesn't move anything.
+export function useSidePanel(_key, def = 340, active = true) {
+  const kw = 'dh.sideW.shared', kc = 'dh.sideC.shared';
   const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
-  const [w, setW] = useState(() => { let n = 0; try { n = Number(localStorage.getItem(kw)); } catch { /* */ } return n >= 240 && n <= 700 ? n : def; });
-  const [c, setC] = useState(() => { let v = null; try { v = localStorage.getItem(kc); } catch { /* */ } return v === null ? innerWidth < 780 : v === '1'; });
-  const toggle = useCallback(() => setC(x => { save(kc, x ? '0' : '1'); return !x; }), [kc]);
+  const read = () => { let n = 0, v = null; try { n = Number(localStorage.getItem(kw)); v = localStorage.getItem(kc); } catch { /* */ } return { w: n >= 240 && n <= 700 ? n : def, c: v === null ? innerWidth < 780 : v === '1' }; };
+  const [st, setSt] = useState(read);
+  useEffect(() => { const h = () => setSt(read()); addEventListener('postern:side', h); return () => removeEventListener('postern:side', h); }, []); // eslint-disable-line
+  const publish = () => dispatchEvent(new Event('postern:side'));
+  const toggle = useCallback(() => { let v = null; try { v = localStorage.getItem(kc); } catch { /* */ } const cur = v === null ? innerWidth < 780 : v === '1'; save(kc, cur ? '0' : '1'); publish(); }, [kc]);
   useEffect(() => {
     if (!active) return;
     const h = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); toggle(); } };
@@ -148,16 +151,16 @@ export function useSidePanel(key, def = 290, active = true) {
   }, [active, toggle]);
   const clamp = (n) => Math.round(Math.min(Math.max(240, n), Math.min(700, innerWidth * 0.7)));
   const startDrag = (e) => {
-    e.preventDefault(); const x0 = e.clientX, w0 = w; let last = w; document.body.classList.add('resizing-x');
-    const mv = (ev) => { last = clamp(w0 + ev.clientX - x0); setW(last); };
-    const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-x'); save(kw, String(last)); };
+    e.preventDefault(); const x0 = e.clientX, w0 = st.w; let last = st.w; document.body.classList.add('resizing-x');
+    const mv = (ev) => { last = clamp(w0 + ev.clientX - x0); setSt((x) => ({ ...x, w: last })); };
+    const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-x'); save(kw, String(last)); publish(); };
     addEventListener('mousemove', mv); addEventListener('mouseup', up);
   };
   const onKey = (e) => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const n = clamp(w + (e.key === 'ArrowRight' ? 16 : -16)); setW(n); save(kw, String(n)); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const n = clamp(st.w + (e.key === 'ArrowRight' ? 16 : -16)); save(kw, String(n)); publish(); }
     else if (e.key === 'Enter') toggle();
   };
-  return { w, collapsed: c, toggle, startDrag, onKey };
+  return { w: st.w, collapsed: st.c, toggle, startDrag, onKey };
 }
 export const SideResizer = ({ p }) => <div className="side-resizer" onMouseDown={p.startDrag} onDoubleClick={p.toggle} onKeyDown={p.onKey} tabIndex={0} role="separator" aria-orientation="vertical" aria-label="Resize side panel" title="Drag to resize · double-click to hide" />;
 export const SideRestore = ({ p }) => <div className="side-collapsed"><button className="icon-btn" onClick={p.toggle} title="Show side panel (Ctrl+B)" aria-label="Show side panel"><Icon n="panel" /></button></div>;

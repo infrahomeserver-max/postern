@@ -26,7 +26,7 @@ const reId = (it) => ({ ...it, id: uid(), ...(it.items ? { items: it.items.map(r
 export default function ApiTester({ active }) {
   const toast = useToast(); const dlg = useDialogs();
   const coll = useDocs('collection'), envs = useDocs('environment'), hist = useDocs('history');
-  const panel = useSidePanel('api', 290, active);
+  const panel = useSidePanel('api', 340, active);
   const [activeEnvId, setActiveEnvId] = useState(() => localStorage.getItem('dh.env') || '');
   const readMap = () => { try { return JSON.parse(localStorage.getItem('dh.envByColl') || '{}'); } catch { return {}; } };
   const [envByColl, setEnvByColl] = useState(readMap);   // each collection remembers the environment you last used with it
@@ -40,7 +40,7 @@ export default function ApiTester({ active }) {
   const [view, setView] = useState('collections');
   const [split, setSplit] = useState(52);
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
-  const ctrls = useRef({}); const box = useRef(); const [newMenu, newMenuEl] = useContextMenu();
+  const ctrls = useRef({}); const box = useRef(); const [newMenu, newMenuEl] = useContextMenu(); const [tabMenu, tabMenuEl] = useContextMenu();
 
   const cur = tabs.find(t => t.tid === tid) || tabs[0] || { tid: '', kind: 'none' };
   useEffect(() => { if (!tid && tabs[0]) setTid(tabs[0].tid); }, [tid, tabs]);
@@ -161,13 +161,27 @@ export default function ApiTester({ active }) {
     else setModal({ type: 'save', id });
   };
 
-  const closeTab = async (id, force) => {
-    const t = tabs.find(x => x.tid === id); if (!t) return;
-    if (!force && t.dirty && t.req && loadUi().confirmClose && !(await dlg.confirm('Discard changes?', `“${t.req.name}” has unsaved changes.`))) return;
-    ctrls.current[id]?.abort();
-    const rest = tabs.filter(x => x.tid !== id);
-    setTabs(rest); if (tid === id) setTid(rest[Math.max(0, tabs.findIndex(x => x.tid === id) - 1)]?.tid || null);
+  // Closing tabs: every request with unsaved changes asks first: Save, Discard (or Save all / Discard all for several), or Cancel.
+  const closeTabs = async (ids, force) => {
+    const list = tabsRef.current.filter(x => ids.includes(x.tid)); if (!list.length) return;
+    const dirty = list.filter(t => t.dirty && t.req);
+    if (!force && dirty.length && loadUi().confirmClose) {
+      const names = dirty.map(t => `“${t.req.name === 'New Request' && t.req.url ? t.req.url.replace(/^https?:\/\//, '') : t.req.name}”`);
+      const many = dirty.length > 1;
+      const a = await dlg.choose(many ? 'Unsaved changes' : 'Save changes?', many ? `${dirty.length} requests have unsaved changes: ${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''}.` : `${names[0]} has unsaved changes.`,
+        [{ id: 'save', label: many ? 'Save all' : 'Save', kind: 'primary' }, { id: 'discard', label: many ? 'Discard all' : 'Discard', kind: 'danger' }, { id: 'cancel', label: 'Cancel' }]);
+      if (a === 'cancel' || !a) return;
+      if (a === 'save') {
+        const loose = dirty.find(t => !t.src);
+        if (loose) { setTid(loose.tid); setModal({ type: 'save', id: loose.tid }); toast('Choose where to save this request first, then close it again'); return; } // a new request needs a collection and name
+        for (const t of dirty) doSave(t.tid);
+      }
+    }
+    for (const t of list) ctrls.current[t.tid]?.abort();
+    const rest = tabsRef.current.filter(x => !ids.includes(x.tid));
+    setTabs(rest); if (ids.includes(tid)) setTid(rest[Math.max(0, tabsRef.current.findIndex(x => x.tid === ids[0]) - 1)]?.tid || rest[0]?.tid || null);
   };
+  const closeTab = (id, force) => closeTabs([id], force);
 
   const cmdApi = useRef(); cmdApi.current = (c) => { if (!active) return; if (c === 'newTab') openTab(mkTab()); else if (c === 'closeTab' && cur.tid) closeTab(cur.tid); else if (c === 'focusUrl') document.querySelector('input[aria-label="Request URL"]')?.focus(); };
   useEffect(() => { const h = (e) => cmdApi.current(e.detail); addEventListener('postern:cmd', h); return () => removeEventListener('postern:cmd', h); }, []);
@@ -241,7 +255,7 @@ export default function ApiTester({ active }) {
                 onDragLeave={() => setDropAt(null)} onDragEnd={() => { dragTab.current = null; setDropAt(null); }}
                 onDrop={(e) => { e.preventDefault(); const from = dragTab.current; dragTab.current = null; const at = dropAt; setDropAt(null); if (!from || !at || from === at.tid) return;
                   setTabs(ts => { const m = ts.find(x => x.tid === from); const rest = ts.filter(x => x.tid !== from); let i = rest.findIndex(x => x.tid === at.tid); if (at.after) i++; rest.splice(i, 0, m); return rest; }); }}
-                className={'tab' + (t.tid === cur.tid ? ' active' : '') + (dragTab.current === t.tid ? ' dragging' : '') + (dropAt?.tid === t.tid ? (dropAt.after ? ' dropafter' : ' dropbefore') : '')} onClick={() => setTid(t.tid)} onAuxClick={(e) => e.button === 1 && closeTab(t.tid)} style={{ cursor: 'pointer', maxWidth: 220 }}>
+                className={'tab' + (t.tid === cur.tid ? ' active' : '') + (dragTab.current === t.tid ? ' dragging' : '') + (dropAt?.tid === t.tid ? (dropAt.after ? ' dropafter' : ' dropbefore') : '')} onClick={() => setTid(t.tid)} onAuxClick={(e) => e.button === 1 && closeTab(t.tid)} onContextMenu={(e) => tabMenu(e, [{ label: 'Close', run: () => closeTab(t.tid) }, { label: 'Close other tabs', run: () => closeTabs(tabs.filter(x => x.tid !== t.tid).map(x => x.tid)) }, { label: 'Close all tabs', run: () => closeTabs(tabs.map(x => x.tid)) }])} style={{ cursor: 'pointer', maxWidth: 220 }}>
                 {t.kind === 'env' ? <><Icon n={t.envId === '__globals' ? 'globe' : 'gear'} s={13} c="var(--accent2)" /><span className="ellipsis">{t.envId === '__globals' ? 'Globals' : envs.items?.find(e => e.id === t.envId)?.name || 'Environment'}</span></> : <>
                 <span className={'method m-' + (t.req.soap ? 'SOAP' : t.req.method)} style={{ width: 'auto' }}>{t.req.soap ? 'SOAP' : t.req.method === 'DELETE' ? 'DEL' : t.req.method}</span>
                 <span className="ellipsis">{t.req.name === 'New Request' && t.req.url ? t.req.url.replace(/^https?:\/\//, '') : t.req.name}</span></>}
@@ -283,7 +297,7 @@ export default function ApiTester({ active }) {
         </div></>)}
       </div>
       <VarHover active={!!active && !isEnvTab && cur.kind !== 'none'} lookup={lookupVar} save={saveVar} hasEnv={!!env} envName={env?.name} envList={envs.items || []} activeEnvId={env?.id || ''} />
-      {dlg.el}
+      {dlg.el}{tabMenuEl}
       <Suspense fallback={null}>
         {modal?.type === 'import' && <ImportModal onClose={() => setModal(null)} onApply={applyImport} />}
         {modal?.type === 'code' && <CodeModal prepared={modal.prepared} onClose={() => setModal(null)} />}

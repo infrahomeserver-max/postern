@@ -385,7 +385,7 @@ export default function MockModule({ active }) {
   const lsn = (k, d, lo, hi) => { try { const v = Number(localStorage.getItem(k)); return v >= lo && v <= hi ? v : d; } catch { return d; } };
   const [logOpen, setLogOpen] = useState(() => { try { return localStorage.getItem('dh.fold.log') !== '0'; } catch { return true; } });
   const toggleLog = () => setLogOpen((o) => { try { localStorage.setItem('dh.fold.log', o ? '0' : '1'); } catch { /* ignore */ } return !o; });
-  const [split, setSplit] = useState(() => lsn('mockSplit', 62, 20, 85)); const panel = useSidePanel('mock', 290, active); const rightBox = useRef();
+  const [split, setSplit] = useState(() => lsn('mockSplit', 62, 20, 85)); const panel = useSidePanel('mock', 340, active); const rightBox = useRef();
   const dragY = (e) => { e.preventDefault(); const r = rightBox.current.getBoundingClientRect(); let v = split; const mv = (ev) => { v = Math.round(Math.min(85, Math.max(20, ((ev.clientY - r.top) / r.height) * 100))); setSplit(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-y'); try { localStorage.setItem('mockSplit', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-y'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
   const [renId, setRenId] = useState(null); const [sel, setSel] = useState(null); const [rsel, setRsel] = useState(null); const [pick, setPick] = useState(false); const [smp, setSmp] = useState(false); const [wsdl, setWsdl] = useState(false);
   const mock = mocks.items?.find(m => m.id === sel) || null;
@@ -447,9 +447,10 @@ export default function MockModule({ active }) {
         <SideResizer p={panel} />
       </>}
       <div className="col grow" style={{ minWidth: 0 }}>
-      {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
+      {sel === '__samples' ? <Samples onClose={() => openMock(null)} /> : sel === '__network' ? <OnNetwork toast={toast} onClose={() => openMock(null)} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
         <div className="col grow" style={{ minWidth: 0 }}>
           <div className="row mock-head" data-testid="mock-head" style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn sm ghost" data-testid="page-close" onClick={() => openMock(null)} title="Back to the overview of all mock servers" aria-label="Back to overview"><Icon n="chevl" s={13} />Overview</button>
             <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, width: 190 }} aria-label="Mock name" />
             <SaveInd st={mocks.saveState} />
             <span className={'reach-pill ' + (mock.enabled !== false ? 'on' : 'paused')} data-testid="run-pill" title={mock.enabled !== false ? 'Answering calls' : 'Paused: untick Enabled in Settings to resume'}>{mock.enabled !== false ? 'Running' : 'Paused'}</span>

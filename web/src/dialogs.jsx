@@ -8,12 +8,17 @@ export function useDialogs() {
   const close = useCallback((v) => { resolver.current?.(v); resolver.current = null; setD(null); }, []);
   const prompt = useCallback((title, initial = '', placeholder = '') => new Promise(res => { resolver.current = res; setD({ kind: 'prompt', title, initial, placeholder }); }), []);
   const confirm = useCallback((title, body, danger = true) => new Promise(res => { resolver.current = res; setD({ kind: 'confirm', title, body, danger }); }), []);
+  const choose = useCallback((title, body, buttons) => new Promise(res => { resolver.current = res; setD({ kind: 'choose', title, body, buttons }); }), []);
   const el = d && <DialogView d={d} onClose={close} />;
-  return { prompt, confirm, el };
+  return { prompt, confirm, choose, el };
 }
 
 function DialogView({ d, onClose }) {
   const [v, setV] = useState(d.initial || '');
+  if (d.kind === 'choose') return (
+    <Modal title={d.title} onClose={() => onClose('cancel')} footer={<>{d.buttons.map((b) => <button key={b.id} autoFocus={b.kind === 'primary'} className={'btn' + (b.kind ? ' ' + b.kind : '')} data-testid={'choose-' + b.id} onClick={() => onClose(b.id)}>{b.label}</button>)}</>}>
+      <div>{d.body}</div>
+    </Modal>);
   if (d.kind === 'confirm') return (
     <Modal title={d.title} onClose={() => onClose(false)} footer={<><button className="btn" onClick={() => onClose(false)}>Cancel</button><button autoFocus className={'btn ' + (d.danger ? 'danger' : 'primary')} onClick={() => onClose(true)}>Confirm</button></>}>
       <div>{d.body}</div>

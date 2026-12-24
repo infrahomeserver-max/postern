@@ -14,7 +14,7 @@ const ENDPOINTS = [
 
 const REST_NAME = 'Sample ERP (REST + reports)', SOAP_NAME = 'Sample ERP (SOAP)', ENV_NAME = 'Sample ERP';
 let lastDone = null; // kept at module level: the list of what was added survives this view being rebuilt
-export default function Samples() {
+export default function Samples({ onClose }) {
   const toast = useToast(); const cols = useDocs('collection'); const envs = useDocs('environment');
   const [busy, setBusy] = useState(false); const [done, setDoneState] = useState(lastDone); const setDone = (v) => { lastDone = v; setDoneState(v); };
   const copy = (t) => copyWithToast(t, toast);
@@ -41,6 +41,7 @@ export default function Samples() {
   };
   return (
     <div className="grow" style={{ overflow: 'auto', padding: 24 }}>
+      {onClose && <div style={{ maxWidth: 760, margin: '-8px auto 8px' }}><button className="btn sm ghost" data-testid="page-close" onClick={onClose}><Icon n="chevl" s={13} />Overview</button></div>}
       <div style={{ maxWidth: 760, margin: '0 auto' }}>
         <h2 style={{ margin: '0 0 4px' }}>Sample ERP</h2>
         <p className="muted" style={{ marginTop: 0 }}>A ready-made test server with <b>generated dummy data</b> (no real data) for building and testing extractors: REST, report (RaaS-style) and SOAP, each with optional pagination.</p>

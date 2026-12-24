@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.33
+- Requests, Mocks and Transfer share one side-panel width and one hidden/shown state. Tab labels turn into icons when the panel is narrow.
+- Closing a request with unsaved changes asks Save / Discard / Cancel (Save all / Discard all for several). Tab right-click: Close, Close other tabs, Close all tabs. Leaving an edited Transfer site asks too.
+- Clicking a mock's name expands or collapses it. Full-page views from the Mocks overview (mock editor, Sample ERP, On the network) have an Overview button.
+- Menus use the theme colours. "Soft tone" moved to Settings → Interface. Site form: labelled Site name, Advanced collapsed, "Base folder".
+
 ## 0.2.32
 - **One side panel for Requests, Mocks and Transfer.** The same top row everywhere: search, Collapse all, **+** (New), ⇅ (Import / Export) and hide. Folders, rows, counts, ⋯ menus and drag and drop look and behave the same.
 - **Mocks panel.** The three special rows are gone: the tree shows only your folders, mocks and routes (plus an Overview row). **+** offers New mock, From a sample response, From a collection, From a WSDL, New folder, the sample ERP and Mocks on the network. A mock can now be collapsed even while selected. Search filters mocks and routes. **Import / Export** moves mocks as a JSON file (access keys and sharing are never exported), for everything, one folder or one mock.
