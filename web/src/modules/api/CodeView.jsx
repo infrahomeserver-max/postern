@@ -4,7 +4,7 @@ import { CHUNK, MAX_MATCHES, indentOf, colour, withMarks, findBlocks, findAll } 
 
 /** Response text with find (Ctrl+F while the pointer or focus is in it) and, for pretty-printed JSON or XML, blocks that fold:
  *  an arrow at the start of a block, a clickable guide line for each level, and "…N lines" on a folded block. */
-export default function CodeView({ text, kind, fold, cmd }) {
+export default function CodeView({ text, kind, fold, cmd, wrap = true }) {
   const lines = useMemo(() => String(text ?? '').split('\n'), [text]);
   const rest = useMemo(() => lines.map((l) => (fold ? l.slice(indentOf(l)) : l)), [lines, fold]);
   const ind = useMemo(() => lines.map((l) => (fold ? indentOf(l) : 0)), [lines, fold]);
@@ -57,7 +57,7 @@ export default function CodeView({ text, kind, fold, cmd }) {
         <button className="icon-btn" onClick={() => go(cur + 1)} disabled={!matches.length} title="Next (Enter)" aria-label="Next match" data-testid="find-next">▼</button>
         <button className="icon-btn" onClick={() => setFindOpen(false)} title="Close (Esc)" aria-label="Close find" data-testid="find-close"><Icon n="x" s={13} /></button>
       </div>}
-      <div className="cv-body" tabIndex={0} aria-label="Response body" style={{ overflow: 'auto', flex: 1, minHeight: 0 }}>
+      <div className={'cv-body' + (wrap ? '' : ' cv-nowrap')} tabIndex={0} aria-label="Response body" style={{ overflow: 'auto', flex: 1, minHeight: 0 }}>
         {rows.map(({ i, b, folded, guides }) => {
           const segs = withMarks(colour(rest[i], kind), byLine.get(i) || []);
           const pieces = []; let pos = 0;

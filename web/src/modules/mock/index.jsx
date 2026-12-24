@@ -1,7 +1,7 @@
 import { MockNetBadge, useNet } from '../../net.jsx';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { api, useDocs, fmtBytes } from '../../api.js';
-import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
+import { api, useDocs, fmtBytes, download } from '../../api.js';
+import { Icon, Modal, useToast, Spinner, useSidePanel, SideResizer, SideRestore } from '../../ui.jsx';
 import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
@@ -372,7 +372,7 @@ function MockHome({ mocks, toast, onOpen, onBlank, onCollection, onWsdl, onSampl
         <section aria-label="More" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <b>More</b>
           <div className="mh-grid">
-            <button className="mh-card mh-make" data-testid="mock-more-samples" onClick={() => onOpen('__samples')}><span className="row" style={{ gap: 8 }}><Icon n="box" s={16} c="var(--accent2)" /><b>Workday-Mock ERP</b></span><span className="muted" style={{ fontSize: 12, textAlign: 'left' }}>Ready-made dummy data over REST and SOAP.</span></button>
+            <button className="mh-card mh-make" data-testid="mock-more-samples" onClick={() => onOpen('__samples')}><span className="row" style={{ gap: 8 }}><Icon n="box" s={16} c="var(--accent2)" /><b>Sample ERP</b></span><span className="muted" style={{ fontSize: 12, textAlign: 'left' }}>Ready-made dummy data over REST and SOAP.</span></button>
             <button className="mh-card mh-make" data-testid="mock-more-network" onClick={() => onOpen('__network')}><span className="row" style={{ gap: 8 }}><Icon n="globe" s={16} c="var(--accent2)" /><b>On the network</b></span><span className="muted" style={{ fontSize: 12, textAlign: 'left' }}>Mocks shared by other machines.</span></button>
           </div>
         </section>
@@ -385,9 +385,8 @@ export default function MockModule({ active }) {
   const lsn = (k, d, lo, hi) => { try { const v = Number(localStorage.getItem(k)); return v >= lo && v <= hi ? v : d; } catch { return d; } };
   const [logOpen, setLogOpen] = useState(() => { try { return localStorage.getItem('dh.fold.log') !== '0'; } catch { return true; } });
   const toggleLog = () => setLogOpen((o) => { try { localStorage.setItem('dh.fold.log', o ? '0' : '1'); } catch { /* ignore */ } return !o; });
-  const [split, setSplit] = useState(() => lsn('mockSplit', 62, 20, 85)); const [sideW, setSideW] = useState(() => lsn('mockSideW', 300, 180, 640)); const rightBox = useRef();
+  const [split, setSplit] = useState(() => lsn('mockSplit', 62, 20, 85)); const panel = useSidePanel('mock', 290, active); const rightBox = useRef();
   const dragY = (e) => { e.preventDefault(); const r = rightBox.current.getBoundingClientRect(); let v = split; const mv = (ev) => { v = Math.round(Math.min(85, Math.max(20, ((ev.clientY - r.top) / r.height) * 100))); setSplit(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-y'); try { localStorage.setItem('mockSplit', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-y'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
-  const dragX = (e) => { e.preventDefault(); const x0 = e.clientX, w0 = sideW; let v = w0; const mv = (ev) => { v = Math.round(Math.min(640, Math.max(180, w0 + ev.clientX - x0))); setSideW(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-x'); try { localStorage.setItem('mockSideW', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-x'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
   const [renId, setRenId] = useState(null); const [sel, setSel] = useState(null); const [rsel, setRsel] = useState(null); const [pick, setPick] = useState(false); const [smp, setSmp] = useState(false); const [wsdl, setWsdl] = useState(false);
   const mock = mocks.items?.find(m => m.id === sel) || null;
   // Clicking Mocks in the sidebar always lands on the overview, also when a mock was open before.
@@ -402,8 +401,6 @@ export default function MockModule({ active }) {
   const route = mock?.routes?.find(r => r.id === rsel);
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
   const addRoute = (m0 = mock) => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...m0, routes: [...(m0.routes || []), r] }); if (m0.id !== sel) { wantRoute.current = r.id; setSel(m0.id); } else setRsel(r.id); };
-  const [treeOpen, setTreeOpen] = useState(() => { try { return localStorage.getItem('dh.fold.mocktree') !== '0'; } catch { return true; } });
-  const toggleTree = () => setTreeOpen((o) => { try { localStorage.setItem('dh.fold.mocktree', o ? '0' : '1'); } catch { /* ignore */ } return !o; });
   const openMock = (id) => { wantRoute.current = null; setSel(id); };
   const openRoute = (mid, rid) => { if (mid === sel) setRsel(rid); else { wantRoute.current = rid; setSel(mid); } };
   const deleteMock = async (m) => { if (await dlg.confirm('Delete mock server?', `“${m.name}” and its URL will stop working.`)) { await mocks.remove(m.id); if (sel === m.id) setSel(null); } };
@@ -413,6 +410,24 @@ export default function MockModule({ active }) {
     if (same) { toast(`“${dst.name}” already has ${r.method} ${r.path}`); return; }
     const to = [...(dst.routes || [])]; const at = beforeId ? to.findIndex((x) => x.id === beforeId) : -1; if (at >= 0) to.splice(at, 0, r); else to.push(r);
     try { await mocks.save({ ...dst, routes: to }, { immediate: true }); await mocks.save({ ...src, routes: src.routes.filter((x) => x.id !== routeId) }, { immediate: true }); wantRoute.current = r.id; setSel(toId); setRsel(r.id); toast(`Moved to “${dst.name}”`); } catch (e) { toast(String(e.message || e)); mocks.setItems((p) => p); }
+  };
+  const exportMocks = (items, label) => {
+    const list = (Array.isArray(items) ? items : mocks.items || []).map(({ key, keys, publicPath, shared, reach, ...m }) => m); // access keys and sharing are never exported
+    if (!list.length) { toast('No mocks to export'); return; }
+    download(`postern-mocks${label ? '-' + String(label).replace(/[^\w.-]+/g, '_') : ''}.json`, JSON.stringify({ postern: 'mocks', note: 'Access keys and sharing settings are not exported', mocks: list }, null, 2)); toast(`Exported ${list.length} mock${list.length === 1 ? '' : 's'}`, 'success');
+  };
+  const importMocks = async () => {
+    const f = await pickFile('.json'); if (!f) return;
+    try {
+      const j = JSON.parse(await f.text()); const items = Array.isArray(j) ? j : j.mocks; if (!Array.isArray(items) || !items.length || !items.every((m) => m && Array.isArray(m.routes))) throw new Error('That file has no mock servers');
+      const names = new Set((mocks.items || []).map((m) => m.name));
+      for (const m0 of items) { const { key, keys, publicPath, shared, reach, ...m } = m0; let name = m.name || 'Imported mock'; if (names.has(name)) name += ' (imported)'; names.add(name); await mocks.save({ ...m, id: newId(), name, enabled: true, requireKey: false }, { immediate: true }); }
+      toast(`Imported ${items.length} mock${items.length === 1 ? '' : 's'}`, 'success');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const actions = {
+    newMock: async () => { const n = (await dlg.prompt('New mock server', '', 'My API mock'))?.trim(); if (n) create(n); },
+    fromSample: () => setSmp(true), fromCollection: () => setPick(true), fromWsdl: () => setWsdl(true), samples: () => setSel('__samples'), network: () => setSel('__network'), importMocks, exportMocks,
   };
   const [shInfo, setShInfo] = useState(null);
   useEffect(() => { if (!mock?.id || !active) return undefined; let live = true; const load = () => api('/public/info').then((i) => live && setShInfo(i)).catch(() => {}); load(); const t = setInterval(load, 4000); return () => { live = false; clearInterval(t); }; }, [mock?.id, mock?.reach, mock?.publicPath, active]); // eslint-disable-line
@@ -425,16 +440,12 @@ export default function MockModule({ active }) {
   return (
     <>
       <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: 'stretch' }}>
-      {treeOpen ? <div className="col mock-side" data-tour="mock-picker" style={{ width: sideW, flex: 'none', borderRight: '1px solid var(--line)', minHeight: 0 }}>
-        <MockTree mocks={mocks.items} sel={sel} rsel={rsel} onHome={() => openMock(null)} onSpecial={openMock} onOpenMock={openMock} onOpenRoute={openRoute} saveMock={save} deleteMock={deleteMock} moveRoute={moveRoute} addRoute={addRoute} dlg={dlg} toast={toast}
-          newMenu={<><Pop label="New" icon="plus" tour="mock-new" right>
-            <button role="menuitem" className="mi" onClick={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }}><Icon n="plus" s={13} />Blank mock…</button>
-            <button role="menuitem" className="mi" onClick={() => setPick(true)}><Icon n="box" s={13} />From a collection…</button>
-            <button role="menuitem" className="mi" onClick={() => setWsdl(true)}><Icon n="code" s={13} />From a WSDL (SOAP)…</button>
-            <button role="menuitem" className="mi" onClick={() => setSmp(true)} title="Fake data with the structure of a real JSON/XML response"><Icon n="shield" s={13} />From a sample response…</button>
-          </Pop><button className="icon-btn" onClick={toggleTree} data-testid="tree-fold" aria-label="Fold the mocks panel" title="Fold this panel"><Icon n="chevl" s={14} /></button></>} />
-      </div> : <div className="col mock-side-folded" style={{ width: 34, flex: 'none', borderRight: '1px solid var(--line)', alignItems: 'center', paddingTop: 8 }}><button className="icon-btn" onClick={toggleTree} data-testid="tree-unfold" aria-label="Open the mocks panel" title="Open the mocks panel"><Icon n="chev" s={14} /></button></div>}
-      {treeOpen && <div className="side-resizer" onMouseDown={dragX} onDoubleClick={() => { setSideW(300); try { localStorage.removeItem('mockSideW'); } catch { /* ignore */ } }} role="separator" aria-orientation="vertical" aria-label="Resize the mocks panel" title="Drag to resize" />}
+      {panel.collapsed ? <SideRestore p={panel} /> : <>
+        <aside className="side" aria-label="Mocks" data-tour="mock-picker" style={{ width: panel.w }}>
+          <MockTree mocks={mocks.items} sel={sel} rsel={rsel} onHome={() => openMock(null)} onOpenMock={openMock} onOpenRoute={openRoute} saveMock={save} deleteMock={deleteMock} moveRoute={moveRoute} addRoute={addRoute} dlg={dlg} toast={toast} panel={panel} actions={actions} />
+        </aside>
+        <SideResizer p={panel} />
+      </>}
       <div className="col grow" style={{ minWidth: 0 }}>
       {sel === '__samples' ? <Samples /> : sel === '__network' ? <OnNetwork toast={toast} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
         <div className="col grow" style={{ minWidth: 0 }}>

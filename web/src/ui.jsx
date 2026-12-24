@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 
 const P = {
+  dots: 'M5 12h.01M12 12h.01M19 12h.01', sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6', filter: 'M4 5h16l-6 8v6l-4-2v-4z', wrap: 'M4 6h16M4 12h13a3 3 0 010 6h-4M15 16l-2 2 2 2M4 18h5', table: 'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14', swap: 'M7 4v13M3 13l4 4 4-4M17 20V7M13 11l4-4 4 4',
   api: 'M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4',
   transfer: 'M7 20V5M3 9l4-4 4 4M17 4v15M13 15l4 4 4-4',
   mock: 'M6 20V10a6 6 0 0112 0v10l-2.5-2-2 2L12 18l-1.5 2-2-2zM10 11h.01M14 11h.01',

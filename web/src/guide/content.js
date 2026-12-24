@@ -6,8 +6,8 @@ export const TOUR = [
   { target: 'home', title: 'The Postern logo is Home', text: 'Click it any time to come back to the start page: your parts, the mock server switch and recent requests.' },
   { go: 'api', target: 'nav-api', title: 'Requests', text: 'Send REST and SOAP requests here, keep them in collections, and use environments for things that change, such as the server address or a token.' },
   { go: 'mock', target: 'nav-mock', title: 'Mocks', text: 'A mock is a stand-in server that answers like the real one. You can share it with your team when you need to.' },
-  { target: 'mock-new', title: 'Make a mock', text: 'New offers a blank mock, one made from a collection, a WSDL, or a sample response with the private data replaced by fake values.' },
-  { target: 'mock-picker', title: 'Your mocks', text: 'This panel lists your folders, mocks and their routes, the sample ERP and the mocks other people share on your network. Drag a mock into a folder, or a route onto another mock.' },
+  { target: 'mock-new', title: 'Make a mock', text: 'The + button offers a blank mock, one made from a collection, a WSDL, or a sample response with the private data replaced by fake values.' },
+  { target: 'mock-picker', title: 'Your mocks', text: 'This panel lists your folders, mocks and their routes, Drag a mock into a folder, or a route onto another mock.' },
   { go: 'sftp', target: 'nav-sftp', title: 'Transfer', text: 'Browse and move files over SFTP. Save servers as sites; Postern remembers each server\'s key, so a changed server is flagged.' },
   { target: 'nav-guide', title: 'Help is always here', text: 'The Guide has searchable help pages and walkthroughs that point at the real buttons, like this tour. You can replay this tour from there.' },
   { go: 'home', target: 'home-mock', title: 'The mock server switch', text: 'The most that Postern will share: Nobody, This computer only, My network or Internet. It starts at Nobody every time, so nothing is shared until you choose.' },
@@ -28,7 +28,7 @@ export const WALKTHROUGHS = [
     { target: 'req-url', title: 'Use its values', text: 'Write {{baseUrl}} (any variable name) in the address. Postern fills it in when you send.' },
   ] },
   { id: 'sample-mock', group: 'Mocks', title: 'Make a mock from a sample response', time: '3 min', steps: [
-    { go: 'mock', target: 'mock-new', click: true, title: 'Open the New menu', text: 'Click New, then choose "From a sample response…".' },
+    { go: 'mock', target: 'mock-new', click: true, title: 'Open the New menu', text: 'Click +, then choose "From a sample response…".' },
     { title: 'Paste a real response', text: 'Paste a JSON or XML response and press "Review fields". Each field shows what it becomes (name, email, amount, date…). Change any type, pick how many records you want, then create the mock. A list becomes as many records as you ask for. You can also press "Mock this response" under any response in Requests.' },
     { target: 'mock-copy', click: true, title: 'Copy its address', text: 'Click Copy on a route: the full address, a cURL command, a mock:// address, or open it straight in Requests.' },
     { target: 'mock-log', title: 'Watch the calls', text: 'Each call shows up in the request log as it arrives.' },
@@ -60,7 +60,7 @@ export const WALKTHROUGHS = [
     { go: 'sharing', target: 'net-test', title: 'Test the address', text: 'Click "Test my address", then send the person the address and their key.' },
   ] },
   { id: 'sample-erp', group: 'Mocks', title: 'Try the sample ERP', time: '3 min', steps: [
-    { go: 'mock', target: 'mock-picker', title: 'Open the sample', text: 'In this panel, click Workday-Mock ERP.' },
+    { go: 'mock', target: 'mock-new', click: true, title: 'Open the sample', text: 'Click +, then choose “Sample ERP (dummy data)…”.' },
     { target: 'sample-add', click: true, title: 'Add it to your workspace', text: 'Click "Add to my workspace". Two collections and an environment are added to Requests.' },
     { go: 'api', target: 'req-env|nav-api', title: 'It is ready in Requests', text: 'The environment is already selected. Run "Get token", then any extractor. Add simulate=500 or latency=2000 to the address to rehearse failures.' },
   ] },

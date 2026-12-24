@@ -2,6 +2,7 @@ import { useState, useMemo, memo, useEffect } from 'react';
 import { Icon, useContextMenu, useDebounced, SideResizer, SideRestore } from '../../ui.jsx';
 import { countRequests } from './engine.js';
 import { fmtDate } from '../../api.js';
+import PanelBar from '../../panelbar.jsx';
 
 const kindOk = (it, f) => f === 'all' || (f === 'soap') === !!it.soap;
 const matches = (it, q, f = 'all') => it.type === 'folder' ? it.items.some(c => matches(c, q, f)) || (f === 'all' && it.name.toLowerCase().includes(q)) : kindOk(it, f) && (it.name + ' ' + it.url + ' ' + it.method + (it.soap ? ' soap ' + it.soap.operation : '')).toLowerCase().includes(q);
@@ -71,17 +72,12 @@ export default function Sidebar({ collections, history, envs, activeEnvId, activ
   if (panel.collapsed) return <SideRestore p={panel} />;
   return (<>
     <aside className="side" aria-label="Collections" style={{ width: panel.w }}>
-      <div className="row" style={{ padding: 8, gap: 6 }}>
-        <div className="grow row" style={{ position: 'relative' }}><span style={{ position: 'absolute', left: 8, color: 'var(--muted)' }}><Icon n="search" s={13} /></span>
-          <input style={{ width: '100%', paddingLeft: 28 }} placeholder="Search requests" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" /></div>
-        <button className="icon-btn" title="Collapse all folders" aria-label="Collapse all" onClick={() => setOpen(new Set())}><Icon n="collapse" /></button>
-        <button className="icon-btn" title="New collection" onClick={() => act('newColl')}><Icon n="plus" /></button>
-        <button className="icon-btn" title="Import" onClick={() => act('import')}><Icon n="upload" /></button>
-        <button className="icon-btn" title="Hide side panel (Ctrl+B)" aria-label="Hide side panel" onClick={panel.toggle}><Icon n="panel" /></button>
-      </div>
+      <PanelBar search={search} setSearch={setSearch} placeholder="Search requests" onCollapse={() => setOpen(new Set())} onHide={panel.toggle}
+        plus={[{ label: 'New collection', icon: 'box', run: () => act('newColl') }, { label: 'New environment', icon: 'sliders', run: () => act('newEnv') }]}
+        more={[{ label: 'Import…', icon: 'upload', run: () => act('import') }]} />
       <div className="tabs" role="tablist">
         <button role="tab" title="Collections" className={'tab' + (view === 'collections' ? ' active' : '')} onClick={() => setView('collections')}><Icon n="box" s={13} /><span className="tl">Collections</span></button>
-        <button role="tab" title="Environments" className={'tab' + (view === 'environments' ? ' active' : '')} onClick={() => setView('environments')}><Icon n="globe" s={13} /><span className="tl">Environments</span></button>
+        <button role="tab" title="Environments" className={'tab' + (view === 'environments' ? ' active' : '')} onClick={() => setView('environments')}><Icon n="sliders" s={13} /><span className="tl">Environments</span></button>
         <button role="tab" title="History" className={'tab' + (view === 'history' ? ' active' : '')} onClick={() => setView('history')}><Icon n="hist" s={13} /><span className="tl">History</span></button>
       </div>
       <div className="col" style={{ flex: 1, overflow: 'auto', padding: 6 }}>

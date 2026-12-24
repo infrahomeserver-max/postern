@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.32
+- **One side panel for Requests, Mocks and Transfer.** The same top row everywhere: search, Collapse all, **+** (New), ⇅ (Import / Export) and hide. Folders, rows, counts, ⋯ menus and drag and drop look and behave the same.
+- **Mocks panel.** The three special rows are gone: the tree shows only your folders, mocks and routes (plus an Overview row). **+** offers New mock, From a sample response, From a collection, From a WSDL, New folder, the sample ERP and Mocks on the network. A mock can now be collapsed even while selected. Search filters mocks and routes. **Import / Export** moves mocks as a JSON file (access keys and sharing are never exported), for everything, one folder or one mock.
+- **Sample ERP.** Renamed from the product name it imitated. Adding it again refreshes your copy instead of creating duplicates; the page offers Open Requests and Reset my copy. The collection and WSDL downloads sit under "Use outside Postern". Copies you already have keep working and are updated in place.
+- **Requests.** The Environments tab has a clearer icon, and tab labels stay visible in narrower panels.
+- **Transfer.** Sites can be put in folders (drag a site onto a folder, rename and delete from the folder's ⋯ menu). Search, Collapse all, and a Quick connect section that folds. Rows show the protocol (SFTP, FTP, FTPS).
+- **Response viewer.** Wrap lines on/off, a filter box (JSON path such as `$.data[*].id`, or XPath for XML), a Table view for JSON arrays, and the last 5 responses of a request to compare (kept in memory only).
+
 ## 0.2.31
 - **Releases.** The macOS Apple-silicon desktop build is back on the `macos-latest` runner (`macos-14` is not available to this account, which made the 0.2.30 release fail). No change to the app.
 

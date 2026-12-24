@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../ui.jsx';
+import PanelBar from '../../panelbar.jsx';
 
 export const FOLDER_ICONS = ['folder', 'box', 'db', 'globe', 'server', 'api', 'lock', 'mock', 'shield', 'pulse', 'term', 'transfer'];
 const LS = 'dh.mockTree';
@@ -9,21 +10,24 @@ const hasType = (e, t) => [...(e.dataTransfer?.types || [])].includes(t);
 
 /** The Mocks side panel: folders, the mocks in them and the routes of each mock. Folders are kept on the mocks themselves (`folder`, `folderIcon`),
  *  so they travel with backups. Empty folders live in this browser only until a mock is put in them. */
-export default function MockTree({ mocks, sel, rsel, onHome, onSpecial, onOpenMock, onOpenRoute, saveMock, deleteMock, moveRoute, addRoute, dlg, toast, newMenu }) {
+export default function MockTree({ mocks, sel, rsel, onHome, onOpenMock, onOpenRoute, saveMock, deleteMock, moveRoute, addRoute, dlg, toast, panel, actions }) {
   const [meta, setMeta] = useState(load); const [menu, setMenu] = useState(null); const [over, setOver] = useState(''); const [ren, setRen] = useState('');
-  const dragging = useRef(null);
+  const dragging = useRef(null); const [search, setSearch] = useState(''); const q = search.trim().toLowerCase();
   const persist = (next) => { setMeta(next); try { localStorage.setItem(LS, JSON.stringify(next)); } catch { /* ignore */ } };
   const isOpen = (k, d = true) => (meta.open[k] === undefined ? d : !!meta.open[k]);
   const flip = (k, d = true) => persist({ ...meta, open: { ...meta.open, [k]: !isOpen(k, d) } });
-  const list = mocks || [];
+  const all = mocks || [];
+  const list = q ? all.filter((m) => (m.name + ' ' + (m.folder || '') + ' ' + (m.routes || []).map((r) => (r.name || '') + ' ' + r.path + ' ' + (r.soapOperation || '')).join(' ')).toLowerCase().includes(q)) : all;
   const folders = useMemo(() => {
     const m = new Map(); for (const f of meta.folders) m.set(f.name, f.icon || 'folder');
-    for (const x of list) if (x.folder) m.set(x.folder, x.folderIcon || m.get(x.folder) || 'folder');
-    return [...m.entries()].map(([name, icon]) => ({ name, icon })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [list, meta.folders]);
+    for (const x of all) if (x.folder) m.set(x.folder, x.folderIcon || m.get(x.folder) || 'folder');
+    return [...m.entries()].map(([name, icon]) => ({ name, icon })).filter((f) => !q || list.some((x) => x.folder === f.name)).sort((a, b) => a.name.localeCompare(b.name));
+  }, [all, list, q, meta.folders]);
   useEffect(() => { if (!menu) return undefined; const h = (e) => { if (!e.target.closest?.('.tree-menu')) setMenu(null); }; const k = (e) => { if (e.key === 'Escape') setMenu(null); }; addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); }; }, [menu]);
   // the folder and the mock of the open route stay open
-  const selMock = list.find((m) => m.id === sel);
+  const selMock = all.find((m) => m.id === sel);
+  useEffect(() => { if (!selMock) return; const o = { ...meta.open, ['m:' + selMock.id]: true }; if (selMock.folder) o['f:' + selMock.folder] = true; persist({ ...meta, open: o }); }, [sel]); // eslint-disable-line
+  const collapseAll = () => persist({ ...meta, open: Object.fromEntries([...folders.map((f) => ['f:' + f.name, false]), ...all.map((m) => ['m:' + m.id, false])]) });
 
   const setFolder = (m, name, icon) => { if ((m.folder || '') === (name || '') && !icon) return; saveMock({ ...m, folder: name || '', folderIcon: name ? (icon ?? folders.find((f) => f.name === name)?.icon ?? '') : '' }, { immediate: true }); };
   const newFolder = async (forMock) => {
@@ -72,14 +76,14 @@ export default function MockTree({ mocks, sel, rsel, onHome, onSpecial, onOpenMo
       </div>);
   };
   const mockRow = (m) => {
-    const k = 'm:' + m.id; const openR = isOpen(k, false) || sel === m.id; const on = m.enabled !== false;
+    const k = 'm:' + m.id; const openR = q ? true : isOpen(k, false); const on = m.enabled !== false;
     return (
       <div key={m.id}>
         <div className={'tree-item mt-mock' + (sel === m.id ? ' active' : '') + (over === 'm:' + m.id ? ' drop' : '')} draggable data-testid="tree-mock"
           onDragStart={(e) => { e.dataTransfer.setData(T_MOCK, m.id); e.dataTransfer.effectAllowed = 'move'; dragging.current = 'mock'; }} onDragEnd={() => setOver('')}
           onDragOver={(e) => allow(e, T_ROUTE, 'm:' + m.id)} onDragLeave={() => setOver('')} onDrop={(e) => dropOnMock(e, m)} onClick={() => onOpenMock(m.id)}>
           <button type="button" className="tree-arrow" aria-label={openR ? 'Hide routes' : 'Show routes'} aria-expanded={openR} onClick={(e) => { e.stopPropagation(); flip(k, false); }}>{openR ? '▾' : '▸'}</button>
-          <span className="dot" style={{ background: on ? 'var(--ok)' : 'var(--muted)' }} title={on ? 'Running' : 'Paused'} />
+          <span title={on ? 'Running' : 'Paused'} style={{ display: 'flex' }}><Icon n="server" s={14} c={on ? 'var(--ok)' : 'var(--muted)'} /></span>
           <span className="grow ellipsis" style={{ minWidth: 0 }} title={m.name}>{m.name}</span>
           <span className="muted" style={{ fontSize: 10.5 }}>{m.routes?.length || 0}</span>
           <button type="button" className="icon-btn tree-more" aria-label={'Menu for ' + m.name} data-testid="tree-mock-menu" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ kind: 'mock', id: m.id, x: r.left, y: r.bottom + 2 }); }}>⋯</button>
@@ -92,14 +96,14 @@ export default function MockTree({ mocks, sel, rsel, onHome, onSpecial, onOpenMo
   const menuMock = menu?.kind === 'mock' ? list.find((m) => m.id === menu.id) : null; const menuFolder = menu?.kind === 'folder' ? folders.find((f) => f.name === menu.id) : null;
   return (
     <div className="mock-tree col" data-testid="mock-tree" style={{ minHeight: 0, flex: 1 }}>
-      <div className="row mt-head"><b className="grow">Mocks</b>{newMenu}</div>
+      <PanelBar search={search} setSearch={setSearch} placeholder="Search mocks" plus-tour="mock-new" onCollapse={collapseAll} onHide={panel.toggle}
+        plus={[{ label: 'New mock', icon: 'plus', run: actions.newMock }, { label: 'From a sample response…', icon: 'shield', run: actions.fromSample }, { label: 'From a collection…', icon: 'box', run: actions.fromCollection }, { label: 'From a WSDL (SOAP)…', icon: 'code', run: actions.fromWsdl }, '-',
+          { label: 'New folder', icon: 'folder', run: () => newFolder(null) }, '-', { label: 'Sample ERP (dummy data)…', icon: 'box', run: actions.samples }, { label: 'Mocks on the network…', icon: 'globe', run: actions.network }]}
+        more={[{ label: 'Import mocks…', icon: 'upload', run: actions.importMocks }, { label: 'Export all mocks', icon: 'download', run: actions.exportMocks, disabled: !all.length }]} />
       <div className="mt-scroll" style={{ overflow: 'auto', flex: 1, padding: '0 6px 8px' }}>
-        <div className={'tree-item' + (!sel ? ' active' : '')} onClick={onHome} data-testid="tree-home"><Icon n="server" s={14} c="var(--accent2)" /><span className="grow">All mock servers</span></div>
-        <div className={'tree-item' + (sel === '__samples' ? ' active' : '')} onClick={() => onSpecial('__samples')} data-testid="tree-samples"><Icon n="box" s={14} c="var(--accent2)" /><span className="grow">Workday-Mock ERP</span><span className="muted" style={{ fontSize: 10.5 }}>REST · SOAP</span></div>
-        <div className={'tree-item' + (sel === '__network' ? ' active' : '')} onClick={() => onSpecial('__network')} data-testid="tree-network"><Icon n="globe" s={14} c="var(--accent2)" /><span className="grow">On the network</span></div>
-        <div className="mt-sep" />
+        <div className={'tree-item' + (!sel ? ' active' : '')} onClick={onHome} data-testid="tree-home" title="Overview of all mock servers"><Icon n="home" s={14} c="var(--accent2)" /><b className="grow">Overview</b><span className="muted" style={{ fontSize: 10.5 }}>{all.length}</span></div>
         {mocks === null && <div className="skeleton" style={{ height: 40, margin: 4 }} />}
-        {folders.map((f) => { const k = 'f:' + f.name; const open = isOpen(k) || selMock?.folder === f.name; const inside = list.filter((m) => m.folder === f.name); return (
+        {folders.map((f) => { const k = 'f:' + f.name; const open = q ? true : isOpen(k); const inside = list.filter((m) => m.folder === f.name); return (
           <div key={f.name} data-testid="tree-folder">
             <div className={'tree-item mt-folder' + (over === 'f:' + f.name ? ' drop' : '')} onClick={() => flip(k)} onDragOver={(e) => allow(e, T_MOCK, 'f:' + f.name)} onDragLeave={() => setOver('')} onDrop={(e) => dropOnFolder(e, f.name)}
               onContextMenu={(e) => { e.preventDefault(); setMenu({ kind: 'folder', id: f.name, x: e.clientX, y: e.clientY }); }}>
@@ -111,12 +115,12 @@ export default function MockTree({ mocks, sel, rsel, onHome, onSpecial, onOpenMo
           </div>); })}
         {folders.length > 0 && <div className={'tree-item mt-folder' + (over === 'f:' ? ' drop' : '')} onDragOver={(e) => allow(e, T_MOCK, 'f:')} onDragLeave={() => setOver('')} onDrop={(e) => dropOnFolder(e, '')}><span style={{ width: 14 }} /><Icon n="mock" s={14} c="var(--muted)" /><span className="grow muted">No folder</span><span className="muted" style={{ fontSize: 10.5 }}>{rootMocks.length}</span></div>}
         <div className={folders.length ? 'mt-children' : ''}>{rootMocks.map(mockRow)}</div>
-        {mocks && !list.length && <div className="muted" style={{ padding: '8px 10px', fontSize: 12 }}>No mocks yet. Use New.</div>}
-        <button type="button" className="tree-add" data-testid="tree-new-folder" style={{ marginTop: 6 }} onClick={() => newFolder(null)}><Icon n="folder" s={12} />New folder</button>
+        {mocks && !list.length && <div className="muted" style={{ padding: '8px 10px', fontSize: 12 }}>{q ? 'No match.' : 'No mocks yet. Use + above.'}</div>}
       </div>
       {menu && <div className="tree-menu" role="menu" style={{ left: Math.min(menu.x, innerWidth - 230), top: Math.min(menu.y, innerHeight - 330) }}>
         {menuFolder && <>
           <button role="menuitem" className="mi" onClick={() => { setMenu(null); renameFolder(menuFolder); }}><Icon n="edit" s={13} />Rename folder…</button>
+          <button role="menuitem" className="mi" onClick={() => { setMenu(null); actions.exportMocks(all.filter((m) => m.folder === menuFolder.name), menuFolder.name); }}><Icon n="download" s={13} />Export this folder</button>
           <div className="muted" style={{ fontSize: 11, padding: '6px 10px 2px' }}>Icon</div>
           <div className="tree-icons">{FOLDER_ICONS.map((ic) => <button key={ic} type="button" className={'icon-btn' + (menuFolder.icon === ic ? ' on' : '')} aria-label={'Icon ' + ic} onClick={() => { iconFolder(menuFolder, ic); setMenu(null); }}><Icon n={ic} s={15} /></button>)}</div>
           <div className="mpop-sep" />
@@ -127,6 +131,7 @@ export default function MockTree({ mocks, sel, rsel, onHome, onSpecial, onOpenMo
           {folders.map((f) => <button key={f.name} role="menuitem" className={'mi' + (menuMock.folder === f.name ? ' on' : '')} onClick={() => { setMenu(null); setFolder(menuMock, f.name); }}><Icon n={f.icon} s={13} />{f.name}</button>)}
           <button role="menuitem" className="mi" onClick={() => { setMenu(null); newFolder(menuMock); }}><Icon n="plus" s={13} />New folder…</button>
           {menuMock.folder && <button role="menuitem" className="mi" onClick={() => { setMenu(null); setFolder(menuMock, ''); }}><Icon n="x" s={13} />Take out of folder</button>}
+          <button role="menuitem" className="mi" onClick={() => { setMenu(null); actions.exportMocks([menuMock], menuMock.name); }}><Icon n="download" s={13} />Export this mock</button>
           <div className="mpop-sep" />
           <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={() => { setMenu(null); deleteMock(menuMock); }}><Icon n="trash" s={13} />Delete this mock</button>
         </>}

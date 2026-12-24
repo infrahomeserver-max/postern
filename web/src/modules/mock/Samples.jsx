@@ -12,24 +12,27 @@ const ENDPOINTS = [
   ['Fixed assets', 'assets · asset-depreciation', 'Register with NBV, and monthly depreciation'],
 ];
 
+const REST_NAME = 'Sample ERP (REST + reports)', SOAP_NAME = 'Sample ERP (SOAP)', ENV_NAME = 'Sample ERP';
 let lastDone = null; // kept at module level: the list of what was added survives this view being rebuilt
 export default function Samples() {
   const toast = useToast(); const cols = useDocs('collection'); const envs = useDocs('environment');
   const [busy, setBusy] = useState(false); const [done, setDoneState] = useState(lastDone); const setDone = (v) => { lastDone = v; setDoneState(v); };
   const copy = (t) => copyWithToast(t, toast);
+  const present = !!(cols.items || []).some((c) => c.name === REST_NAME || c.name === 'Workday-Mock ERP (REST + reports)');
+  const goRequests = () => dispatchEvent(new CustomEvent('postern:goto', { detail: 'api' }));
   const setup = async () => {
     setBusy(true);
     try {
       const { fromCollectionJson, envFromJson, importText } = await import('../api/convert.js');
       const get = async (u, text) => { const r = await fetch(u); if (!r.ok) throw new Error('Could not load ' + u); return text ? r.text() : r.json(); };
       const rest = fromCollectionJson(await get(`${ROOT}/export/collection.json?soap=0`));
-      rest.name = 'Workday-Mock ERP (REST + reports)';
+      rest.name = REST_NAME; const old = (cols.items || []).find((c) => c.name === REST_NAME || c.name === 'Workday-Mock ERP (REST + reports)'); if (old) rest.id = old.id; // adding again refreshes your copy instead of duplicating it
       const wsdlUrl = `${ROOT}/ccx/service/dummy/Financial_Management/v1`;
       const soap = (await importText(await get(wsdlUrl, true), { baseUrl: wsdlUrl })).data;
-      soap.name = 'Workday-Mock ERP (SOAP)';
+      soap.name = SOAP_NAME; const oldS = (cols.items || []).find((c) => c.name === SOAP_NAME || c.name === 'Workday-Mock ERP (SOAP)'); if (oldS) soap.id = oldS.id;
       const withAuth = (items) => items.forEach(it => { if (it.type === 'folder') withAuth(it.items); else it.auth = { ...(it.auth || {}), type: 'basic', basic: { username: '{{clientId}}', password: '{{clientSecret}}' } }; });
       withAuth(soap.items);
-      const env = envFromJson(await get(`${ROOT}/export/environment.json`));
+      const env = envFromJson(await get(`${ROOT}/export/environment.json`)); env.name = ENV_NAME; const oldE = (envs.items || []).find((e) => e.name === ENV_NAME || e.name === 'Workday-Mock ERP'); if (oldE) env.id = oldE.id;
       await cols.save(rest, { immediate: true }); await cols.save(soap, { immediate: true }); await envs.save(env, { immediate: true }); docsChanged('collection'); docsChanged('environment');
       try { localStorage.setItem('dh.env', env.id); const m = JSON.parse(localStorage.getItem('dh.envByColl') || '{}'); m[rest.id] = env.id; m[soap.id] = env.id; localStorage.setItem('dh.envByColl', JSON.stringify(m)); } catch { /* private mode */ } dispatchEvent(new CustomEvent('postern:env-chosen', { detail: env.id })); // pick it so {{baseUrl}} etc. resolve straight away
       setDone({ cols: [rest.name, soap.name], env: env.name });
@@ -39,19 +42,25 @@ export default function Samples() {
   return (
     <div className="grow" style={{ overflow: 'auto', padding: 24 }}>
       <div style={{ maxWidth: 760, margin: '0 auto' }}>
-        <h2 style={{ margin: '0 0 4px' }}>Workday-Mock ERP</h2>
-        <p className="muted" style={{ marginTop: 0 }}>A ready-made test server with <b>generated dummy data</b> (no real data, not Workday) for building and testing extractors: REST, report (RaaS-style) and SOAP, each with optional pagination.</p>
-        <div className="row" style={{ gap: 8, margin: '12px 0' }}>
-          <button data-tour="sample-add" className="btn primary" onClick={setup} disabled={busy}>{busy ? <><Spinner /> Adding…</> : done ? <><Icon n="check" s={13} /> Added</> : <><Icon n="plus" s={13} /> Add to my workspace</>}</button>
-          <a className="btn" style={{ textDecoration: 'none', color: 'inherit' }} href={`${ROOT}/export/collection.json`} download="workday-dummy.collection.json"><Icon n="download" s={13} />Collection file</a>
-          <a className="btn" style={{ textDecoration: 'none', color: 'inherit' }} href={`${ROOT}/ccx/service/dummy/Financial_Management/v1`} target="_blank" rel="noreferrer"><Icon n="code" s={13} />WSDL</a>
+        <h2 style={{ margin: '0 0 4px' }}>Sample ERP</h2>
+        <p className="muted" style={{ marginTop: 0 }}>A ready-made test server with <b>generated dummy data</b> (no real data) for building and testing extractors: REST, report (RaaS-style) and SOAP, each with optional pagination.</p>
+        <div className="row" style={{ gap: 8, margin: '12px 0', flexWrap: 'wrap' }}>
+          {present
+            ? <><button data-tour="sample-add" className="btn primary" onClick={goRequests}><Icon n="check" s={13} /> In your workspace · Open Requests</button>
+              <button className="btn" onClick={setup} disabled={busy} title="Replaces your copy of the sample collections with a fresh one. Your own requests are not touched.">{busy ? <><Spinner /> Resetting…</> : 'Reset my copy'}</button></>
+            : <button data-tour="sample-add" className="btn primary" onClick={setup} disabled={busy}>{busy ? <><Spinner /> Adding…</> : done ? <><Icon n="check" s={13} /> Added</> : <><Icon n="plus" s={13} /> Add to my workspace</>}</button>}
         </div>
         {done && <section data-testid="sample-added" style={{ border: '1px solid var(--ok)', borderRadius: 12, padding: 14, marginBottom: 14 }}>
           <b>Added to your workspace</b>
           <ul style={{ margin: '8px 0', paddingLeft: 18 }}>{done.cols.map((n) => <li key={n}>Collection: <b>{n}</b></li>)}<li>Environment: <b>{done.env}</b> (already selected)</li></ul>
           <div className="muted" style={{ marginBottom: 8 }}>Next: open Requests, run “Get token”, then any extractor.</div>
-          <button className="btn primary" onClick={() => dispatchEvent(new CustomEvent('postern:goto', { detail: 'api' }))}>Open Requests</button>
+          <button className="btn primary" onClick={goRequests}>Open Requests</button>
         </section>}
+        <details style={{ marginBottom: 14 }}><summary className="muted" style={{ cursor: 'pointer' }}>Use outside Postern</summary>
+          <div className="row" style={{ gap: 8, margin: '8px 0', flexWrap: 'wrap' }}>
+            <a className="btn" style={{ textDecoration: 'none', color: 'inherit' }} href={`${ROOT}/export/collection.json`} download="sample-erp.collection.json"><Icon n="download" s={13} />Collection file</a>
+            <a className="btn" style={{ textDecoration: 'none', color: 'inherit' }} href={`${ROOT}/ccx/service/dummy/Financial_Management/v1`} target="_blank" rel="noreferrer"><Icon n="code" s={13} />WSDL (SOAP)</a>
+          </div><span className="muted" style={{ fontSize: 12 }}>Import the collection file or the WSDL into any other API tool.</span></details>
         <div className="row" style={{ gap: 8, marginBottom: 14 }}><span className="muted">Base URL</span><code className="mono chip">{ROOT}</code><button className="btn sm ghost" onClick={() => copy(ROOT)}>Copy</button></div>
         <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 16, marginBottom: 14 }}>
           <b>Extractors</b>

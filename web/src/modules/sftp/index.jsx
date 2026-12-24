@@ -5,6 +5,7 @@ import { Icon, Modal, useToast, Spinner, PasswordInput } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
 import Session from './Session.jsx';
 import { Fold } from '../mock/ui.jsx';
+import PanelBar from '../../panelbar.jsx';
 
 const blank = () => ({ id: uid(), name: '', protocol: 'sftp', host: '', port: 22, username: '', authType: 'password', password: '', privateKey: '', passphrase: '', defaultPath: '', folder: '', compress: false });
 
@@ -121,39 +122,68 @@ function SiteEditor({ site, isNew, reload, onConnect, onDeleted, busy }) {
   );
 }
 
+const T_SITE = 'application/x-postern-site';
 function SitesSidebar({ panel, sites, editing, setEditing, connect, busy, reload, onNew, quick, setQuick, saveQuick, setSaveQuick, sessions }) {
-  const toast = useToast();
+  const toast = useToast(); const dlg = useDialogs();
+  const [search, setSearch] = useState(''); const q = search.trim().toLowerCase();
+  const [meta, setMeta] = useState(() => { try { const v = JSON.parse(localStorage.getItem('dh.siteTree') || '{}'); return { folders: v.folders || [], closed: v.closed || [] }; } catch { return { folders: [], closed: [] }; } });
+  const persist = (n) => { setMeta(n); try { localStorage.setItem('dh.siteTree', JSON.stringify(n)); } catch { /* ignore */ } };
+  const [over, setOver] = useState(''); const [menu, setMenu] = useState(null);
+  useEffect(() => { if (!menu) return undefined; const h = (e) => { if (!e.target.closest?.('.tree-menu')) setMenu(null); }; addEventListener('mousedown', h); return () => removeEventListener('mousedown', h); }, [menu]);
   const importFile = async () => {
     const f = await pickFile('.xml,.json'); if (!f) return;
     try {
       const t = await f.text(); const items = t.trim().startsWith('<') ? parseSiteXml(t) : JSON.parse(t).sites || JSON.parse(t);
-      if (!Array.isArray(items) || !items.length) throw new Error('No SFTP sites found in that file');
+      if (!Array.isArray(items) || !items.length) throw new Error('No sites found in that file');
       await api('/sites/bulk', { method: 'POST', body: { items: items.map(s => ({ ...strip(s), id: s.id || uid() })) } });
       await reload(); toast(`Imported ${items.length} site(s)`, 'success');
     } catch (e) { toast(e.message, 'error'); }
   };
   const exportSites = () => download('devhub-sites.json', JSON.stringify({ devhub: 'sites', note: 'Passwords and keys are not exported', sites: sites.map(strip) }, null, 2));
-  const grouped = (sites || []).reduce((m, s) => ((m[s.folder || ''] ||= []).push(s), m), {});
   const live = new Set(sessions.map(s => s.siteId));
+  const shown = (sites || []).filter(s => !q || (s.name + ' ' + s.host + ' ' + s.username + ' ' + (s.folder || '')).toLowerCase().includes(q));
+  const names = [...new Set([...meta.folders, ...(sites || []).map(s => s.folder).filter(Boolean)])].filter(n => !q || shown.some(s => s.folder === n)).sort((a, b) => a.localeCompare(b));
+  const isOpen = (n) => q || !meta.closed.includes(n);
+  const flip = (n) => persist({ ...meta, closed: meta.closed.includes(n) ? meta.closed.filter(x => x !== n) : [...meta.closed, n] });
+  const moveSite = async (id, folder) => { const s = sites.find(x => x.id === id); if (!s || (s.folder || '') === folder) return; try { await api(`/sites/${id}`, { method: 'PUT', body: { ...strip(s), folder } }); await reload(); } catch (e) { toast(e.message, 'error'); } };
+  const newFolder = async () => { const n = (await dlg.prompt('New folder', '', 'e.g. Production'))?.trim(); if (!n) return; if (names.includes(n)) { toast('A folder with that name exists'); return; } persist({ ...meta, folders: [...meta.folders, n] }); };
+  const renameFolder = async (n) => { const to = (await dlg.prompt('Rename folder', n))?.trim(); if (!to || to === n) return; for (const s of (sites || []).filter(x => x.folder === n)) await api(`/sites/${s.id}`, { method: 'PUT', body: { ...strip(s), folder: to } }); persist({ ...meta, folders: meta.folders.map(x => (x === n ? to : x)) }); await reload(); };
+  const deleteFolder = async (n) => { const c = (sites || []).filter(x => x.folder === n).length; if (!(await dlg.confirm('Delete folder?', c ? `“${n}” goes away. Its ${c} site${c === 1 ? '' : 's'} stay, listed without a folder.` : `“${n}” is empty.`, false))) return; for (const s of (sites || []).filter(x => x.folder === n)) await api(`/sites/${s.id}`, { method: 'PUT', body: { ...strip(s), folder: '' } }); persist({ ...meta, folders: meta.folders.filter(x => x !== n) }); await reload(); };
+  const row = (s, nested) => (
+    <div key={s.id} className={'tree-item' + (editing === s.id ? ' active' : '')} draggable data-testid="site-row" onDragStart={(e) => { e.dataTransfer.setData(T_SITE, s.id); e.dataTransfer.effectAllowed = 'move'; }}
+      onClick={() => setEditing(s.id)} onDoubleClick={() => connect(s.id)} title="Double-click to connect. Drag onto a folder to move it." style={{ padding: '6px 8px', paddingLeft: nested ? 22 : 8 }}>
+      <Icon n={live.has(s.id) ? 'check' : 'server'} s={14} c={live.has(s.id) ? 'var(--ok)' : 'var(--muted)'} />
+      <div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">{s.name || s.host}</div><div className="muted mono ellipsis" style={{ fontSize: 11 }}>{s.username || 'anonymous'}@{s.host}</div></div>
+      <span className="chip" style={{ fontSize: 9.5, padding: '0 5px' }}>{s.protocol === 'ftp' ? 'FTP' : isFtp(s.protocol) ? 'FTPS' : 'SFTP'}</span>
+      <span className="acts"><button className="btn sm" disabled={busy} onClick={(e) => { e.stopPropagation(); connect(s.id); }}>Connect</button></span></div>);
   if (panel.collapsed) return <SideRestore p={panel} />;
   return (<>
     <aside className="side" aria-label="Sites" style={{ width: panel.w }}>
-      <div className="row" style={{ padding: 10 }}><b className="grow">Site Manager</b>
-        <button className="icon-btn" title="Hide side panel (Ctrl+B)" aria-label="Hide side panel" onClick={panel.toggle}><Icon n="panel" /></button>
-        <button className="icon-btn" title="Import (site-manager XML / JSON)" onClick={importFile}><Icon n="upload" /></button>
-        <button className="icon-btn" title="Export sites (no secrets)" onClick={exportSites} disabled={!sites?.length}><Icon n="download" /></button>
-        <button className="btn sm" onClick={onNew}><Icon n="plus" s={12} />New</button></div>
-      <div className="col" style={{ overflow: 'auto', padding: 6, flex: 1 }}>
-        {sites === null ? <div className="skeleton" style={{ height: 40, margin: 4 }} /> : !sites.length ? <div className="muted" style={{ padding: 10 }}>No saved sites yet. Create one, or import a site-manager file.</div> :
-          Object.entries(grouped).map(([folder, list]) => <div key={folder}>
-            {folder && <div className="muted" style={{ padding: '8px 8px 2px', fontSize: 11 }}><Icon n="folder" s={11} /> {folder}</div>}
-            {list.map(s => <div key={s.id} className={'tree-item' + (editing === s.id ? ' active' : '')} onClick={() => setEditing(s.id)} onDoubleClick={() => connect(s.id)} title="Double-click to connect" style={{ padding: '7px 8px' }}>
-              <span className="dot" style={{ background: live.has(s.id) ? 'var(--ok)' : 'transparent', border: live.has(s.id) ? 0 : '1px solid var(--line)' }} />
-              <div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">{s.name || s.host}</div><div className="muted mono ellipsis" style={{ fontSize: 11 }}>{s.username || 'anonymous'}@{s.host}</div>
-              {isFtp(s.protocol) && <span className="chip" style={{ fontSize: 9.5, padding: '0 5px' }}>{s.protocol === 'ftp' ? 'FTP' : 'FTPS'}</span>}</div>
-              <span className="acts"><button className="btn sm" disabled={busy} onClick={(e) => { e.stopPropagation(); connect(s.id); }}>Connect</button></span></div>)}</div>)}
+      <div className="row" style={{ padding: '10px 12px 0' }}><b className="grow">Sites</b></div>
+      <PanelBar search={search} setSearch={setSearch} placeholder="Search sites" onHide={panel.toggle} onCollapse={() => persist({ ...meta, closed: names })}
+        plus={[{ label: 'New site', icon: 'plus', run: onNew }, { label: 'New folder', icon: 'folder', run: newFolder }]}
+        more={[{ label: 'Import sites…', icon: 'upload', run: importFile }, { label: 'Export sites (no secrets)', icon: 'download', run: exportSites, disabled: !sites?.length }]} />
+      <div className="col" style={{ overflow: 'auto', padding: '0 6px 6px', flex: 1 }}>
+        {sites === null ? <div className="skeleton" style={{ height: 40, margin: 4 }} /> : !sites.length && !names.length ? <div className="muted" style={{ padding: 10 }}>No saved sites yet. Use + to create one, or import a site-manager file.</div> : <>
+          {names.map(n => <div key={n} data-testid="site-folder">
+            <div className={'tree-item mt-folder' + (over === n ? ' drop' : '')} onClick={() => flip(n)} onDragOver={(e) => { if ([...e.dataTransfer.types].includes(T_SITE)) { e.preventDefault(); setOver(n); } }} onDragLeave={() => setOver('')}
+              onDrop={(e) => { e.preventDefault(); setOver(''); moveSite(e.dataTransfer.getData(T_SITE), n); }}>
+              <span className="muted" style={{ width: 12 }}>{isOpen(n) ? '▾' : '▸'}</span><Icon n="folder" s={14} c="var(--accent2)" /><b className="grow ellipsis">{n}</b><span className="muted" style={{ fontSize: 10.5 }}>{shown.filter(s => s.folder === n).length}</span>
+              <button type="button" className="icon-btn tree-more" aria-label={'Menu for folder ' + n} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ n, x: r.left, y: r.bottom + 2 }); }}><Icon n="dots" s={14} /></button>
+            </div>
+            {isOpen(n) && shown.filter(s => s.folder === n).map(s => row(s, true))}
+            {isOpen(n) && !shown.some(s => s.folder === n) && <div className="muted" style={{ fontSize: 11.5, padding: '3px 22px' }}>Empty. Drag a site here.</div>}
+          </div>)}
+          {names.length > 0 && <div className={'tree-item mt-folder' + (over === '__none' ? ' drop' : '')} onDragOver={(e) => { if ([...e.dataTransfer.types].includes(T_SITE)) { e.preventDefault(); setOver('__none'); } }} onDragLeave={() => setOver('')} onDrop={(e) => { e.preventDefault(); setOver(''); moveSite(e.dataTransfer.getData(T_SITE), ''); }}><span style={{ width: 12 }} /><Icon n="server" s={14} c="var(--muted)" /><span className="grow muted">No folder</span></div>}
+          {shown.filter(s => !s.folder).map(s => row(s, names.length > 0))}
+          {q && !shown.length && <div className="muted" style={{ padding: 10 }}>No match.</div>}
+        </>}
       </div>
-      <form className="col" style={{ gap: 6, padding: 10, borderTop: '1px solid var(--line)' }} onSubmit={(e) => { e.preventDefault(); connect(null, quick); }}>
+      {menu && <div className="tree-menu" role="menu" style={{ left: Math.min(menu.x, innerWidth - 230), top: menu.y }}>
+        <button role="menuitem" className="mi" onClick={() => { const n = menu.n; setMenu(null); renameFolder(n); }}><Icon n="edit" s={13} />Rename folder…</button>
+        <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={() => { const n = menu.n; setMenu(null); deleteFolder(n); }}><Icon n="trash" s={13} />Delete folder</button></div>}
+      {dlg.el}
+      <Fold id="sftp-quick" title="Quick connect" defaultOpen={false}><form className="col" style={{ gap: 6, padding: 10 }} onSubmit={(e) => { e.preventDefault(); connect(null, quick); }}>
         <b data-tour="sftp-quick" style={{ fontSize: 12 }}>Quick connect</b>
         <select value={quick.protocol} aria-label="Quick protocol" data-testid="quick-protocol" onChange={(e) => setQuick({ ...quick, protocol: e.target.value, port: portOf(e.target.value) })}>{PROTOCOLS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
         <div className="row"><input className="grow" placeholder="Host" value={quick.host} onChange={(e) => setQuick({ ...quick, host: e.target.value })} aria-label="Quick host" /><input type="number" style={{ width: 62 }} value={quick.port} onChange={(e) => setQuick({ ...quick, port: e.target.value })} aria-label="Quick port" /></div>
@@ -161,7 +191,7 @@ function SitesSidebar({ panel, sites, editing, setEditing, connect, busy, reload
         <PasswordInput placeholder="Password" value={quick.password} onChange={(e) => setQuick({ ...quick, password: e.target.value })} autoComplete="off" aria-label="Quick password" />
         <label className="row" style={{ gap: 6, fontSize: 12 }}><input type="checkbox" checked={saveQuick} onChange={(e) => setSaveQuick(e.target.checked)} />Save as site (password stored encrypted)</label>
         <button className="btn primary" style={{ justifyContent: 'center' }} disabled={busy || !quick.host || !quick.username}>{busy ? <Spinner /> : 'Connect'}</button>
-      </form>
+      </form></Fold>
     </aside>
     <SideResizer p={panel} />
   </>);
