@@ -516,3 +516,8 @@ table.rt td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-spa
 .sheet td .ro { padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet-tabs { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; } .sheet-tabs button { padding: 3px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); color: var(--muted); cursor: pointer; } .sheet-tabs button.on { color: var(--text); border-color: var(--accent); }
 .side-filter { padding: 6px 10px 2px; flex: none; }
+.tx-split { gap: 0; }
+.tx-split > .pane { flex: 1 1 0; }
+.tx-gutter { flex: none; background: transparent; border-radius: 3px; transition: background .12s; touch-action: none; }
+.tx-gutter.h { width: 10px; cursor: col-resize; } .tx-gutter.v { height: 10px; cursor: row-resize; }
+.tx-gutter:hover, .tx-gutter:focus-visible { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }

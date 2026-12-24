@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { setJob } from '../../status.js';
 import { api, uid, fmtBytes, pickFile } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
@@ -51,7 +51,8 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   const { prefs, actionFor } = usePrefs(); const [verify, setVerify] = useState(false); const [choose, setChoose] = useState(null);
   const [vw, setVw] = useState(() => loadView());
   const setView = (p) => setVw(v => { const n = { ...v, ...p }; try { localStorage.setItem('dh.txView', JSON.stringify(n)); } catch { /* */ } return n; });
-  const dirV = vw.dir === 'v' ? 'v' : 'h';
+  const dirV = vw.dir === 'v' ? 'v' : 'h'; const ratio = Math.min(0.8, Math.max(0.2, Number(vw.ratio) || 0.5)); const splitRef = useRef(null);
+  const startSplit = (e) => { e.preventDefault(); const r = splitRef.current.getBoundingClientRect(); const move = (ev) => setView({ ratio: dirV === 'h' ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height }); const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); }; window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); };
   const mode = vw.mode === 'rr' ? 'rr' : vw.mode === 'r' ? 'r' : vw.mode === 'lr' && localEnabled ? 'lr' : localEnabled ? 'lr' : 'r';
   const order = mode === 'lr' ? ['local', 'remote'] : mode === 'rr' ? ['remote', 'remote2'] : ['remote'];
   if (vw.flip && order.length > 1) order.reverse();
@@ -105,6 +106,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       } catch (e) { upd(id, e.name === 'AbortError' ? { state: 'cancelled' } : { state: 'error', error: e.message }); }
     })();
   };
+  const uploadMany = async (files, dir, dst) => { const ok = new Set(await guardOverwrite(dst, files.map(f => f.name))); files.filter(f => ok.has(f.name)).forEach(f => uploadBrowser(f, dir, dst)); };
   const serverJob = async (dir, local, remotePath, name, dst) => {
     try { const { id } = await api(`/sftp/${sid}/transfer`, { method: 'POST', body: { dir, local, remote: remotePath, verify } }); setQueue(q => [...q, { id, name, dir, via: 'server', dst, done: 0, total: 0, state: 'queued', t: Date.now() }]); }
     catch (e) { toast(e.message, 'error'); }
@@ -136,8 +138,17 @@ export default function Session({ sess, localEnabled, active, onClose }) {
 
   /* ---- moving things between panes ---- */
   const kindOf = (id) => id === 'local' ? 'local' : 'remote';
-  const transfer = (src, dst, names, srcPath = dirOf(src)) => {
-    const dd = dirOf(dst);
+  // same-name files at the destination: ask before replacing them
+  const guardOverwrite = async (dst, names) => {
+    const have = new Set((refs.current[dst].items || []).map(i => i.name)); const dup = names.filter(n => have.has(n));
+    if (!dup.length) return names;
+    const list = dup.slice(0, 4).map(n => `“${n}”`).join(', ') + (dup.length > 4 ? ` and ${dup.length - 4} more` : '');
+    const a = await dlg.choose('Replace existing files?', `${dup.length === 1 ? list + ' already exists' : list + ' already exist'} in the destination folder.`,
+      [{ id: 'replace', label: dup.length === 1 ? 'Replace' : 'Replace all', kind: 'danger' }, ...(dup.length < names.length || dup.length > 1 ? [{ id: 'skip', label: 'Skip existing' }] : []), { id: 'cancel', label: 'Cancel' }]);
+    if (a === 'replace') return names; if (a === 'skip') return names.filter(n => !have.has(n)); return [];
+  };
+  const transfer = async (src, dst, names0, srcPath = dirOf(src)) => {
+    const names = await guardOverwrite(dst, names0); const dd = dirOf(dst);
     for (const n of names) {
       if (src === 'local' && dst !== 'local') serverJob('up', join(srcPath, n), join(dd, n), n, dst);
       else if (src !== 'local' && dst === 'local') serverJob('down', join(dd, n), join(srcPath, n), n, dst);
@@ -171,7 +182,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       case 'dblclick': return runFile(id, items[0], actionFor(items[0].name));
       case 'copyPath': return copyWithToast(join(dir, items[0].name), toast, 'Path copied');
       case 'copyDir': return copyWithToast(dir, toast, 'Folder path copied');
-      case 'uploadPick': { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => [...i.files].forEach(f => uploadBrowser(f, dir, id)); i.click(); return; }
+      case 'uploadPick': { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => uploadMany([...i.files], dir, id); i.click(); return; }
       case 'copyOver': { const o = otherOf(id); if (o) transfer(id, o, items.map(i => i.name)); return; }
       case 'download': // no second pane showing: browser download for files; folders go to the Local pane's folder when available
         for (const it of items) {
@@ -228,12 +239,12 @@ export default function Session({ sess, localEnabled, active, onClose }) {
           <button className="btn sm ghost" onClick={() => setView({ flip: !vw.flip })} title="Swap the two panes" data-testid="flip"><Icon n="swap" s={13} />Swap</button></>}
         {!localEnabled && <span className="muted" style={{ fontSize: 11.5 }}>Local pane: desktop app, or set DEVHUB_LOCAL_ROOT on the server.</span>}
       </div>
-      <div className={'tx-split ' + dirV}>
-        {order.map(id => {
+      <div ref={splitRef} className={'tx-split ' + dirV}>
+        {order.map((id, ix) => {
           const k = kindOf(id); const s = st[id];
-          return <Pane key={id} id={id} kind={k} title={titleOf(id)} {...s} home={k === 'local' ? '/' : sess.cwd} copyTo={copyLabel(id)}
+          return <Fragment key={id}>{ix === 1 && <div className={'tx-gutter ' + dirV} role="separator" aria-orientation={dirV === 'h' ? 'vertical' : 'horizontal'} tabIndex={0} title="Drag to resize the panes (double-click to reset)" data-testid="tx-gutter" onPointerDown={startSplit} onDoubleClick={() => setView({ ratio: 0.5 })} onKeyDown={(e) => { const d = dirV === 'h' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']; if (e.key === d[0]) setView({ ratio: ratio - 0.05 }); if (e.key === d[1]) setView({ ratio: ratio + 0.05 }); }} />}<Pane id={id} kind={k} title={titleOf(id)} {...s} home={k === 'local' ? '/' : sess.cwd} copyTo={copyLabel(id)}
             onGo={(p) => { setSel(id)(new Set()); goFn[id](p); }} onAction={act(id)} selection={sel[id]} setSelection={setSel(id)} menuFor={menu(id)} onDropItems={dropTo(id)}
-            onDropFiles={k === 'remote' ? (files) => files.forEach(f => uploadBrowser(f, dirOf(id), id)) : undefined} onStatus={id === order[order.length - 1] ? setStatusR : undefined} />;
+            onDropFiles={k === 'remote' ? (files) => uploadMany(files, dirOf(id), id) : undefined} onStatus={id === order[order.length - 1] ? setStatusR : undefined} style={order.length > 1 ? { flex: `${ix === 0 ? ratio : 1 - ratio} 1 0`, minWidth: 0, minHeight: 0 } : undefined} /></Fragment>;
         })}
       </div>
       {queue.length > 0 && (

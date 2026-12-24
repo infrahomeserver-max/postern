@@ -6,7 +6,7 @@ const ROW = 26;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /* Windowed list: only the rows in view are in the DOM, so 100k-entry directories stay smooth. */
-export default function Pane({ id, kind, title, path, items, loading, error, onGo, onAction, onDropItems, onDropFiles, menuFor, selection, setSelection, onStatus, home = '/', copyTo }) {
+export default function Pane({ id, kind, title, path, items, loading, error, onGo, onAction, onDropItems, onDropFiles, menuFor, selection, setSelection, onStatus, home = '/', copyTo, style }) {
   const [sort, setSort] = useState({ by: 'name', dir: 1 });
   const [scroll, setScroll] = useState(0); const [h, setH] = useState(400);
   const [filter, setFilter] = useState(''); const [addr, setAddr] = useState(path); const [over, setOver] = useState(false);
@@ -76,7 +76,7 @@ export default function Pane({ id, kind, title, path, items, loading, error, onG
   };
 
   return (
-    <div className={'pane' + (over ? ' dropping' : '')} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop={drop}>
+    <div className={'pane' + (over ? ' dropping' : '')} style={style} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop={drop}>
       <div className="pane-bar">
         <span className="chip" style={{ maxWidth: 150 }} title={kind === 'local' ? 'This computer' : 'Server'}><Icon n={kind === 'local' ? 'panel' : 'server'} s={12} /><span className="ellipsis">{title}</span></span>
         <button className="icon-btn" title="Back" onClick={() => step(-1)} disabled={nav.current.i <= 0} aria-label="Back"><Icon n="chevl" s={15} /></button>

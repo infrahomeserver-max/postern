@@ -50,3 +50,8 @@ test('requests sidebar: type filter does not force folders open and sits outside
   const s = src('web/src/modules/api/Sidebar.jsx');
   assert.doesNotMatch(s, /q \|\| f !== 'all' \|\| open/); assert.match(s, /side-filter/);
 });
+
+test('overwrite prompt and pane divider', () => {
+  const s = src('web/src/modules/sftp/Session.jsx');
+  assert.match(s, /guardOverwrite/); assert.match(s, /Replace existing files\?/); assert.match(s, /uploadMany/); assert.match(s, /tx-gutter/);
+});

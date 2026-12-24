@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.35
+- Transfer asks before replacing a file that already exists at the destination (Replace / Skip existing / Cancel). It covers drag and drop, double-click, Copy to other pane and uploads.
+- A draggable divider between the two panes, for side by side and top / bottom. Double-click it to reset; arrow keys nudge it.
+
 ## 0.2.34
 - Transfer: two panes with a layout bar. Local + Server, Server + Server (two views of one server, to move files between its folders), or Server only. Side by side or top / bottom, with Swap. Drag and drop works both ways, and so does double-click (copies to the other pane).
 - The desktop app now has the Local pane (your home folder). A server install still needs DEVHUB_LOCAL_ROOT.
