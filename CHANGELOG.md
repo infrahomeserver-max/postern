@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.37
+- Mocks: the "Create a mock from a sample" box now shows the whole sample (scroll through every line, long lines are cut on screen only), not just the first lines.
+- Mocks: new **Format** button next to sample and response text. It pretty-prints JSON or XML, even a one-line 1 MB file.
+- Mocks: a new mock never repeats a name. A second "Mock from sample" becomes "Mock from sample 2", and so on.
+
 ## 0.2.36
 - Mocks reopens the mock and route you had open when you switch back from Requests or Transfer. The overview shows only when nothing is open.
 - Transfer: a connection log (connect, listing, transfers, errors) above the panes. Collapse it, copy it or clear it.

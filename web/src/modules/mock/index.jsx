@@ -395,7 +395,8 @@ export default function MockModule({ active }) {
   const wantRoute = useRef(null);
   useEffect(() => { setRsel(wantRoute.current || mock?.routes?.[0]?.id || null); wantRoute.current = null; }, [sel]); // eslint-disable-line
   const save = (m) => mocks.save(m);
-  const create = async (name, routes = []) => { const m = { id: newId(), name, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
+  const uniqueName = (base) => { const have = new Set((mocks.items || []).map((x) => (x.name || '').toLowerCase())); if (!have.has(String(base).toLowerCase())) return base; let n = 2; while (have.has((base + ' ' + n).toLowerCase())) n++; return base + ' ' + n; };
+  const create = async (name0, routes = []) => { const name = uniqueName(name0); const m = { id: newId(), name, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
   useEffect(() => { const take = () => { const p = takePendingMock(); if (p) { setSel(null); setSmp(p); } }; take(); addEventListener('postern:mock-from', take); return () => removeEventListener('postern:mock-from', take); }, []);
   const route = mock?.routes?.find(r => r.id === rsel);
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
