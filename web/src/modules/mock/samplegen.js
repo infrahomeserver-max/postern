@@ -7,6 +7,7 @@
 //   compareShapes(mockBody, realText)-> { missing, extra }
 import { dynamic, seeded } from '../../../../server/fakedata.js';
 import { inferType } from './rules.js';
+import { dateOptsOf, effectiveDate } from './datelearn.js';
 
 export const TYPES = [
   ['keep', 'Keep as is'], ['name', 'Full name'], ['firstName', 'First name'], ['lastName', 'Last name'], ['email', 'Email'], ['phone', 'Phone'],
@@ -95,7 +96,7 @@ export function tokenFor(c, inList) {
     case 'phone': return '{{$phone}}';
     case 'company': return '{{$company}}';
     case 'city': return '{{$city}}';
-    case 'date': return `{{$date ${c.from || '2025-01-01'} ${c.to || '2025-12-31'}}}${c.suffix || ''}`;
+    case 'date': return `{{$date ${c.from || '2025-01-01'} ${c.to || '2025-12-31'}${c.dateOpts ? ' ' + c.dateOpts : ''}}}${c.suffix || ''}`;
     case 'amount': return `{{$amount ${c.lo ?? 10} ${c.hi ?? 10000} ${c.dec ?? 2}}}`;
     case 'int': return `{{$int ${c.lo ?? 0} ${c.hi ?? 999}}}`;
     case 'pattern': return inList ? `${c.prefix}{{@n:${c.width}}}` : `${c.prefix}{{$int 1 ${Math.max(9, 10 ** Math.min(c.width, 9) - 1)} ${c.width}}}`;
@@ -223,6 +224,7 @@ export function build(an, choices = {}, opts = {}) {
   const fields = fieldsOf(an, listIndex).map((f) => {
     const auto = classify(f.key, f.values); const echo = /(^|\/)(Request_Criteria|Request_References|Response_Filter|Response_Group)(\[|\/|$)/.test(f.path || ''); const type = choices[f.id] || (echo && auto.type !== 'guid' ? 'keep' : auto.type);
     let c = withOpts(type, auto, f.values); let ftype = type;
+    const dr0 = opts.dates?.[f.id]; const dr = dr0 && effectiveDate(dr0, f.values.map((v) => String(v).slice(0, 10)).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v))); if (dr && c.type === 'date') c = { ...c, from: dr.from || c.from, to: dr.to || c.to, dateOpts: dateOptsOf(dr) };   // the date rule chosen in the dates panel
     const rule = opts.rules?.[f.id] || null;
     // a data type the user changed in the field rules wins over the guess, unless they picked what the value becomes themselves
     if (rule && !choices[f.id] && rule.type && rule.type !== inferType(f)) { const o = typeToC(rule.type, f); if (o) { c = o; ftype = o.type; } }

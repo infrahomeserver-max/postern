@@ -32,17 +32,73 @@ const numArg = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : 
 const pad2 = (n) => String(n).padStart(2, '0');
 const dayToIso = (ms) => { const d = new Date(ms); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`; };
 const isoToDay = (x, d) => { const t = Date.parse(String(x || '') + 'T00:00:00Z'); return Number.isFinite(t) ? t : d; };
+
+/* ---- dates with a rule: {{$date 2026-01-01 2027-12-31 rule=lastwork spread=once over=stop}} ----
+   Options (all optional; with none, a plain {{$date from to}} is a uniform random day exactly as before):
+     rule=lastwork|firstwork|lastday|firstday  one day per month by rule      workday=2 (or -2)  the 2nd working day (or 2nd from the end)      day=27           the same day every month (short months use their last day)
+     days=1:25,2:27,3:30                       a day for each month number     days=2026-01:25  or for one named month
+     period=28                                 the last day of each period of N days counted from the first date
+     mix=eom:40,som:10,wknd:10,d15:10,any:30   a share for each kind of day (eom/som = month end/start, wknd, dNN = day NN, any)
+     spread=any|once                           once = no date repeats until every date was used
+     over=loop|stop|extend                     what happens after that: start over / stop making records / go on past the last date */
+export const DATE_STOP = '\uE001';
+const DAY = 86400000;
+const dim = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const dow = (ms) => new Date(ms).getUTCDay();
+const monthsOf = (a, b) => { const out = []; const A = new Date(a), B = new Date(b); let y = A.getUTCFullYear(), m = A.getUTCMonth(); while (y < B.getUTCFullYear() || (y === B.getUTCFullYear() && m <= B.getUTCMonth())) { out.push([y, m]); if (++m > 11) { m = 0; y++; } } return out; };
+const nthWork = (y, m, n) => { const last = dim(y, m); const days = []; for (let d = 1; d <= last; d++) { const w = dow(Date.UTC(y, m, d)); if (w !== 0 && w !== 6) days.push(d); } const k = n > 0 ? n - 1 : days.length + n; return k >= 0 && k < days.length ? Date.UTC(y, m, days[k]) : NaN; };
+const lastWork = (y, m) => { let d = Date.UTC(y, m, dim(y, m)); while (dow(d) === 0 || dow(d) === 6) d -= DAY; return d; };
+const firstWork = (y, m) => { let d = Date.UTC(y, m, 1); while (dow(d) === 0 || dow(d) === 6) d += DAY; return d; };
+export function dateOptions(args) { const pos = [], o = {}; for (const a of args) { const m = /^([a-z]+)=(.*)$/i.exec(a); if (m) o[m[1].toLowerCase()] = m[2]; else pos.push(a); } return { pos, o }; }
+export function parseDays(txt) { const out = {}; for (const part of String(txt || '').split(',')) { const m = /^(\d{4}-\d{1,2}|\d{1,2}):(\d{1,2})$/.exec(part.trim()); if (m) out[m[1].replace(/^(\d{4})-(\d)$/, '$1-0$2')] = Number(m[2]); } return out; }
+export function parseMix(txt) { const out = []; for (const part of String(txt || '').split(',')) { const m = /^(eom|som|wknd|any|d\d{1,2}):(\d+(\.\d+)?)$/.exec(part.trim()); if (m && Number(m[2]) > 0) out.push([m[1], Number(m[2])]); } return out; }
+/** The list of candidate days (ms) for a rule between two dates. */
+export function dateSlots(o, a, b) {
+  const months = monthsOf(a, b); const keep = (ms) => (ms >= a && ms <= b ? [ms] : []);
+  if (o.rule) { const f = { lastwork: lastWork, firstwork: firstWork, lastday: (y, m) => Date.UTC(y, m, dim(y, m)), firstday: (y, m) => Date.UTC(y, m, 1) }[o.rule.toLowerCase()]; if (f) return months.flatMap(([y, m]) => keep(f(y, m))); }
+  if (o.workday) { const n = Math.trunc(Number(o.workday)) || 1; return months.flatMap(([y, m]) => { const d = nthWork(y, m, n); return Number.isNaN(d) ? [] : keep(d); }); }
+  if (o.day) { const n = Math.max(1, Math.min(31, Number(o.day) || 1)); return months.flatMap(([y, m]) => keep(Date.UTC(y, m, Math.min(n, dim(y, m))))); }
+  if (o.days) { const t = parseDays(o.days); return months.flatMap(([y, m]) => { const n = t[`${y}-${pad2(m + 1)}`] ?? t[String(m + 1)] ?? t[pad2(m + 1)]; return n ? keep(Date.UTC(y, m, Math.min(n, dim(y, m)))) : []; }); }
+  if (o.period) { const n = Math.max(1, Math.min(366, Number(o.period) || 28)); const out = []; for (let d = a + (n - 1) * DAY; d <= b; d += n * DAY) out.push(d); return out; }
+  const out = []; for (let d = a; d <= b && out.length < 40000; d += DAY) out.push(d); return out;
+}
+const shuffled = (n, rnd) => { const p = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } return p; };
+function mixDay(mix, a, b, rnd) {
+  const total = mix.reduce((t, [, w]) => t + w, 0); let r = rnd() * total, kind = mix[0][0];
+  for (const [k, w] of mix) { if (r < w) { kind = k; break; } r -= w; }
+  const months = monthsOf(a, b); const pool = [];
+  if (kind === 'eom') for (const [y, m] of months) pool.push(...(() => { const d = Date.UTC(y, m, dim(y, m)); return d >= a && d <= b ? [d] : []; })());
+  else if (kind === 'som') for (const [y, m] of months) pool.push(...(() => { const d = Date.UTC(y, m, 1); return d >= a && d <= b ? [d] : []; })());
+  else if (/^d\d+$/.test(kind)) { const n = Number(kind.slice(1)); for (const [y, m] of months) { const d = Date.UTC(y, m, Math.min(n, dim(y, m))); if (d >= a && d <= b) pool.push(d); } }
+  else { const days = Math.round((b - a) / DAY); for (let i = 0; i <= days && pool.length < 40000; i++) { const d = a + i * DAY; if (kind === 'wknd' ? (dow(d) === 0 || dow(d) === 6) : true) pool.push(d); } }
+  return pool.length ? pool[Math.floor(rnd() * pool.length)] : a;
+}
+function ruledDate(args, rnd, n, seedText) {
+  const { pos, o } = dateOptions(args);
+  let a = isoToDay(pos[0], Date.UTC(2025, 0, 1)), b = isoToDay(pos[1], Date.UTC(2025, 11, 31)); if (b < a) [a, b] = [b, a];
+  const mix = o.mix ? parseMix(o.mix) : null;
+  if (mix && mix.length) return dayToIso(mixDay(mix, a, b, rnd));
+  let slots = dateSlots(o, a, b); const once = String(o.spread || '').toLowerCase() === 'once', over = String(o.over || 'loop').toLowerCase();
+  if (once && n !== undefined && over === 'extend' && n >= slots.length && slots.length) {   // after the range: the same rule over the next stretch of years, each stretch in its own random order
+    const years = Math.max(1, Math.ceil(monthsOf(a, b).length / 12)); let left = n, k = 0, cur = slots;
+    while (left >= cur.length && k < 60) { left -= cur.length; k++; const sh = (t) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear() + k * years, d.getUTCMonth(), d.getUTCDate()); }; cur = dateSlots(o, sh(a), sh(b)); if (!cur.length) return ''; }
+    return dayToIso(cur[shuffled(cur.length, seeded('dates:' + seedText + ':' + k))[left]]);
+  }
+  if (!slots.length) return '';
+  if (once && n !== undefined) { if (n >= slots.length && over === 'stop') return DATE_STOP; return dayToIso(slots[shuffled(slots.length, seeded('dates:' + seedText))[n % slots.length]]); }
+  return dayToIso(slots[Math.floor(rnd() * slots.length)]);
+}
 /** {{$fn arg arg}} helpers. rnd is the random source: seeded for repeatable data, crypto otherwise. */
-export function dynamic(k, rnd = cryptoRand) {
+export function dynamic(k, rnd = cryptoRand, n) {
   // Filters at the end of a token: ~min=N / ~max=N (length of the text) and ~null=N (N % of the calls give no value at all).
   const f = {}; k = String(k).replace(/\s~(min|max|null)=(\d{1,5})/g, (_, a, n) => { f[a] = Number(n); return ''; });
   if (f.null && rnd() * 100 < f.null) return null;
-  let v = String(dynamicBase(k, rnd));
+  let v = String(dynamicBase(k, rnd, n));
   if (f.min !== undefined && v.length < f.min) { const abc = 'abcdefghijklmnopqrstuvwxyz0123456789'; while (v.length < f.min) v += abc[Math.floor(rnd() * abc.length)]; }
   if (f.max !== undefined) v = v.slice(0, f.max);
   return v;
 }
-function dynamicBase(k, rnd) {
+function dynamicBase(k, rnd, n) {
   const parts = k.trim().split(/\s+/); const fn = parts[0].replace(/^\$(random)?/i, '').toLowerCase(); const args = parts.slice(1);
   const region = regionOf(args[0]);
   switch (fn) {
@@ -58,7 +114,7 @@ function dynamicBase(k, rnd) {
     case 'company': return `${pickFrom(rnd, COMPANIES)} ${pickFrom(rnd, COMPANY_SUFFIX)}`;
     case 'city': return pickFrom(rnd, POOL[concrete(region, rnd)].cities);
     case 'phone': { const q = POOL[concrete(region, rnd)]; return q.phone(rnd) || `+1-555-${String(Math.floor(rnd() * 900) + 100)}-${String(Math.floor(rnd() * 9000) + 1000)}`; }
-    case 'date': { const a = isoToDay(args[0], Date.UTC(2025, 0, 1)), b = isoToDay(args[1], Date.UTC(2025, 11, 31)); const days = Math.max(0, Math.round((b - a) / 86400000)); return dayToIso(a + Math.floor(rnd() * (days + 1)) * 86400000); }
+    case 'date': { if (args.some((x) => /^[a-z]+=/i.test(x))) return ruledDate(args, rnd, n, k); const a = isoToDay(args[0], Date.UTC(2025, 0, 1)), b = isoToDay(args[1], Date.UTC(2025, 11, 31)); const days = Math.max(0, Math.round((b - a) / 86400000)); return dayToIso(a + Math.floor(rnd() * (days + 1)) * 86400000); }
     case 'pick': { const opts = args.join(' ').split('|').map((x) => x.trim()).filter(Boolean); return opts.length ? pickFrom(rnd, opts) : ''; }
     default: return '';
   }

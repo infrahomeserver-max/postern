@@ -16,7 +16,7 @@ export default function MockTree({ mocks, sel, rsel, onHome, onOpenMock, onOpenR
   const persist = (next) => { setMeta(next); try { localStorage.setItem(LS, JSON.stringify(next)); } catch { /* ignore */ } };
   const isOpen = (k, d = true) => (meta.open[k] === undefined ? d : !!meta.open[k]);
   const flip = (k, d = true) => persist({ ...meta, open: { ...meta.open, [k]: !isOpen(k, d) } });
-  const all = mocks || [];
+  const all = useMemo(() => [...(mocks || [])].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base', numeric: true })), [mocks]);   // by name: the store lists the last edited first, so a mock jumped to the top whenever one of its routes was switched on or off
   const list = q ? all.filter((m) => (m.name + ' ' + (m.folder || '') + ' ' + (m.routes || []).map((r) => (r.name || '') + ' ' + r.path + ' ' + (r.soapOperation || '')).join(' ')).toLowerCase().includes(q)) : all;
   const folders = useMemo(() => {
     const m = new Map(); for (const f of meta.folders) m.set(f.name, f.icon || 'folder');

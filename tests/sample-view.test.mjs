@@ -17,3 +17,8 @@ test('new mocks get a unique name', () => {
   assert.match(idx, /const uniqueName = \(base\)/);
   assert.match(idx, /const name = uniqueName\(name0\)/);
 });
+
+test('the Mocks tree keeps its order when a mock is edited', () => {
+  const tree = readFileSync(new URL('../web/src/modules/mock/Tree.jsx', import.meta.url), 'utf8');
+  assert.match(tree, /const all = useMemo\(\(\) => \[\.\.\.\(mocks \|\| \[\]\)\]\.sort\(/);
+});

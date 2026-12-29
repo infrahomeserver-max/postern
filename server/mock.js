@@ -196,7 +196,7 @@ const soapFault = (v, msg) => v === '1.2'
 const escXml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /* ---- templating: {{params.id}} {{query.q}} {{headers.x-foo}} {{body.user.name}} {{$guid}} ... ---- */
-import { seeded, dynamic, cryptoRand } from './fakedata.js';
+import { seeded, dynamic, cryptoRand, DATE_STOP } from './fakedata.js';
 import { cleanFilters, checkFilters, applyFilters } from './mockfilters.js';
 export { seeded };
 function path(obj, p) { return p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
@@ -216,7 +216,7 @@ export function decodeJwt(auth) {
 const NUL = '\uE000'; // a ~null=N token that came up empty: becomes null (JSON) or nothing (XML, text)
 function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodies valid when values contain quotes / markup
   const out = String(tpl ?? '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => {
-    let v = k.startsWith('$') ? dynamic(k, ctx.__rnd) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
+    let v = k.startsWith('$') ? dynamic(k, ctx.__rnd, ctx.__n) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
     if (v === null && k.startsWith('$')) return NUL;
     if (v === undefined || v === null) return '';
     if (k === 'echo' && typeof v === 'object') { const j = JSON.stringify(v, null, 2); return mode === 'xml' ? escXml(j) : j; } // the whole request as JSON: use it alone as the body
@@ -237,7 +237,8 @@ function renderBody(tpl, ctx, mode, page, seedBase) {
     if (page) for (let i = 0; i < page.count; i++) {
       const n = page.offset + i + 1; const first = i === 0, last = i === page.count - 1;
       const rec = inner.replace(/\{\{@(index|n|comma|first|last)(?::(\d+))?\}\}/g, (__, name, w) => (name === 'index' ? String(n - 1) : name === 'n' ? String(n).padStart(Number(w) || 0, '0') : name === 'comma' ? (last ? '' : ',') : name === 'first' ? String(first) : String(last)));
-      let one = render(rec, { ...ctx, __rnd: seedBase ? seeded(`${seedBase}:${n}`) : cryptoRand }, mode);
+      let one = render(rec, { ...ctx, __n: n - 1, __rnd: seedBase ? seeded(`${seedBase}:${n}`) : cryptoRand }, mode);
+      if (one.includes(DATE_STOP)) { out = out.replace(/,\s*$/, '\n').replace(/^\n$/, ''); break; }   // a no-repeat date rule ran out of dates: the list ends here
       if ((i === 0 ? lineBefore : out.endsWith('\n')) && one.startsWith('\n')) one = one.slice(1);   // the loop's own line breaks must not add an empty line between records
       out += one;
     }

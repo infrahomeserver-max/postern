@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.38
+- Mocks, "Create a mock from a sample": a date field now has a **Date rule** button with a dropdown, "How should dates be chosen?". Each choice has a one-line description: Random day, Fixed day each month, Month start or end (first or last day, first or last working day, or the 2nd, 7th … working day counted from the start or the end), Day set per month, Fiscal periods (for example 13 periods of 28 days) and Mixed dates (month end, month start, weekends and days such as the 15th or 27th). From and To can be edited.
+- **Follow the sample's pattern** (checkbox): the rule is read from the dates of your sample, shown in plain words, and kept up to date if the sample changes. Switch it off to set everything yourself. Nothing changes until you tick it.
+- "No date repeats", with a warning when fewer dates fit than records you ask for. The extra records can be cut off, start over, or continue past To.
+- Mocks: a mock no longer jumps to the top of the list when you switch one of its routes on or off (or edit it). The list is sorted by name.
+- The placeholder `{{$date from to}}` takes optional words (`rule=lastwork`, `workday=2`, `day=27`, `days=1:25,2:27`, `period=28`, `mix=eom:40,wknd:10`, `spread=once`, `over=stop`). Without them it works exactly as before, so saved routes are unchanged.
+
 ## 0.2.37
 - Mocks: the "Create a mock from a sample" box now shows the whole sample (scroll through every line, long lines are cut on screen only), not just the first lines.
 - Mocks: new **Format** button next to sample and response text. It pretty-prints JSON or XML, even a one-line 1 MB file.
