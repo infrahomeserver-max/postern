@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from 'react';
 import { setJob } from '../../status.js';
 import { api, uid, fmtBytes, pickFile } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
@@ -40,8 +40,20 @@ const loadView = () => { try { return JSON.parse(localStorage.getItem('dh.txView
 export default function Session({ sess, localEnabled, active, onClose }) {
   const { sid } = sess;
   const toast = useToast(); const dlg = useDialogs();
-  const remoteFetch = useCallback((p) => api(`/sftp/${sid}/list?path=${encodeURIComponent(p)}`), [sid]);
-  const localFetch = useCallback((p) => api(`/local/list?path=${encodeURIComponent(p)}`), []);
+  const [log, setLog] = useState(() => [{ t: Date.now(), text: `Connected to ${sess.name}`, kind: 'ok' }]);
+  const addLog = useCallback((text, kind = '') => setLog(l => [...l.slice(-299), { t: Date.now(), text, kind }]), []);
+  const rawRemote = useCallback((p) => api(`/sftp/${sid}/list?path=${encodeURIComponent(p)}`), [sid]);
+  const rawLocal = useCallback((p) => api(`/local/list?path=${encodeURIComponent(p)}`), []);
+  const logged = useCallback((fn, who) => async (p) => {
+    addLog(`${who}Listing directory ${p}`);
+    try { const r = await fn(p); addLog(`${who}Directory listing successful (${r.items.length} item${r.items.length === 1 ? '' : 's'})`, 'ok'); return r; }
+    catch (e) { addLog(`${who}Error: ${e.message}`, 'err'); throw e; }
+  }, [addLog]);
+  const remoteFetch = useMemo(() => logged(rawRemote, ''), [logged, rawRemote]);
+  const localFetch = useMemo(() => logged(rawLocal, 'Local: '), [logged, rawLocal]);
+  const [logOpen, setLogOpenS] = useState(() => { try { return localStorage.getItem('dh.txLog') !== '0'; } catch { return true; } });
+  const setLogOpen = (v) => { setLogOpenS(v); try { localStorage.setItem('dh.txLog', v ? '1' : '0'); } catch { /* */ } };
+  const logBox = useRef(null); useEffect(() => { const el = logBox.current; if (el) el.scrollTop = el.scrollHeight; }, [log, logOpen]);
   const [remote, goRemote] = useDir(remoteFetch, sess.cwd, sid);
   const [remote2, goRemote2] = useDir(remoteFetch, sess.cwd, sid);
   const [local, goLocal] = useDir(localFetch, '/', 'local');
@@ -74,6 +86,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   });
   const uploadBrowser = (file, dir, dst = 'remote') => {
     const id = uid(); const target = join(dir, file.name);
+    addLog(`Sending ${file.name}`);
     setQueue(q => [...q, { id, name: file.name, dir: 'up', via: 'browser', done: 0, total: file.size, state: 'queued', t: Date.now() }]);
     return runLimited(() => new Promise((resolve) => {
       const x = new XMLHttpRequest(); const t0 = Date.now(); aborts.current[id] = () => x.abort();
@@ -81,7 +94,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       x.setRequestHeader('X-Requested-With', 'devhub'); x.setRequestHeader('Content-Type', 'application/octet-stream');
       upd(id, { state: 'running' });
       x.upload.onprogress = (e) => upd(id, { done: e.loaded, total: e.total, speed: e.loaded / Math.max(0.2, (Date.now() - t0) / 1000) });
-      x.onload = () => { const ok = x.status < 300; let msg = ''; try { msg = JSON.parse(x.responseText).error; } catch { /* */ } upd(id, { state: ok ? 'done' : 'error', error: msg || '', done: ok ? file.size : 0 }); resolve(); };
+      x.onload = () => { const ok = x.status < 300; let msg = ''; try { msg = JSON.parse(x.responseText).error; } catch { /* */ } addLog(ok ? `File transfer successful: ${file.name} (${fmtBytes(file.size)})` : `Transfer failed: ${file.name}${msg ? ' (' + msg + ')' : ''}`, ok ? 'ok' : 'err'); upd(id, { state: ok ? 'done' : 'error', error: msg || '', done: ok ? file.size : 0 }); resolve(); };
       x.onerror = () => { upd(id, { state: 'error', error: 'Network error' }); resolve(); };
       x.onabort = () => { upd(id, { state: 'cancelled' }); resolve(); };
       x.send(file);
@@ -90,6 +103,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   /* browser download with live progress (the browser's own download bar only appears at the very end) */
   const downloadBrowser = (path, size, name) => {
     const id = uid(); const ac = new AbortController(); aborts.current[id] = () => ac.abort();
+    addLog(`Retrieving ${name}`);
     setQueue(q => [...q, { id, name, dir: 'down', via: 'browser', done: 0, total: size || 0, state: 'running', t: Date.now() }]);
     if (size > 400 * 1024 * 1024) { // too big to hold in memory: hand it to the browser
       const a = document.createElement('a'); a.href = `/api/sftp/${sid}/download?path=${encodeURIComponent(path)}`; a.click(); upd(id, { state: 'done', done: size }); toast('Large file: the browser is saving it, watch its download bar', 'info'); return;
@@ -102,8 +116,8 @@ export default function Session({ sess, localEnabled, active, onClose }) {
         const total = Number(r.headers.get('content-length') || size || 0); const rd = r.body.getReader(); const parts = []; let done = 0;
         for (;;) { const { value, done: fin } = await rd.read(); if (fin) break; parts.push(value); done += value.length; upd(id, { done, total, speed: done / Math.max(0.2, (Date.now() - t0) / 1000) }); }
         const url = URL.createObjectURL(new Blob(parts)); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
-        upd(id, { state: 'done', done, total: done });
-      } catch (e) { upd(id, e.name === 'AbortError' ? { state: 'cancelled' } : { state: 'error', error: e.message }); }
+        addLog(`File transfer successful: ${name} (${fmtBytes(done)})`, 'ok'); upd(id, { state: 'done', done, total: done });
+      } catch (e) { addLog(e.name === 'AbortError' ? `Transfer cancelled: ${name}` : `Transfer failed: ${name} (${e.message})`, 'err'); upd(id, e.name === 'AbortError' ? { state: 'cancelled' } : { state: 'error', error: e.message }); }
     })();
   };
   const uploadMany = async (files, dir, dst) => { const ok = new Set(await guardOverwrite(dst, files.map(f => f.name))); files.filter(f => ok.has(f.name)).forEach(f => uploadBrowser(f, dir, dst)); };
@@ -124,7 +138,14 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       try {
         const list = await api('/sftp/jobs'); const m = new Map(list.map(j => [j.id, j]));
         setQueue(q => q.map(x => { const j = m.get(x.id); if (!j || x.via !== 'server') return x; const speed = (j.done - x.done) / 0.6; return { ...x, done: j.done, total: j.total, state: j.state, error: j.error, speed: j.state === 'running' ? Math.max(0, speed) : 0 }; }));
-        list.forEach(j => { const prev = queue.find(x => x.id === j.id); if (prev && ['queued', 'running'].includes(prev.state) && ['done', 'error', 'cancelled'].includes(j.state)) refreshPane(prev.dst || (j.dir === 'up' ? 'remote' : 'local')); });
+        list.forEach(j => {
+          const prev = queue.find(x => x.id === j.id); if (!prev) return;
+          if (prev.state === 'queued' && j.state === 'running') addLog(`${j.dir === 'up' ? 'Sending' : j.dir === 'copy' ? 'Copying' : 'Retrieving'} ${prev.name}`);
+          if (['queued', 'running'].includes(prev.state) && ['done', 'error', 'cancelled'].includes(j.state)) {
+            addLog(j.state === 'done' ? `File transfer successful: ${prev.name} (${fmtBytes(j.total || j.done)})` : j.state === 'cancelled' ? `Transfer cancelled: ${prev.name}` : `Transfer failed: ${prev.name}${j.error ? ' (' + j.error + ')' : ''}`, j.state === 'done' ? 'ok' : 'err');
+            refreshPane(prev.dst || (j.dir === 'up' ? 'remote' : 'local'));
+          }
+        });
       } catch { /* ignore */ }
     }, 600);
     return () => clearInterval(iv);
@@ -139,16 +160,18 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   /* ---- moving things between panes ---- */
   const kindOf = (id) => id === 'local' ? 'local' : 'remote';
   // same-name files at the destination: ask before replacing them
-  const guardOverwrite = async (dst, names) => {
-    const have = new Set((refs.current[dst].items || []).map(i => i.name)); const dup = names.filter(n => have.has(n));
+  const guardOverwrite = async (dst, names, dstPath) => {
+    let items = refs.current[dst].items || [];
+    if (dstPath && dstPath !== refs.current[dst].path) { try { items = (await (dst === 'local' ? rawLocal : rawRemote)(dstPath)).items; } catch { items = []; } }
+    const have = new Set(items.map(i => i.name)); const dup = names.filter(n => have.has(n));
     if (!dup.length) return names;
     const list = dup.slice(0, 4).map(n => `“${n}”`).join(', ') + (dup.length > 4 ? ` and ${dup.length - 4} more` : '');
     const a = await dlg.choose('Replace existing files?', `${dup.length === 1 ? list + ' already exists' : list + ' already exist'} in the destination folder.`,
       [{ id: 'replace', label: dup.length === 1 ? 'Replace' : 'Replace all', kind: 'danger' }, ...(dup.length < names.length || dup.length > 1 ? [{ id: 'skip', label: 'Skip existing' }] : []), { id: 'cancel', label: 'Cancel' }]);
     if (a === 'replace') return names; if (a === 'skip') return names.filter(n => !have.has(n)); return [];
   };
-  const transfer = async (src, dst, names0, srcPath = dirOf(src)) => {
-    const names = await guardOverwrite(dst, names0); const dd = dirOf(dst);
+  const transfer = async (src, dst, names0, srcPath = dirOf(src), dstPath) => {
+    const names = await guardOverwrite(dst, names0, dstPath); const dd = dstPath || dirOf(dst);
     for (const n of names) {
       if (src === 'local' && dst !== 'local') serverJob('up', join(srcPath, n), join(dd, n), n, dst);
       else if (src !== 'local' && dst === 'local') serverJob('down', join(dd, n), join(srcPath, n), n, dst);
@@ -163,12 +186,12 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   const api_ = (id) => kindOf(id) === 'local' ? { b: '/local', body: (p) => ({ path: p }) } : { b: `/sftp/${sid}`, body: (p) => ({ path: p }) };
   const act = (id) => async (name, items) => {
     const dir = dirOf(id); const kind = kindOf(id); const { b } = api_(id); const go = () => goFn[id](dir);
-    const err = (e) => toast(e.message, 'error');
+    const err = (e) => { addLog(`Error: ${e.message}`, 'err'); toast(e.message, 'error'); };
     switch (name) {
       case 'refresh': return go();
-      case 'mkdir': { const n = await dlg.prompt(kind === 'local' ? 'New local folder' : 'New remote folder', ''); if (n) api(`${b}/mkdir`, { method: 'POST', body: { path: join(dir, n) } }).then(go).catch(err); return; }
+      case 'mkdir': { const n = await dlg.prompt(kind === 'local' ? 'New local folder' : 'New remote folder', ''); if (n) api(`${b}/mkdir`, { method: 'POST', body: { path: join(dir, n) } }).then(() => { addLog(`Created folder ${join(dir, n)}`, 'ok'); go(); }).catch(err); return; }
       case 'newfile': { const n = await dlg.prompt('New empty file', '', 'e.g. notes.txt'); if (n) api(`${b}/text?path=${encodeURIComponent(join(dir, n))}`, { method: 'PUT', body: { text: '' } }).then(go).catch(err); return; }
-      case 'rename': { const n = await dlg.prompt('Rename', items[0].name); if (n && n !== items[0].name) api(`${b}/rename`, { method: 'POST', body: { from: join(dir, items[0].name), to: join(dir, n) } }).then(go).catch(err); return; }
+      case 'rename': { const n = await dlg.prompt('Rename', items[0].name); if (n && n !== items[0].name) api(`${b}/rename`, { method: 'POST', body: { from: join(dir, items[0].name), to: join(dir, n) } }).then(() => { addLog(`Renamed ${items[0].name} to ${n}`, 'ok'); go(); }).catch(err); return; }
       case 'delete': {
         if (kind === 'local') { if (await dlg.confirm('Delete local items?', `${items.length} item(s) will be permanently deleted.`, true)) api('/local/delete', { method: 'POST', body: { paths: items.map(i => join(dir, i.name)) } }).then(() => { setSel(id)(new Set()); go(); }).catch(err); return; }
         if (await dlg.confirm('Delete from server?', items.length === 1 ? `“${items[0].name}” will be permanently deleted${items[0].type === 'dir' ? ' with everything inside it' : ''}.` : `${items.length} items will be permanently deleted.`, true)) {
@@ -219,6 +242,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       { label: 'Copy path', disabled: items.length !== 1, run: () => A('copyPath', items) }, '-', { label: 'Delete', run: () => A('delete', items) }];
   };
   const dropTo = (id) => (d) => transfer(d.id, id, d.names, d.path);
+  const dropToDir = (id) => (d, target) => transfer(d.id, id, d.names, d.path, target);
   const cancel = (x) => x.via === 'browser' ? aborts.current[x.id]?.() : api(`/sftp/jobs/${x.id}/cancel`, { method: 'POST' }).then(() => upd(x.id, { state: 'cancelled' }));
   const finished = queue.filter(q => ['done', 'error', 'cancelled'].includes(q.state));
   const running = queue.filter(q => ['queued', 'running'].includes(q.state));
@@ -239,11 +263,16 @@ export default function Session({ sess, localEnabled, active, onClose }) {
           <button className="btn sm ghost" onClick={() => setView({ flip: !vw.flip })} title="Swap the two panes" data-testid="flip"><Icon n="swap" s={13} />Swap</button></>}
         {!localEnabled && <span className="muted" style={{ fontSize: 11.5 }}>Local pane: desktop app, or set DEVHUB_LOCAL_ROOT on the server.</span>}
       </div>
+      <div className="tx-log" data-testid="tx-log">
+        <div className="row" style={{ gap: 6 }}><button className="icon-btn" aria-label={logOpen ? 'Hide log' : 'Show log'} aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}><Icon n={logOpen ? 'chevd' : 'chev'} s={14} /></button><b style={{ fontWeight: 600, fontSize: 12.5 }}>Connection log</b><span className="muted" style={{ fontSize: 11.5 }}>{log[log.length - 1]?.text}</span><span className="grow" />
+          {logOpen && <><button className="btn sm ghost" onClick={() => copyWithToast(log.map(l => `${new Date(l.t).toLocaleTimeString()} ${l.text}`).join('\n'), toast, 'Log copied')}>Copy</button><button className="btn sm ghost" onClick={() => setLog([])}>Clear</button></>}</div>
+        {logOpen && <div className="tx-log-body mono" ref={logBox} aria-live="off">{log.length ? log.map((l, i) => <div key={i} className={l.kind}><span className="muted">{new Date(l.t).toLocaleTimeString([], { hour12: false })}</span> {l.text}</div>) : <span className="muted">Nothing yet.</span>}</div>}
+      </div>
       <div ref={splitRef} className={'tx-split ' + dirV}>
         {order.map((id, ix) => {
           const k = kindOf(id); const s = st[id];
           return <Fragment key={id}>{ix === 1 && <div className={'tx-gutter ' + dirV} role="separator" aria-orientation={dirV === 'h' ? 'vertical' : 'horizontal'} tabIndex={0} title="Drag to resize the panes (double-click to reset)" data-testid="tx-gutter" onPointerDown={startSplit} onDoubleClick={() => setView({ ratio: 0.5 })} onKeyDown={(e) => { const d = dirV === 'h' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']; if (e.key === d[0]) setView({ ratio: ratio - 0.05 }); if (e.key === d[1]) setView({ ratio: ratio + 0.05 }); }} />}<Pane id={id} kind={k} title={titleOf(id)} {...s} home={k === 'local' ? '/' : sess.cwd} copyTo={copyLabel(id)}
-            onGo={(p) => { setSel(id)(new Set()); goFn[id](p); }} onAction={act(id)} selection={sel[id]} setSelection={setSel(id)} menuFor={menu(id)} onDropItems={dropTo(id)}
+            onGo={(p) => { setSel(id)(new Set()); goFn[id](p); }} onAction={act(id)} selection={sel[id]} setSelection={setSel(id)} menuFor={menu(id)} onDropItems={dropTo(id)} onDropToDir={dropToDir(id)} fetchDir={k === 'local' ? rawLocal : rawRemote}
             onDropFiles={k === 'remote' ? (files) => uploadMany(files, dirOf(id), id) : undefined} onStatus={id === order[order.length - 1] ? setStatusR : undefined} style={order.length > 1 ? { flex: `${ix === 0 ? ratio : 1 - ratio} 1 0`, minWidth: 0, minHeight: 0 } : undefined} /></Fragment>;
         })}
       </div>

@@ -55,3 +55,10 @@ test('overwrite prompt and pane divider', () => {
   const s = src('web/src/modules/sftp/Session.jsx');
   assert.match(s, /guardOverwrite/); assert.match(s, /Replace existing files\?/); assert.match(s, /uploadMany/); assert.match(s, /tx-gutter/);
 });
+
+test('connection log, folder tree and Mocks keeps its page', () => {
+  const s = src('web/src/modules/sftp/Session.jsx'), t = src('web/src/modules/sftp/FolderTree.jsx'), pn = src('web/src/modules/sftp/Pane.jsx');
+  assert.match(s, /Connection log/); assert.match(s, /Directory listing successful/); assert.match(s, /File transfer successful/); assert.match(s, /onDropToDir/);
+  assert.match(t, /application\/x-devhub/); assert.match(pn, /FolderTree/); assert.match(pn, /tree-toggle/);
+  assert.doesNotMatch(src('web/src/modules/mock/index.jsx'), /wasActive/);
+});

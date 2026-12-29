@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.36
+- Mocks reopens the mock and route you had open when you switch back from Requests or Transfer. The overview shows only when nothing is open.
+- Transfer: a connection log (connect, listing, transfers, errors) above the panes. Collapse it, copy it or clear it.
+- Transfer: a folders-only tree above each file list, with a draggable divider. Click a folder to open it. Drop files on a folder to copy them into it. A toggle hides the tree.
+
 ## 0.2.35
 - Transfer asks before replacing a file that already exists at the destination (Replace / Skip existing / Cancel). It covers drag and drop, double-click, Copy to other pane and uploads.
 - A draggable divider between the two panes, for side by side and top / bottom. Double-click it to reset; arrow keys nudge it.

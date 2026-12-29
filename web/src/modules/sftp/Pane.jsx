@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import FolderTree from './FolderTree.jsx';
 import { Icon, useContextMenu } from '../../ui.jsx';
 import { fmtBytes, fmtDate } from '../../api.js';
 
@@ -6,12 +7,16 @@ const ROW = 26;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /* Windowed list: only the rows in view are in the DOM, so 100k-entry directories stay smooth. */
-export default function Pane({ id, kind, title, path, items, loading, error, onGo, onAction, onDropItems, onDropFiles, menuFor, selection, setSelection, onStatus, home = '/', copyTo, style }) {
+export default function Pane({ id, kind, title, path, items, loading, error, onGo, onAction, onDropItems, onDropFiles, menuFor, selection, setSelection, onStatus, home = '/', copyTo, style, fetchDir, onDropToDir }) {
   const [sort, setSort] = useState({ by: 'name', dir: 1 });
   const [scroll, setScroll] = useState(0); const [h, setH] = useState(400);
   const [filter, setFilter] = useState(''); const [addr, setAddr] = useState(path); const [over, setOver] = useState(false);
   const box = useRef(); const last = useRef(null);
   const [ctx, ctxEl] = useContextMenu();
+  const [treeOn, setTreeOnS] = useState(() => { try { return localStorage.getItem('dh.txTree') !== '0'; } catch { return true; } });
+  const setTreeOn = (v) => { setTreeOnS(v); try { localStorage.setItem('dh.txTree', v ? '1' : '0'); } catch { /* */ } };
+  const [treeH, setTreeH] = useState(() => { try { return Math.min(400, Math.max(50, Number(localStorage.getItem('dh.txTreeH')) || 120)); } catch { return 120; } });
+  const startTreeDrag = (e) => { e.preventDefault(); const y0 = e.clientY, h0 = treeH; let h = h0; const mv = (ev) => { h = Math.min(400, Math.max(50, h0 + ev.clientY - y0)); setTreeH(h); }; const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); try { localStorage.setItem('dh.txTreeH', String(h)); } catch { /* */ } }; window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); };
   const [hidden, setHiddenS] = useState(() => { try { return localStorage.getItem('dh.txHidden') === '1'; } catch { return false; } });   // true = hide dot-files
   const setHidden = (v) => { setHiddenS(v); try { localStorage.setItem('dh.txHidden', v ? '1' : '0'); } catch { /* */ } };
   const nav = useRef({ stack: [], i: -1, skip: false }); const [, force] = useState(0);
@@ -87,6 +92,7 @@ export default function Pane({ id, kind, title, path, items, loading, error, onG
         <input className="grow mono pane-addr" value={addr} onChange={(e) => setAddr(e.target.value)} aria-label={title + ' path'}
           onKeyDown={(e) => e.key === 'Enter' && onGo(addr || '/')} onBlur={() => setAddr(path)} spellCheck={false} />
         <button className={'icon-btn' + (hidden ? '' : ' on')} title={hidden ? 'Hidden files are hidden — click to show' : 'Showing hidden files — click to hide'} onClick={() => setHidden(!hidden)} aria-label="Toggle hidden files" aria-pressed={!hidden}><Icon n="eye" s={15} /></button>
+        {fetchDir && <button className={'icon-btn' + (treeOn ? ' on' : '')} title={treeOn ? 'Hide folder tree' : 'Show folder tree'} onClick={() => setTreeOn(!treeOn)} aria-label="Toggle folder tree" aria-pressed={treeOn} data-testid="tree-toggle"><Icon n="collapse" s={15} /></button>}
         <button className="icon-btn" title="Copy path" onClick={() => onAction('copyDir', [])} aria-label="Copy path"><Icon n="copy" s={15} /></button>
         <button className="icon-btn" title="New folder" onClick={() => onAction('mkdir', [])} aria-label="New folder"><Icon n="folder" s={15} /></button>
         <button className="icon-btn" title="New file" onClick={() => onAction('newfile', [])} aria-label="New file"><Icon n="file" s={15} /></button>
@@ -101,6 +107,7 @@ export default function Pane({ id, kind, title, path, items, loading, error, onG
         <span className="grow" />
         <input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 110, padding: '3px 8px', fontSize: 12 }} aria-label="Filter files" />
       </div>
+      {fetchDir && treeOn && <><div className="pane-tree" style={{ height: treeH }}><FolderTree fetchDir={fetchDir} path={path} items={items} onGo={onGo} onDropTo={(d, target) => d.id !== id || target !== path ? onDropToDir(d, target) : null} /></div><div className="tree-gutter" role="separator" aria-orientation="horizontal" title="Drag to resize the folder tree" onPointerDown={startTreeDrag} /></>}
       <div ref={box} tabIndex={0} onKeyDown={keys} onScroll={(e) => setScroll(e.currentTarget.scrollTop)} style={{ flex: 1, overflow: 'auto', position: 'relative', outline: 'none' }}
         onContextMenu={(e) => { if (e.target === e.currentTarget || e.target.dataset.fill) ctx(e, menuFor(null, [])); }} onClick={(e) => { if (e.target === e.currentTarget || e.target.dataset.fill) setSelection(new Set()); }}>
         <div className="fl-head" style={{ position: 'sticky', top: 0, zIndex: 2 }}><span onClick={() => sortBy('name')}>Name{arrow('name')}</span><span onClick={() => sortBy('size')} className="fl-size">Size{arrow('size')}</span><span onClick={() => sortBy('mtime')}>Modified{arrow('mtime')}</span><span>{kind === 'remote' ? 'Perms' : ''}</span></div>

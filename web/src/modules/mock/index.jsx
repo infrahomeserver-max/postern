@@ -390,7 +390,6 @@ export default function MockModule({ active }) {
   const [renId, setRenId] = useState(null); const [sel, setSel] = useState(null); const [rsel, setRsel] = useState(null); const [pick, setPick] = useState(false); const [smp, setSmp] = useState(false); const [wsdl, setWsdl] = useState(false);
   const mock = mocks.items?.find(m => m.id === sel) || null;
   // Clicking Mocks in the sidebar always lands on the overview, also when a mock was open before.
-  const wasActive = useRef(active); useEffect(() => { if (active && !wasActive.current) setSel(null); wasActive.current = active; }, [active]);
   // No mock is opened by itself: the Mocks button lands on the overview (sel null); a mock that was deleted sends you back to it.
   useEffect(() => { if (sel && sel !== '__samples' && sel !== '__network' && mocks.items && !mocks.items.some((m) => m.id === sel)) setSel(null); }, [mocks.items, sel]);
   const wantRoute = useRef(null);
