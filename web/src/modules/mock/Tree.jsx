@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../ui.jsx';
 import PanelBar from '../../panelbar.jsx';
 
-export const FOLDER_ICONS = ['folder', 'box', 'db', 'globe', 'server', 'api', 'lock', 'mock', 'shield', 'pulse', 'term', 'transfer'];
+export const FOLDER_ICONS = ['folder', 'box', 'db', 'globe', 'server', 'file', 'lock', 'shield', 'pulse', 'term', 'send', 'link'];   // never the icons of the main screens (Requests, Transfer, Mocks)
 const LS = 'dh.mockTree';
 const load = () => { try { const v = JSON.parse(localStorage.getItem(LS) || '{}'); return { folders: Array.isArray(v.folders) ? v.folders : [], open: v.open && typeof v.open === 'object' ? v.open : {} }; } catch { return { folders: [], open: {} }; } };
 const T_MOCK = 'application/x-postern-mock', T_ROUTE = 'application/x-postern-route';
@@ -43,10 +43,13 @@ export default function MockTree({ mocks, sel, rsel, onHome, onOpenMock, onOpenR
   };
   const iconFolder = (f, icon) => { list.filter((m) => m.folder === f.name).forEach((m) => saveMock({ ...m, folderIcon: icon }, { immediate: true })); persist({ ...meta, folders: meta.folders.some((x) => x.name === f.name) ? meta.folders.map((x) => (x.name === f.name ? { ...x, icon } : x)) : [...meta.folders, { name: f.name, icon }] }); };
   const deleteFolder = async (f) => {
-    const n = list.filter((m) => m.folder === f.name).length;
-    if (!(await dlg.confirm('Delete folder?', n ? `“${f.name}” goes away. Its ${n} mock${n === 1 ? '' : 's'} stay, listed without a folder.` : `“${f.name}” is empty.`, false))) return;
-    list.filter((m) => m.folder === f.name).forEach((m) => saveMock({ ...m, folder: '', folderIcon: '' }, { immediate: true }));
-    persist({ ...meta, folders: meta.folders.filter((x) => x.name !== f.name) });
+    const inside = list.filter((m) => m.folder === f.name); const n = inside.length;
+    const dropFolder = () => persist({ ...meta, folders: meta.folders.filter((x) => x.name !== f.name) });
+    if (!n) { if (await dlg.confirm('Delete folder?', `“${f.name}” is empty.`, false)) dropFolder(); return; }
+    const a = await dlg.choose('Delete folder', `“${f.name}” holds ${n} mock${n === 1 ? '' : 's'}. What should happen to ${n === 1 ? 'it' : 'them'}?`, [
+      { id: 'cancel', label: 'Cancel' }, { id: 'keep', label: `Delete folder, keep the mock${n === 1 ? '' : 's'}` }, { id: 'all', label: `Delete folder and ${n === 1 ? 'its mock' : 'all ' + n + ' mocks'}`, kind: 'danger' }]);
+    if (a === 'keep') { inside.forEach((m) => saveMock({ ...m, folder: '', folderIcon: '' }, { immediate: true })); dropFolder(); }
+    else if (a === 'all') { if (!(await dlg.confirm('Delete the mocks too?', `${inside.map((m) => '“' + m.name + '”').slice(0, 4).join(', ')}${n > 4 ? ' and ' + (n - 4) + ' more' : ''} will be deleted and their URLs stop working. This cannot be undone.`))) return; for (const m of inside) await actions.removeMock(m); dropFolder(); }
   };
 
   const dropOnFolder = (e, name) => { e.preventDefault(); setOver(''); const id = e.dataTransfer.getData(T_MOCK); const m = list.find((x) => x.id === id); if (m) setFolder(m, name); };
@@ -97,8 +100,9 @@ export default function MockTree({ mocks, sel, rsel, onHome, onOpenMock, onOpenR
   return (
     <div className="mock-tree col" data-testid="mock-tree" style={{ minHeight: 0, flex: 1 }}>
       <PanelBar search={search} setSearch={setSearch} placeholder="Search mocks" plus-tour="mock-new" onCollapse={collapseAll} onHide={panel.toggle}
-        plus={[{ label: 'New mock', icon: 'plus', run: actions.newMock }, { label: 'From a sample response…', icon: 'shield', run: actions.fromSample }, { label: 'From a collection…', icon: 'box', run: actions.fromCollection }, { label: 'From a WSDL (SOAP)…', icon: 'code', run: actions.fromWsdl }, '-',
-          { label: 'New folder', icon: 'folder', run: () => newFolder(null) }, '-', { label: 'Sample ERP (dummy data)…', icon: 'box', run: actions.samples }, { label: 'Mocks on the network…', icon: 'globe', run: actions.network }]}
+        plus={[{ heading: 'Create' }, { label: 'New mock', icon: 'plus', run: () => actions.newMock('') }, { label: 'New folder', icon: 'folder', run: () => newFolder(null) },
+          { heading: 'New mock from…' }, { label: 'Sample response…', icon: 'file', run: () => actions.fromSample('') }, { label: 'Collection…', icon: 'box', run: actions.fromCollection }, { label: 'WSDL (SOAP)…', icon: 'term', run: actions.fromWsdl },
+          { heading: 'Look around' }, { label: 'Sample ERP (dummy data)…', icon: 'db', run: actions.samples }, { label: 'Mocks on the network…', icon: 'globe', run: actions.network }]}
         more={[{ label: 'Import mocks…', icon: 'upload', run: actions.importMocks }, { label: 'Export all mocks', icon: 'download', run: actions.exportMocks, disabled: !all.length }]} />
       <div className="mt-scroll" style={{ overflow: 'auto', flex: 1, padding: '0 6px 8px' }}>
         <div className={'tree-item' + (!sel ? ' active' : '')} onClick={onHome} data-testid="tree-home" title="Overview of all mock servers"><Icon n="home" s={14} c="var(--accent2)" /><b className="grow">Overview</b><span className="muted" style={{ fontSize: 10.5 }}>{all.length}</span></div>
@@ -119,6 +123,9 @@ export default function MockTree({ mocks, sel, rsel, onHome, onOpenMock, onOpenR
       </div>
       {menu && <div className="tree-menu" role="menu" style={{ left: Math.min(menu.x, innerWidth - 230), top: Math.min(menu.y, innerHeight - 330) }}>
         {menuFolder && <>
+          <button role="menuitem" className="mi" data-testid="folder-new-mock" onClick={() => { setMenu(null); persist({ ...meta, open: { ...meta.open, ['f:' + menuFolder.name]: true } }); actions.newMock(menuFolder.name); }}><Icon n="plus" s={13} />New mock here…</button>
+          <button role="menuitem" className="mi" data-testid="folder-sample-mock" onClick={() => { setMenu(null); persist({ ...meta, open: { ...meta.open, ['f:' + menuFolder.name]: true } }); actions.fromSample(menuFolder.name); }}><Icon n="file" s={13} />New mock from a sample here…</button>
+          <div className="mpop-sep" />
           <button role="menuitem" className="mi" onClick={() => { setMenu(null); renameFolder(menuFolder); }}><Icon n="edit" s={13} />Rename folder…</button>
           <button role="menuitem" className="mi" onClick={() => { setMenu(null); actions.exportMocks(all.filter((m) => m.folder === menuFolder.name), menuFolder.name); }}><Icon n="download" s={13} />Export this folder</button>
           <div className="muted" style={{ fontSize: 11, padding: '6px 10px 2px' }}>Icon</div>
@@ -127,12 +134,15 @@ export default function MockTree({ mocks, sel, rsel, onHome, onOpenMock, onOpenR
           <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={() => { setMenu(null); deleteFolder(menuFolder); }}><Icon n="trash" s={13} />Delete folder</button>
         </>}
         {menuMock && <>
+          <button role="menuitem" className="mi" data-testid="mock-add-route" onClick={() => { setMenu(null); addRoute(menuMock); }}><Icon n="plus" s={13} />Add route</button>
+          <button role="menuitem" className="mi" data-testid="mock-add-sample" onClick={() => { setMenu(null); actions.addSample(menuMock.id); }}><Icon n="file" s={13} />Add route from a sample…</button>
+          <div className="mpop-sep" />
           <div className="muted" style={{ fontSize: 11, padding: '6px 10px 2px' }}>Move to folder</div>
           {folders.map((f) => <button key={f.name} role="menuitem" className={'mi' + (menuMock.folder === f.name ? ' on' : '')} onClick={() => { setMenu(null); setFolder(menuMock, f.name); }}><Icon n={f.icon} s={13} />{f.name}</button>)}
-          <button role="menuitem" className="mi" onClick={() => { setMenu(null); newFolder(menuMock); }}><Icon n="plus" s={13} />New folder…</button>
+          <button role="menuitem" className="mi" onClick={() => { setMenu(null); newFolder(menuMock); }}><Icon n="folder" s={13} />New folder…</button>
           {menuMock.folder && <button role="menuitem" className="mi" onClick={() => { setMenu(null); setFolder(menuMock, ''); }}><Icon n="x" s={13} />Take out of folder</button>}
-          <button role="menuitem" className="mi" onClick={() => { setMenu(null); actions.exportMocks([menuMock], menuMock.name); }}><Icon n="download" s={13} />Export this mock</button>
           <div className="mpop-sep" />
+          <button role="menuitem" className="mi" onClick={() => { setMenu(null); actions.exportMocks([menuMock], menuMock.name); }}><Icon n="download" s={13} />Export this mock</button>
           <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={() => { setMenu(null); deleteMock(menuMock); }}><Icon n="trash" s={13} />Delete this mock</button>
         </>}
       </div>}

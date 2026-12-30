@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.40
+- Mocks menus: the mock's menu now starts with **Add route** and **Add route from a sample…**, then Move to folder (with New folder…), then Export and Delete. Entries no longer start with "A" (Sample response…, Collection…, WSDL (SOAP)…).
+- Mocks: the folder icon choices no longer include the eye.
+
+## 0.2.39
+- Mocks, + menu: grouped under Create, New mock from… and Look around. Each entry has its own icon.
+- Mocks, folder menu: **New mock here…** and **New mock from a sample here…** create the mock inside that folder. Folder icons no longer include the icons of the main screens (Requests, Transfer, Mocks).
+- Mocks, deleting a folder now asks: delete the folder and keep its mocks, or delete the folder and its mocks (with a second confirmation).
+- Mocks, mock menu: "New folder…" is now "A new folder…" under "Move this mock to", and **Add a route from a sample…** adds to that mock. A sample started from + or a folder always makes a new mock.
+
 ## 0.2.38
 - Mocks, "Create a mock from a sample": a date field now has a **Date rule** button with a dropdown, "How should dates be chosen?". Each choice has a one-line description: Random day, Fixed day each month, Month start or end (first or last day, first or last working day, or the 2nd, 7th … working day counted from the start or the end), Day set per month, Fiscal periods (for example 13 periods of 28 days) and Mixed dates (month end, month start, weekends and days such as the 15th or 27th). From and To can be edited.
 - **Follow the sample's pattern** (checkbox): the rule is read from the dates of your sample, shown in plain words, and kept up to date if the sample changes. Switch it off to set everything yourself. Nothing changes until you tick it.

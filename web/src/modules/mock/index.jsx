@@ -396,8 +396,10 @@ export default function MockModule({ active }) {
   useEffect(() => { setRsel(wantRoute.current || mock?.routes?.[0]?.id || null); wantRoute.current = null; }, [sel]); // eslint-disable-line
   const save = (m) => mocks.save(m);
   const uniqueName = (base) => { const have = new Set((mocks.items || []).map((x) => (x.name || '').toLowerCase())); if (!have.has(String(base).toLowerCase())) return base; let n = 2; while (have.has((base + ' ' + n).toLowerCase())) n++; return base + ' ' + n; };
-  const create = async (name0, routes = []) => { const name = uniqueName(name0); const m = { id: newId(), name, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
-  useEffect(() => { const take = () => { const p = takePendingMock(); if (p) { setSel(null); setSmp(p); } }; take(); addEventListener('postern:mock-from', take); return () => removeEventListener('postern:mock-from', take); }, []);
+  const [smpMode, setSmpMode] = useState('both');   // where a sample may go: 'new' (from + or a folder), 'add' (from a mock) or 'both' (from another screen)
+  const wantFolder = useRef('');   // the folder a new mock should be created in (set by a folder's menu)
+  const create = async (name0, routes = [], folder = '') => { const name = uniqueName(name0); const fo = folder ? { folder, folderIcon: (mocks.items || []).find((x) => x.folder === folder)?.folderIcon || '' } : {}; const m = { id: newId(), name, ...fo, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
+  useEffect(() => { const take = () => { const p = takePendingMock(); if (p) { setSel(null); setSmpMode('both'); setSmp(p); } }; take(); addEventListener('postern:mock-from', take); return () => removeEventListener('postern:mock-from', take); }, []);
   const route = mock?.routes?.find(r => r.id === rsel);
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
   const addRoute = (m0 = mock) => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...m0, routes: [...(m0.routes || []), r] }); if (m0.id !== sel) { wantRoute.current = r.id; setSel(m0.id); } else setRsel(r.id); };
@@ -426,8 +428,9 @@ export default function MockModule({ active }) {
     } catch (e) { toast(e.message, 'error'); }
   };
   const actions = {
-    newMock: async () => { const n = (await dlg.prompt('New mock server', '', 'My API mock'))?.trim(); if (n) create(n); },
-    fromSample: () => setSmp(true), fromCollection: () => setPick(true), fromWsdl: () => setWsdl(true), samples: () => setSel('__samples'), network: () => setSel('__network'), importMocks, exportMocks,
+    newMock: async (folder = '') => { const n = (await dlg.prompt(folder ? `New mock in “${folder}”` : 'New mock server', '', 'My API mock'))?.trim(); if (n) create(n, [], folder); },
+    addSample: (id) => { setSmpMode('add'); setSel(id); setSmp(true); }, removeMock: async (m) => { await mocks.remove(m.id); if (sel === m.id) setSel(null); },
+    fromSample: (folder = '') => { wantFolder.current = typeof folder === 'string' ? folder : ''; setSmpMode('new'); setSmp(true); }, fromCollection: () => setPick(true), fromWsdl: () => setWsdl(true), samples: () => setSel('__samples'), network: () => setSel('__network'), importMocks, exportMocks,
   };
   const [shInfo, setShInfo] = useState(null);
   useEffect(() => { if (!mock?.id || !active) return undefined; let live = true; const load = () => api('/public/info').then((i) => live && setShInfo(i)).catch(() => {}); load(); const t = setInterval(load, 4000); return () => { live = false; clearInterval(t); }; }, [mock?.id, mock?.reach, mock?.publicPath, active]); // eslint-disable-line
@@ -479,7 +482,7 @@ export default function MockModule({ active }) {
       </div>
       </div>
       {wsdl && <FromWsdl onClose={() => setWsdl(false)} onCreate={async (m, ep) => { setWsdl(false); const x = await create(`${m.title} (SOAP mock)`, routesFromWsdl(ep)); toast(`Created ${x.routes.length} SOAP routes — POST to the mock URL`, 'success'); }} />}
-      {smp && <FromSample initial={smp === true ? null : smp} hasMock={!!mock && sel !== '__samples' && sel !== '__network'} onClose={() => setSmp(false)} onCreate={async (o) => {
+      {smp && <FromSample initial={smp === true ? null : smp} hasMock={smpMode !== 'new' && !!mock && sel !== '__samples' && sel !== '__network'} onClose={() => setSmp(false)} onCreate={async (o) => {
         setSmp(false);
         const g = o.gen; const xml = g.kind === 'xml'; const ct = [{ key: 'Content-Type', value: xml ? 'text/xml; charset=utf-8' : 'application/json', enabled: true }];
         const r = { id: rid(), enabled: true, method: o.method, path: o.path.startsWith('/') ? o.path : '/' + o.path, name: 'From sample', status: o.status || 200, headers: ct, body: g.body, delay: 0 };
@@ -490,7 +493,7 @@ export default function MockModule({ active }) {
         if (g.errors) STD_FAIL.forEach(([name, status, body]) => scs.push({ id: rid(), name, status, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body, delay: 0, when: [] }));
         if (scs.length) r.scenarios = scs;
         if (o.target === 'add' && mock) { await mocks.save({ ...mock, routes: [...(mock.routes || []), r] }, { immediate: true }); setRsel(r.id); toast('Route added with fake data', 'success'); }
-        else { const m = await create('Mock from sample', [r]); toast('Mock server created with fake data', 'success'); }
+        else { const m = await create('Mock from sample', [r], wantFolder.current); wantFolder.current = ''; toast('Mock server created with fake data', 'success'); }
       }} />}
       {pick && <FromCollection onClose={() => setPick(false)} onCreate={async (c) => { setPick(false); const m = await create(c.name + ' (mock)', routesFromCollection(c)); toast(`Created ${m.routes.length} routes from “${c.name}”`, 'success'); }} />}
       {dlg.el}
