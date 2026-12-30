@@ -401,8 +401,12 @@ details.adv > :not(summary) { margin-left: 18px; margin-right: 2px; margin-top: 
 .cv-g.hot::after { border-left-color: var(--accent2); border-left-width: 2px; }
 .cv-more { background: var(--panel2); border: 1px solid var(--line); color: var(--muted); border-radius: 4px; font: inherit; font-size: 11px; padding: 0 6px; margin: 0 6px; cursor: pointer; }
 .cv-more:hover { color: var(--text); }
-.cv-mark { background: color-mix(in srgb, #e6b450 40%, transparent); color: inherit; border-radius: 2px; }
-.cv-mark.cv-cur { background: #e6b450; color: #111; outline: 1px solid #fff3; }
+.cv-mark { background: #f5d547; color: #111; border-radius: 2px; box-shadow: 0 0 0 1px #f5d547; }
+.cv-mark span, .cv-mark * { color: #111 !important; }        /* the text inside a match is always dark on yellow, whatever its syntax colour */
+.cv-mark.cv-cur { background: #ff8a1f; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #ff8a1f; }
+.cv-txt, .cv-txt * { user-select: text; -webkit-user-select: text; cursor: text; }
+.cv-gut, .cv-arrow { user-select: none; -webkit-user-select: none; }
+.cv-g, .cv-g::before { cursor: pointer; }
 .cv-find { position: absolute; top: 6px; right: 22px; z-index: 5; display: flex; gap: 6px; align-items: center; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; box-shadow: var(--shadow); }
 .cv-find input { width: 200px; }
 .cv-count { min-width: 70px; font-size: 12px; }
@@ -429,7 +433,9 @@ details.adv > :not(summary) { margin-left: 18px; margin-right: 2px; margin-top: 
 .fold-tools .btn { border-color: color-mix(in srgb, var(--accent2) 45%, var(--line)); }
 .fold-tools .btn:hover { border-color: var(--accent2); }
 .bigtext { display: flex; flex-direction: column; gap: 6px; }
-.bigtext-bar, .bigtext-foot { flex-wrap: wrap; gap: 8px; }
+.bigtext-bar, .bigtext-foot { flex-wrap: wrap; gap: 8px; align-items: center; }
+.bigtext-foot { padding: 6px 0 0; }
+.bigtext-foot .btn, .bigtext-bar .btn { display: inline-flex; align-items: center; gap: 6px; }
 .bigtext-pre { max-height: 360px; overflow: auto; margin: 0; white-space: pre; }
 .ph-help summary { cursor: pointer; }
 .ph-help code { white-space: normal; overflow-wrap: anywhere; line-height: 1.8; }

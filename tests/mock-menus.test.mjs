@@ -23,6 +23,20 @@ test('deleting a folder asks what happens to its mocks', () => {
 });
 
 test('a sample can be started as a new mock or as a route of a mock', () => {
-  assert.match(idx, /addSample: \(id\)/); assert.match(idx, /smpMode !== 'new'/);
+  assert.match(idx, /addSample: \(id\)/); assert.match(idx, /setSmpPreset\(\{ target: 'add'/);
   assert.match(idx, /create\(n, \[\], folder\)/);
+});
+
+test('one sample dialog everywhere: new mock, add to a mock, or replace a route body', () => {
+  assert.match(idx, /data-testid="smp-target"/); assert.match(idx, /data-testid="smp-rebuild"/); assert.match(idx, /data-testid="smp-add"/); assert.match(idx, /data-testid="smp-new"/);
+  assert.match(idx, /rebuildSample: \(id, routeId\)/); assert.match(idx, /data-testid="rebuild-sample"/);
+});
+
+test('routes have a right-click and ⋯ menu with delete, duplicate and rebuild', () => {
+  for (const t of ['route-menu-rebuild', 'route-menu-duplicate', 'route-menu-delete', 'tree-route-menu']) assert.match(tree, new RegExp(`data-testid="${t}"`));
+  assert.equal((tree.match(/onContextMenu=/g) || []).length, 3);   // folder, mock and route rows
+});
+
+test('Echo the request asks before it replaces a body', () => {
+  assert.match(idx, /Replace the body\?/);
 });

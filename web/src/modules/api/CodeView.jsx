@@ -28,7 +28,21 @@ export default function CodeView({ text, kind, fold, cmd, wrap = true }) {
   useEffect(() => { if (!findOpen || !matches.length) return; const t = setTimeout(() => root.current?.querySelector('.cv-cur')?.scrollIntoView({ block: 'center', inline: 'nearest' }), 30); return () => clearTimeout(t); }, [cur, findOpen, matches, collapsed, limit]);
   useEffect(() => { if (matches.length) reveal(matches[Math.min(cur, matches.length - 1)][0]); }, [matches]); // eslint-disable-line
   useEffect(() => {
-    const h = (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && (over.current || root.current?.contains(document.activeElement))) { e.preventDefault(); setFindOpen(true); setTimeout(() => { input.current?.focus(); input.current?.select(); }, 0); } };
+    const h = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase(); const r = root.current; if (!r || r.offsetParent === null) return;   // not this viewer, or it is hidden
+      const ae = document.activeElement; const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && !r.contains(ae);
+      const mine = over.current || r.contains(ae) || (!typing && (!ae || ae === document.body));
+      if (!mine) return;
+      if (k === 'f') {
+        e.preventDefault();
+        const sel = String(window.getSelection?.() || '').trim();   // select a word, press Ctrl+F: it is searched for
+        if (sel && sel.length <= 200 && !sel.includes('\n')) setQ(sel);
+        setFindOpen(true); setTimeout(() => { input.current?.focus(); input.current?.select(); }, 0);
+      } else if (k === 'a' && !(ae && ae === input.current)) {   // Ctrl+A selects the response, not the whole window
+        const b = r.querySelector('.cv-body'); if (b) { e.preventDefault(); const rg = document.createRange(); rg.selectNodeContents(b); const sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(rg); }
+      }
+    };
     addEventListener('keydown', h); return () => removeEventListener('keydown', h);
   }, []);
   useEffect(() => { if (!cmd?.n) return; if (cmd.type === 'find') { setFindOpen(true); setTimeout(() => input.current?.focus(), 0); } else if (cmd.type === 'expand') setCollapsed(new Set()); else if (cmd.type === 'collapse') { const s = new Set(); let first = true; for (const b of blocks.values()) { if (first) { first = false; continue; } s.add(b.start); } setCollapsed(s); } }, [cmd?.n]); // eslint-disable-line
@@ -61,7 +75,7 @@ export default function CodeView({ text, kind, fold, cmd, wrap = true }) {
         {rows.map(({ i, b, folded, guides }) => {
           const segs = withMarks(colour(rest[i], kind), byLine.get(i) || []);
           const pieces = []; let pos = 0;
-          if (fold) { for (const g of guides) { if (g.indent < pos) continue; if (g.indent > pos) pieces.push(<span key={'s' + g.start}>{' '.repeat(g.indent - pos)}</span>); pieces.push(<span key={'g' + g.start} className={'cv-g' + (hot === g.start ? ' hot' : '')} data-testid="fold-guide" title="Click to fold this block" onMouseEnter={() => setHot(g.start)} onMouseLeave={() => setHot(-1)} onClick={() => toggle(g.start)}>{' '}</span>); pos = g.indent + 1; }
+          if (fold) { for (const g of guides) { if (g.indent < pos) continue; if (g.indent > pos) pieces.push(<span key={'s' + g.start}>{' '.repeat(g.indent - pos)}</span>); pieces.push(<span key={'g' + g.start} className={'cv-g' + (hot === g.start ? ' hot' : '')} data-testid="fold-guide" title="Click to fold this block" onMouseEnter={() => setHot(g.start)} onMouseLeave={() => setHot(-1)} onClick={() => { if (!String(window.getSelection?.() || '')) toggle(g.start); }}>{' '}</span>); pos = g.indent + 1; }
             if (ind[i] > pos) pieces.push(<span key="pad">{' '.repeat(ind[i] - pos)}</span>); }
           return <div key={i} className="cv-line" data-line={i}>
             <span className="cv-gut">{b && <button className="cv-arrow" aria-label={folded ? 'Expand block' : 'Collapse block'} aria-expanded={!folded} data-testid="fold-arrow" onClick={() => toggle(i)}>{folded ? '▸' : '▾'}</button>}</span>

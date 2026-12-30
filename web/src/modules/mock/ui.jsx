@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { prettyXml } from '../api/xml.js';
+import { Icon } from '../../ui.jsx';
 
 /** A titled block that folds. The open or closed state is remembered per id. `right` stays visible when it is folded. */
 export function Fold({ id, title, hint, right, defaultOpen = true, children, testid }) {
@@ -55,7 +56,7 @@ export function BigText({ value, onChange, label, placeholder, minHeight = 180, 
       {big ? <>
         <div className="row bigtext-bar" data-testid="big-body">
           <b>Large text · {fmtSize(value.length)} · {nLines.toLocaleString()} line{nLines === 1 ? '' : 's'}</b><span className="muted">Scroll to see all of it. Long lines are cut on screen only.</span><span className="grow" />
-          <button type="button" className="btn sm" data-testid="big-format" onClick={doFormat} title="Pretty-print JSON or XML: one item per line, indented">Format</button>
+          <button type="button" className="btn sm" data-testid="big-format" onClick={doFormat} title="Pretty-print JSON or XML: one item per line, indented"><Icon n="code" s={13} />Format</button>
           <button type="button" className="btn sm" onClick={() => file.current?.click()}>Replace from file…</button>
           <button type="button" className="btn sm ghost" onClick={() => onChange('')}>Clear</button>
           <button type="button" className="btn sm ghost" data-testid="big-edit" onClick={() => setForce(true)} title="Opens the whole text in a text box. This can be slow.">Edit anyway</button>
@@ -64,7 +65,7 @@ export function BigText({ value, onChange, label, placeholder, minHeight = 180, 
         <LineView text={value} label={label} />
       </> : <>
         <textarea className={className} style={{ minHeight, width: '100%', resize: 'vertical', ...style }} rows={rows} spellCheck={false} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} onPaste={onPaste} onKeyDown={onKeyDown} aria-label={label} />
-        <div className="row bigtext-foot"><button type="button" className="btn sm ghost" data-testid="fmt" onClick={doFormat} disabled={!value.trim()} title="Pretty-print JSON or XML: one item per line, indented">Format</button>{!noFile && <button type="button" className="btn sm ghost" onClick={() => file.current?.click()}>Choose a file…</button>}{fmtErr ? <span className="err-text" style={{ fontSize: 11.5 }}>{fmtErr}</span> : !noFile && <span className="muted" style={{ fontSize: 11.5 }}>Text up to several MB is fine.</span>}</div>
+        <div className="row bigtext-foot"><button type="button" className="btn sm" data-testid="fmt" onClick={doFormat} disabled={!value.trim()} title="Pretty-print JSON or XML: one item per line, indented"><Icon n="code" s={13} />Format</button>{!noFile && <button type="button" className="btn sm" onClick={() => file.current?.click()}><Icon n="upload" s={13} />Choose a file…</button>}{fmtErr ? <span className="err-text" style={{ fontSize: 11.5 }}>{fmtErr}</span> : !noFile && <span className="muted" style={{ fontSize: 11.5 }}>Text up to several MB is fine.</span>}</div>
       </>}
       <input ref={file} type="file" hidden accept=".json,.xml,.txt,.csv,.html,.wsdl,.xsd,text/*,application/json,application/xml" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ''; }} />
     </div>

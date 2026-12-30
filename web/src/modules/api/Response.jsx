@@ -1,12 +1,12 @@
 import { useState, useMemo, useRef } from 'react';
 import { Icon, Tabs, Spinner, useToast } from '../../ui.jsx';
+import { useUi } from '../../prefs.js';
 import { fmtBytes, download } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { prettyXml } from './xml.js';
 import CodeView from './CodeView.jsx';
 import { jsonPath, xmlPath, tableOf } from './filterlib.js';
 
-const SHOW_LIMIT = 512 * 1024, PRETTY_LIMIT = 512 * 1024;
 
 const cellText = (v) => (v === null ? 'null' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 function TableView({ rows, all, onAll }) {
@@ -23,6 +23,7 @@ function TableView({ rows, all, onAll }) {
 function BodyView({ resp }) {
   const [mode, setMode] = useState('pretty'); const [full, setFull] = useState(false); const [forcePretty, setForce] = useState(false);
   const toast = useToast(); const [wrap, setWrap] = useState(true); const [flt, setFlt] = useState(''); const [fltOpen, setFltOpen] = useState(false); const [allRows, setAllRows] = useState(false);
+  const [ui] = useUi(); const SHOW_LIMIT = ui.viewerKB > 0 ? ui.viewerKB * 1024 : Infinity; const PRETTY_LIMIT = ui.viewerKB > 0 ? Math.max(512, ui.viewerKB) * 1024 : 5e6;
   const ct = resp.contentType || '';
   const isJson = /json/i.test(ct) || (resp.isText && /^\s*[{[]/.test(resp.bodyText || ''));
   const isXml = !isJson && resp.isText && (/xml/i.test(ct) || /^\s*<\?xml|^\s*<[\w:-]+[\s>]/.test(resp.bodyText || '')) && !/html/i.test(ct);
@@ -73,13 +74,13 @@ function BodyView({ resp }) {
         {flt && <span className={filtered?.error ? 'chip err' : 'muted'} data-testid="filter-status" style={{ fontSize: 12 }}>{filtered?.error ? filtered.error : `${filtered?.n ?? 0} match${filtered?.n === 1 ? '' : 'es'}`}</span>}
         {flt && <button className="btn sm ghost" onClick={() => setFlt('')}>Clear</button>}</div>}
       {bigRaw && <div className="row" style={{ padding: '6px 12px', background: 'var(--panel2)' }}><span className="muted">Large response ({fmtBytes(resp.size)}) — shown as-is to keep the app fast.</span><button className="btn sm" onClick={() => setForce(true)}>Pretty-print anyway</button></div>}
-      {resp.truncated && <div className="chip warn" style={{ margin: 8, alignSelf: 'flex-start' }}>Response exceeded 20 MB and was truncated</div>}
+      {resp.truncated && <div className="chip warn" style={{ margin: 8, alignSelf: 'flex-start' }}>Response was larger than the download limit (Settings → Network) and was cut off</div>}
       {!resp.isText && isImg && resp.bodyBase64 ? <div style={{ padding: 16, overflow: 'auto' }}><img src={`data:${ct};base64,${resp.bodyBase64}`} alt="response" style={{ maxWidth: '100%' }} /></div>
         : !resp.isText ? <div className="empty">Binary response ({fmtBytes(resp.size)}) — use the download button to save it.</div>
         : mode === 'table' && tableRows ? <TableView rows={tableRows} all={allRows} onAll={() => setAllRows(true)} />
         : mode === 'preview' ? <iframe title="preview" sandbox="" srcDoc={resp.bodyText} style={{ flex: 1, border: 0, background: '#fff' }} />
         : <><CodeView text={text} kind={isJson ? 'json' : isXml ? 'xml' : 'text'} fold={foldable} cmd={cmd} wrap={wrap} />
-          {cut && <div className="row" style={{ padding: 8, borderTop: '1px solid var(--line)' }}><span className="muted">Showing first 512 KB of {fmtBytes(shown.length)}.</span><button className="btn sm" onClick={() => setFull(true)}>Show all</button></div>}</>}
+          {cut && <div className="row" style={{ padding: 8, borderTop: '1px solid var(--line)' }}><span className="muted">Showing the first {fmtBytes(SHOW_LIMIT)} of {fmtBytes(shown.length)} ({Math.round(SHOW_LIMIT / shown.length * 100)}%). Counts and Find cover only this part. The limit is in Settings → Requests &amp; history.</span><button className="btn sm" onClick={() => setFull(true)}>Show all</button></div>}</>}
     </div>
   );
 }

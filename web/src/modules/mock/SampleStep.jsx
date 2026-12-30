@@ -7,6 +7,7 @@ const short = (s, n = 26) => { s = String(s ?? ''); return s.length > n ? s.slic
 
 /** Typed preview: every field of the sample, what it becomes, and how many records the mock will serve. */
 export default function SampleStep({ text, onChange }) {
+  const [tall, setTall] = useState(false);
   const an = useMemo(() => analyse(text), [text]);
   const [choices, setChoices] = useState({}); const [region] = useState(() => { try { return localStorage.getItem('dh.mockRegion') || 'mixed'; } catch { return 'mixed'; } }); const [li, setLi] = useState(null);   // names: chosen in Settings > Mock sharing > Fake data
   const [total, setTotal] = useState(250); const [size, setSize] = useState(100); const [same, setSame] = useState(true); const [nodata, setNodata] = useState(true); const [errors, setErrors] = useState(true);
@@ -75,7 +76,8 @@ export default function SampleStep({ text, onChange }) {
     {(() => { const f = res.fields.find((x) => x.id === openDate && x.type === 'date'); if (!f) return null; return <div style={{ marginTop: 8 }}>
       <div className="muted" style={{ fontSize: 12 }}>Dates of <b className="mono">{f.key}</b></div>
       <DateRule values={f.values.map((v) => String(v).slice(0, 10)).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v))} from={dates[f.id]?.from || f.c.from || '2025-01-01'} to={dates[f.id]?.to || f.c.to || '2025-12-31'} st={dates[f.id]} onChange={(st) => setDates((d) => ({ ...d, [f.id]: st }))} total={hasList ? total : 0} hasList={hasList} /></div>; })()}
-    <div className="muted" style={{ fontSize: 11.5, margin: '6px 0 2px' }}>What one call returns (first lines)</div>
-    <pre className="mono" style={{ maxHeight: 130, overflow: 'auto', margin: 0, fontSize: 11.5 }} data-testid="typed-sample">{sample}</pre>
+    <div className="row" style={{ fontSize: 11.5, margin: '6px 0 2px', gap: 8 }}><span className="muted">What one call returns (first lines, already formatted)</span><span className="grow" />
+      <button type="button" className="btn sm" data-testid="sample-taller" onClick={() => setTall((t) => !t)}>{tall ? 'Smaller' : 'Show more'}</button></div>
+    <pre className="mono" style={{ maxHeight: tall ? 420 : 130, overflow: 'auto', margin: 0, fontSize: 11.5 }} data-testid="typed-sample">{sample}</pre>
   </div>;
 }

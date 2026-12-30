@@ -95,7 +95,7 @@ function RouteCopy({ route, mock, base, copy }) {
     <button role="menuitem" className="mi" data-testid="open-in-requests" onClick={open}><Icon n="send" s={13} /><span className="grow"><span style={{ display: 'block' }}>Open in Requests</span><span className="muted" style={{ fontSize: 11 }}>a new request tab, ready to send</span></span></button>
   </>;
 }
-function RouteEditor({ route, onChange, onDelete, mock, base, copy }) {
+function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, ask }) {
   const scs = route.scenarios || []; const [view, setView] = useState('');
   const sc = scs.find((x) => x.id === view); const cur = sc || route;
   useEffect(() => { if (view && !scs.some((x) => x.id === view)) setView(''); }, [route.id, scs.length]); // eslint-disable-line
@@ -171,7 +171,8 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy }) {
         <div className="fold-tools" data-testid="body-tools" role="toolbar" aria-label="Body tools">
           <button className="btn sm" data-testid="field-rules-btn" title="What each field may look like: data type, required, empty allowed, length. Check a real response against them." onClick={() => setRulesOpen(true)}><Icon n="shield" s={13} />Field rules{route.schema ? ` · ${route.schema.fields.length}` : ''}</button>
           <button className="btn sm" data-testid="filters-btn" title="Make the answer depend on the request: only some values, put the value in the answer, dates inside a requested range" onClick={() => setFiltersOpen(true)}><Icon n="search" s={13} />Request filters{route.filters?.length ? ` · ${route.filters.length}` : ''}</button>
-          <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={() => setCur({ body: '{{echo}}' })}><Icon n="code" s={13} />Echo the request</button>
+          <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={async () => { const b = (cur.body || '').trim(); if (b && b !== '{{echo}}' && !(await ask?.('Replace the body?', 'The body now holds your template. Echo the request replaces all of it with the request itself, and there is no undo.', false))) return; setCur({ body: '{{echo}}' }); }}><Icon n="code" s={13} />Echo the request</button>
+          {onRebuild && <button className="btn sm" data-testid="rebuild-sample" title="Fill this route’s body again from a sample response. The route’s name, path, status and examples stay as they are." onClick={onRebuild}><Icon n="file" s={13} />Rebuild from a sample…</button>}
         </div>
         <details className="ph-help muted" style={{ fontSize: 12 }}><summary>Placeholders you can use in the body</summary>
           <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}} {{jwt.claims.sub}} {{echo}}'}</code></details>
@@ -270,17 +271,18 @@ function Preview({ res, original }) {
   </div>;
 }
 
-function FromSample({ onClose, onCreate, hasMock, initial }) {
+function FromSample({ onClose, onCreate, mocks = [], preset, initial }) {
   const [text, setText] = useState(initial?.text || ''); const [gen, setGen] = useState(null); const [typed, setTyped] = useState(false); const [keep, setKeep] = useState(''); const [items, setItems] = useState(3);
-  const [method, setMethod] = useState(initial?.method || 'GET'); const [path, setPath] = useState(initial?.path || '/records'); const [status, setStatus] = useState(initial?.status || 200); const [target, setTarget] = useState(hasMock ? 'add' : 'new');
+  const [method, setMethod] = useState(initial?.method || 'GET'); const [path, setPath] = useState(initial?.path || '/records'); const [status, setStatus] = useState(initial?.status || 200); const [target, setTarget] = useState(preset?.target || 'new'); const [mockId, setMockId] = useState(preset?.mockId || mocks[0]?.id || ''); const rebuild = target === 'rebuild' && !!preset?.routeId;
+  const tm = mocks.find((m) => m.id === mockId); const done = (o) => onCreate({ ...o, target, mockId, routeId: preset?.routeId });
   const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [tpl, setTpl] = useState(null); const [asIs, setAsIs] = useState(true);
   const useTemplate = (id) => { const t = FORMATS.flatMap(g => g.items).find(x => x.id === id); if (!t) { setTpl(null); return; } setTpl(t); setAsIs(true); setText(t.body); setMethod(t.method); setPath(t.path); setStatus(t.status); setKeep(''); };
   const run = () => { setErr(''); if (!(tpl && asIs && text === tpl.body)) { setTyped(true); return; } try { setRes(anonymize(text, { keep: keep.split(/[,\s]+/), maxItems: items, verbatim: !!tpl && asIs && text === tpl.body })); } catch (e) { setRes(null); setErr(e.message); } };
   return (
     <Modal title="Create a mock from a sample" onClose={onClose} expandable wide={!!res || typed} footer={typed
-      ? <><button className="btn" onClick={() => setTyped(false)}>Back</button><button className="btn primary" data-testid="typed-create" disabled={!gen} onClick={() => onCreate({ method, path, status, gen, target })}>{target === 'add' ? 'Add to this mock' : 'Create mock server'}</button></>
+      ? <><button className="btn" onClick={() => setTyped(false)}>Back</button><button className="btn primary" data-testid="typed-create" disabled={!gen} onClick={() => done({ method, path, status, gen })}>{rebuild ? 'Replace this route’s body' : target === 'add' ? 'Add to ' + (tm?.name || 'this mock') : 'Create mock server'}</button></>
       : res
-      ? <><button className="btn" onClick={() => setRes(null)}>Back</button><button className="btn primary" disabled={res.leaks.length > 0} onClick={() => onCreate({ method, path, status, body: res.output, kind: res.kind, target })}>{target === 'add' ? 'Add route to this mock' : 'Create mock'}</button></>
+      ? <><button className="btn" onClick={() => setRes(null)}>Back</button><button className="btn primary" disabled={res.leaks.length > 0} onClick={() => done({ method, path, status, body: res.output, kind: res.kind })}>{rebuild ? 'Replace this route’s body' : target === 'add' ? 'Add route to ' + (tm?.name || 'this mock') : 'Create mock'}</button></>
       : <button className="btn" onClick={onClose}>Cancel</button>}>
       {typed ? <SampleStep text={text} onChange={setGen} /> : !res ? <>
         <p className="muted" style={{ marginTop: 0 }}>Paste or choose a real JSON or XML response. You get the <b>same structure with fake values</b>, and a list becomes as many records as you want. You review every field before anything is created. Nothing from your sample is stored or sent anywhere.</p>
@@ -292,10 +294,13 @@ function FromSample({ onClose, onCreate, hasMock, initial }) {
         {tpl && text === tpl.body && <label className="row" style={{ marginBottom: 8, fontSize: 12.5 }}><input type="checkbox" checked={asIs} onChange={(e) => setAsIs(e.target.checked)} />Use this template’s values exactly as shown (untick to generate fresh random values)</label>}
         <div className="row" style={{ marginBottom: 8 }}><button className="btn sm" onClick={async () => { const f = await pickFile('.json,.xml,.txt'); if (f) setText(await f.text()); }}>Choose a file…</button><span className="muted">or paste below</span></div>
         <BigText value={text} onChange={setText} minHeight={150} noFile label="Sample response" placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' style={{ height: 150 }} />
-        <div className="row" style={{ flexWrap: 'wrap' }}><span className="muted" title="The mock answers this method + path">Route</span><select value={method} onChange={(e) => setMethod(e.target.value)} style={{ width: 96 }} aria-label="Method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
+        {!rebuild && <><div className="row" style={{ flexWrap: 'wrap' }}><span className="muted" title="The mock answers this method + path">Route</span><select value={method} onChange={(e) => setMethod(e.target.value)} style={{ width: 96 }} aria-label="Method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
           <input className="grow mono" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Route path" /><input type="number" value={status} onChange={(e) => setStatus(+e.target.value)} style={{ width: 70 }} aria-label="Status" title="HTTP status the mock returns (200 = OK, 201 = created, 404 = not found, 500 = server error)" /></div>
-        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>The route is what a client calls (method + path); the number on the right is the HTTP status the mock replies with (200 = OK).</div>
-        {hasMock && <div className="row" style={{ marginTop: 8 }}><label className="row"><input type="radio" checked={target === 'add'} onChange={() => setTarget('add')} />Add to the open mock</label><label className="row"><input type="radio" checked={target === 'new'} onChange={() => setTarget('new')} />New mock</label></div>}
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>The route is what a client calls (method + path); the number on the right is the HTTP status the mock replies with (200 = OK).</div></>}
+        <div className="row" style={{ marginTop: 8, flexWrap: 'wrap', gap: 14 }} data-testid="smp-target">
+          {preset?.routeId && <label className="row"><input type="radio" data-testid="smp-rebuild" checked={target === 'rebuild'} onChange={() => setTarget('rebuild')} />Replace the body of this route <span className="muted">(name, path, status and examples stay)</span></label>}
+          {mocks.length > 0 && <label className="row"><input type="radio" data-testid="smp-add" checked={target === 'add'} onChange={() => setTarget('add')} />Add as a route to <select value={mockId} onChange={(e) => { setMockId(e.target.value); setTarget('add'); }} aria-label="Mock to add to" style={{ maxWidth: 220 }}>{mocks.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
+          <label className="row"><input type="radio" data-testid="smp-new" checked={target === 'new'} onChange={() => setTarget('new')} />New mock</label></div>
         {err && <div className="err-text" role="alert" style={{ marginTop: 8 }}>{err}</div>}
         <button className="btn primary" style={{ marginTop: 10 }} disabled={!text.trim()} onClick={run}>Review fields</button></>
       : <>
@@ -396,10 +401,10 @@ export default function MockModule({ active }) {
   useEffect(() => { setRsel(wantRoute.current || mock?.routes?.[0]?.id || null); wantRoute.current = null; }, [sel]); // eslint-disable-line
   const save = (m) => mocks.save(m);
   const uniqueName = (base) => { const have = new Set((mocks.items || []).map((x) => (x.name || '').toLowerCase())); if (!have.has(String(base).toLowerCase())) return base; let n = 2; while (have.has((base + ' ' + n).toLowerCase())) n++; return base + ' ' + n; };
-  const [smpMode, setSmpMode] = useState('both');   // where a sample may go: 'new' (from + or a folder), 'add' (from a mock) or 'both' (from another screen)
+  const [smpPreset, setSmpPreset] = useState({ target: 'new' });   // what the sample dialog starts on: new mock (from + or a folder), add to a mock, or replace a route's body. The dialog always offers all of them
   const wantFolder = useRef('');   // the folder a new mock should be created in (set by a folder's menu)
   const create = async (name0, routes = [], folder = '') => { const name = uniqueName(name0); const fo = folder ? { folder, folderIcon: (mocks.items || []).find((x) => x.folder === folder)?.folderIcon || '' } : {}; const m = { id: newId(), name, ...fo, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
-  useEffect(() => { const take = () => { const p = takePendingMock(); if (p) { setSel(null); setSmpMode('both'); setSmp(p); } }; take(); addEventListener('postern:mock-from', take); return () => removeEventListener('postern:mock-from', take); }, []);
+  useEffect(() => { const take = () => { const p = takePendingMock(); if (p) { setSel(null); setSmpPreset({ target: 'new' }); setSmp(p); } }; take(); addEventListener('postern:mock-from', take); return () => removeEventListener('postern:mock-from', take); }, []);
   const route = mock?.routes?.find(r => r.id === rsel);
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
   const addRoute = (m0 = mock) => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...m0, routes: [...(m0.routes || []), r] }); if (m0.id !== sel) { wantRoute.current = r.id; setSel(m0.id); } else setRsel(r.id); };
@@ -429,8 +434,8 @@ export default function MockModule({ active }) {
   };
   const actions = {
     newMock: async (folder = '') => { const n = (await dlg.prompt(folder ? `New mock in “${folder}”` : 'New mock server', '', 'My API mock'))?.trim(); if (n) create(n, [], folder); },
-    addSample: (id) => { setSmpMode('add'); setSel(id); setSmp(true); }, removeMock: async (m) => { await mocks.remove(m.id); if (sel === m.id) setSel(null); },
-    fromSample: (folder = '') => { wantFolder.current = typeof folder === 'string' ? folder : ''; setSmpMode('new'); setSmp(true); }, fromCollection: () => setPick(true), fromWsdl: () => setWsdl(true), samples: () => setSel('__samples'), network: () => setSel('__network'), importMocks, exportMocks,
+    addSample: (id) => { setSmpPreset({ target: 'add', mockId: id }); setSmp(true); }, rebuildSample: (id, routeId) => { setSmpPreset({ target: 'rebuild', mockId: id, routeId }); setSmp(true); }, removeMock: async (m) => { await mocks.remove(m.id); if (sel === m.id) setSel(null); },
+    fromSample: (folder = '') => { wantFolder.current = typeof folder === 'string' ? folder : ''; setSmpPreset({ target: 'new' }); setSmp(true); }, fromCollection: () => setPick(true), fromWsdl: () => setWsdl(true), samples: () => setSel('__samples'), network: () => setSel('__network'), importMocks, exportMocks,
   };
   const [shInfo, setShInfo] = useState(null);
   useEffect(() => { if (!mock?.id || !active) return undefined; let live = true; const load = () => api('/public/info').then((i) => live && setShInfo(i)).catch(() => {}); load(); const t = setInterval(load, 4000); return () => { live = false; clearInterval(t); }; }, [mock?.id, mock?.reach, mock?.publicPath, active]); // eslint-disable-line
@@ -473,7 +478,7 @@ export default function MockModule({ active }) {
           </div>
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
             <div className="col grow" style={{ minWidth: 0 }} ref={rightBox}>
-              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={async () => { if (await dlg.confirm('Delete this route?', `${route.method} ${route.path} will stop answering.`, false)) { const rest = ordered.filter((x) => x.id !== route.id); save({ ...mock, routes: rest }); setRsel(rest[0]?.id || null); } }} mock={mock} base={shared || url} copy={copy} /> : <div className="empty">Select a route to edit its response</div>}</div>
+              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={async () => { if (await dlg.confirm('Delete this route?', `${route.method} ${route.path} will stop answering.`, false)) { const rest = ordered.filter((x) => x.id !== route.id); save({ ...mock, routes: rest }); setRsel(rest[0]?.id || null); } }} mock={mock} base={shared || url} copy={copy} ask={dlg.confirm} onRebuild={() => actions.rebuildSample(mock.id, route.id)} /> : <div className="empty">Select a route to edit its response</div>}</div>
               <div className="resizer" onMouseDown={dragY} onDoubleClick={() => { setSplit(62); try { localStorage.removeItem('mockSplit'); } catch { /* ignore */ } }} role="separator" aria-orientation="horizontal" aria-label="Resize request log" title="Drag to resize, double-click to reset" />
               <div style={{ height: logOpen ? (100 - split) + '%' : 36, minHeight: 0 }} className="col"><Logs mock={mock} active={active} show={logOpen} onToggle={toggleLog} /></div>
             </div>
@@ -482,7 +487,7 @@ export default function MockModule({ active }) {
       </div>
       </div>
       {wsdl && <FromWsdl onClose={() => setWsdl(false)} onCreate={async (m, ep) => { setWsdl(false); const x = await create(`${m.title} (SOAP mock)`, routesFromWsdl(ep)); toast(`Created ${x.routes.length} SOAP routes — POST to the mock URL`, 'success'); }} />}
-      {smp && <FromSample initial={smp === true ? null : smp} hasMock={smpMode !== 'new' && !!mock && sel !== '__samples' && sel !== '__network'} onClose={() => setSmp(false)} onCreate={async (o) => {
+      {smp && <FromSample initial={smp === true ? null : smp} mocks={mocks.items || []} preset={smpPreset} onClose={() => setSmp(false)} onCreate={async (o) => {
         setSmp(false);
         const g = o.gen; const xml = g.kind === 'xml'; const ct = [{ key: 'Content-Type', value: xml ? 'text/xml; charset=utf-8' : 'application/json', enabled: true }];
         const r = { id: rid(), enabled: true, method: o.method, path: o.path.startsWith('/') ? o.path : '/' + o.path, name: 'From sample', status: o.status || 200, headers: ct, body: g.body, delay: 0 };
@@ -492,7 +497,18 @@ export default function MockModule({ active }) {
         if (g.nodata && g.hasList) scs.push({ id: rid(), name: 'No data', status: 200, headers: ct, body: emptyFromTemplate(g.body), delay: 0, when: [], empty: true });
         if (g.errors) STD_FAIL.forEach(([name, status, body]) => scs.push({ id: rid(), name, status, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body, delay: 0, when: [] }));
         if (scs.length) r.scenarios = scs;
-        if (o.target === 'add' && mock) { await mocks.save({ ...mock, routes: [...(mock.routes || []), r] }, { immediate: true }); setRsel(r.id); toast('Route added with fake data', 'success'); }
+        const tgt = (mocks.items || []).find((x) => x.id === o.mockId);
+        if (o.target === 'rebuild' && tgt) {
+          const old = (tgt.routes || []).find((x) => x.id === o.routeId);
+          if (old) {
+            const nr = { ...old, body: r.body, headers: (old.headers || []).some((h) => /^content-type$/i.test(h.key)) ? old.headers : ct };
+            if (r.schema) nr.schema = r.schema; else delete nr.schema;
+            if (r.paging) { nr.paging = r.paging; if (r.repeatable) nr.repeatable = true; } else { delete nr.paging; delete nr.repeatable; }
+            nr.scenarios = (old.scenarios || []).map((sc) => (sc.empty ? { ...sc, body: emptyFromTemplate(g.body) } : sc));
+            await mocks.save({ ...tgt, routes: tgt.routes.map((x) => (x.id === old.id ? nr : x)) }, { immediate: true }); setSel(tgt.id); setRsel(old.id); toast('Body rebuilt from the sample. Name, path, status and examples are unchanged', 'success');
+          }
+        }
+        else if (o.target === 'add' && tgt) { await mocks.save({ ...tgt, routes: [...(tgt.routes || []), r] }, { immediate: true }); setSel(tgt.id); setRsel(r.id); toast('Route added with fake data', 'success'); }
         else { const m = await create('Mock from sample', [r], wantFolder.current); wantFolder.current = ''; toast('Mock server created with fake data', 'success'); }
       }} />}
       {pick && <FromCollection onClose={() => setPick(false)} onCreate={async (c) => { setPick(false); const m = await create(c.name + ' (mock)', routesFromCollection(c)); toast(`Created ${m.routes.length} routes from “${c.name}”`, 'success'); }} />}

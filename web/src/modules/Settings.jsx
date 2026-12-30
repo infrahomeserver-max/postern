@@ -99,7 +99,7 @@ function Network() {
       <label>Timeout (ms)</label><input type="number" min="100" max="300000" value={n.timeoutMs} onChange={num('timeoutMs', 100, 300000)} />
       <label>Follow redirects</label><input type="checkbox" checked={n.followRedirects} onChange={(e) => set({ followRedirects: e.target.checked })} />
       <label>Verify SSL certificates</label><input type="checkbox" checked={n.verifySsl} onChange={(e) => set({ verifySsl: e.target.checked })} />
-      <label>Max response size (MB)</label><input type="number" min="1" max="200" value={n.maxResponseMB} onChange={num('maxResponseMB', 1, 200)} />
+      <label title="The most a request downloads. Anything larger is cut off.">Max download size (MB)</label><input type="number" min="1" max="200" value={n.maxResponseMB} onChange={num('maxResponseMB', 1, 200)} />
       <label>User-Agent</label><input value={n.userAgent} placeholder="(default)" onChange={(e) => set({ userAgent: e.target.value })} />
     </div><div className="form" {...only('proxy')}>
       <Sub>Proxy</Sub>
@@ -165,6 +165,10 @@ function RequestPrefs() {
       </div>
       <Toggle label="Warn before closing a tab with unsaved changes" checked={u.confirmClose} onChange={(confirmClose) => set({ confirmClose })} />
       <Toggle label="Wrap long lines in responses" hint="(JSON, XML and text bodies)" checked={u.wrapLines} onChange={(wrapLines) => set({ wrapLines })} />
+      <label className="row" style={{ gap: 8 }}>Response viewer limit
+        <select value={u.viewerKB} onChange={(e) => set({ viewerKB: Number(e.target.value) })} data-testid="viewer-limit" aria-label="Response viewer limit">
+          <option value={512}>512 KB (default)</option><option value={5120}>5 MB</option><option value={51200}>50 MB</option><option value={0}>No limit</option></select>
+        <span className="muted">How much of a response the screen shows at once. The rest is only hidden: Show all loads it. Very large responses can slow the app.</span></label>
       <Toggle label="Keep request history" hint="(every sent request is listed under History)" checked={u.keepHistory} onChange={(keepHistory) => set({ keepHistory })} />
       <div className="row" style={{ gap: 8 }}><button className="btn sm" disabled={!hist.items?.length} onClick={async () => { await hist.clear(); toast('History cleared', 'success'); }}>Clear history{hist.items?.length ? ` (${hist.items.length})` : ''}</button>
         <span className="muted">Timeouts, redirects, proxy and certificates are under Network.</span></div>

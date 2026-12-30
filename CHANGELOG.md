@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.41
+
+- **Mocks**: right-click (or the ⋯ button) on a route in the left panel gives *Rebuild body from a sample…*, *Duplicate route*, *Rename route* and *Delete route*. Mocks and folders also open their menu on right-click.
+- **Mocks**: *Rebuild from a sample…* also sits in the Response body toolbar. It refills only the body (and its paging and field rules); the route's name, path, status and examples stay.
+- **Mocks**: one sample dialog everywhere. It always offers *Replace the body of this route*, *Add as a route to <mock>* and *New mock*; where you started only decides which one is preselected.
+- **Mocks**: *Echo the request* asks before it replaces a body that holds your template. *Format* and *Choose a file…* are real buttons with icons and line up. The Review step's preview can be made taller.
+- **Responses**: the find highlight is always dark text on yellow (the current match is orange), so the text stays readable. Ctrl+F opens find with the selected text, Ctrl+A selects the response instead of the window, and folding no longer triggers while you drag to select.
+- **Responses**: new *Response viewer limit* in Settings → Requests & history (512 KB default, 5 MB, 50 MB, No limit). The cut-off line now says how much is shown. The download limit in Settings → Network is renamed *Max download size*.
+
+
 ## 0.2.40
 - Mocks menus: the mock's menu now starts with **Add route** and **Add route from a sample…**, then Move to folder (with New folder…), then Export and Delete. Entries no longer start with "A" (Sample response…, Collection…, WSDL (SOAP)…).
 - Mocks: the folder icon choices no longer include the eye.
