@@ -2,7 +2,7 @@ import { test } from 'node:test'; import assert from 'node:assert/strict'; impor
 import { start, client, tmpDir, sleep } from './lib/server.mjs'; import { sshServer } from './lib/sshd.mjs';
 
 test('file transfer: safe replace, clean failure, quick small files, no hanging', async (t) => {
-  const loc = tmpDir('loc'), rem = tmpDir('rem'); const ssh = await sshServer(rem); const S = await start(tmpDir('tx'), { DEVHUB_LOCAL_ROOT: loc, POSTERN_STALL_MS: '2500' }); const A = client(S.base); let sid;
+  const loc = tmpDir('loc'), rem = tmpDir('rem'); const ssh = await sshServer(rem); const S = await start(tmpDir('tx'), { DEVHUB_LOCAL_ROOT: loc, POSTERN_STALL_MS: '1500', POSTERN_RECONNECT_MS: '0,100' }); const A = client(S.base); let sid;
   const connect = async () => { const c = await A('POST', '/api/sftp/connect', { siteId: 's1' }); assert.equal(c.status, 200, c.text); sid = c.json.sid; };
   const run = async (b, ms = 30000) => { const r = await A('POST', `/api/sftp/${sid}/transfer`, b); assert.equal(r.status, 200, r.text); for (const t0 = Date.now(); Date.now() - t0 < ms;) { const j = (await A('GET', '/api/sftp/jobs')).json.find((x) => x.id === r.json.id); if (j.finished) return { ...j, ms: j.finished - j.started }; await sleep(20); } return { state: 'still running' }; };
   const R = (f) => path.join(rem, f), L = (f) => path.join(loc, f); const left = (d) => fs.readdirSync(d).filter((f) => f.startsWith('.postern-'));
@@ -32,11 +32,11 @@ test('file transfer: safe replace, clean failure, quick small files, no hanging'
       assert.equal(fs.readdirSync(R('many'), { recursive: true }).filter((f) => f.endsWith('.txt')).length, 300); fs.writeFileSync(L('many/f 0 é.txt'), 'changed'); assert.equal((await run({ dir: 'up', local: '/many', remote: '/many' })).state, 'done'); assert.equal(fs.readFileSync(R('many/f 0 é.txt'), 'utf8'), 'changed'); assert.deepEqual(left(R('many')), []);
       assert.equal((await run({ dir: 'copy', remote: '/many', to: '/copy' })).state, 'done'); assert.equal(fs.readdirSync(R('copy/sub')).length, 150); assert.equal((await run({ dir: 'down', remote: '/many', local: '/back' })).state, 'done'); assert.equal(fs.readdirSync(L('back/sub')).length, 150);
     });
-    await t.test('a server that stops answering, or closes the file channel, ends the transfer and the queue', async () => {
-      fs.writeFileSync(L('h.bin'), crypto.randomBytes(5e6)); ssh.hooks.hang = true; const first = run({ dir: 'up', local: '/h.bin', remote: '/h1.bin' }, 12000), second = run({ dir: 'up', local: '/h.bin', remote: '/h2.bin' }, 12000);
-      const [a, b] = await Promise.all([first, second]); assert.equal(a.state, 'error'); assert.match(a.error, /Nothing moved/); assert.equal(b.state, 'error'); assert.match(b.error, /Reconnect/); ssh.hooks.hang = false;
-      assert.equal((await A('GET', `/api/sftp/${sid}/list?path=/`)).status, 404); await connect(); ssh.hooks.hang = true; const p = run({ dir: 'up', local: '/h.bin', remote: '/h3.bin' }, 12000); await sleep(300); ssh.closeChannels(); const c = await p; assert.equal(c.state, 'error'); assert.match(c.error, /lost/); ssh.hooks.hang = false;
-      await connect(); assert.equal((await run({ dir: 'up', local: '/s.txt', remote: '/s.txt' })).state, 'done');
+    await t.test('a server that stops answering ends the transfer and the queue with the reason, and Retry goes on later', async () => {
+      const big = crypto.randomBytes(5e6); fs.writeFileSync(L('h.bin'), big); ssh.hooks.hang = true; const [a, b] = await Promise.all([run({ dir: 'up', local: '/h.bin', remote: '/h1.bin' }, 30000), run({ dir: 'up', local: '/h.bin', remote: '/h2.bin' }, 30000)]);
+      assert.equal(a.state, 'error'); assert.match(a.error, /Nothing moved/); assert.equal(b.state, 'error'); assert.match(b.error, /Press Retry/); ssh.hooks.hang = false;
+      for (const j of [a, b]) assert.equal((await A('POST', `/api/sftp/jobs/${j.id}/retry`)).status, 200); for (let i = 0; i < 200; i++) { if ((await A('GET', '/api/sftp/jobs')).json.filter((x) => [a.id, b.id].includes(x.id)).every((x) => x.state === 'done')) break; await sleep(50); }
+      for (const f of ['h1.bin', 'h2.bin']) assert.ok(fs.readFileSync(R(f)).equals(big), f); assert.equal((await A('GET', `/api/sftp/${sid}/list?path=/`)).status, 200, 'the panes work again too');
     });
   } finally { ssh.close(); await S.stop(); }
 });

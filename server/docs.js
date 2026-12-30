@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { docs } from './db.js';
 import { dropNetCache } from './netconf.js';
+import { dropTxSettings } from './txengine.js';
 import { httpError } from './auth.js';
 import { checkMockDoc, refreshIndex } from './mock.js';
 import { docs as store } from './db.js';
@@ -47,7 +48,7 @@ docsRouter.put('/:kind/:id', (req, res) => {
   let { _updated, ...data } = req.body;
   if (kind === 'mock') data = checkMockDoc(data, req.user.id, id);
   if (kind === 'settings') { const prev = docs.get(req.user.id, 'settings', id) || {}; for (const f of SECRET_FIELDS) if (data[f] === '__keep__') data[f] = prev[f] || ''; }
-  const version = docs.put(req.user.id, kind, id, data); if (kind === 'settings') dropNetCache(req.user.id); if (kind === 'mock') refreshIndex(req.user.id);
+  const version = docs.put(req.user.id, kind, id, data); if (kind === 'settings') { dropNetCache(req.user.id); dropTxSettings(req.user.id); } if (kind === 'mock') refreshIndex(req.user.id);
   if (LIMITS[kind]) docs.trim(req.user.id, kind, LIMITS[kind]);
   res.json({ ok: true, _updated: version });
 });

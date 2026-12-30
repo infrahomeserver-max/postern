@@ -105,6 +105,12 @@ Only the first account created on a machine can change these machine-wide settin
 
 **Import:** the upload icon in the Site Manager imports a site-manager `sitemanager.xml` (SFTP entries only) or a Postern JSON file.
 
+**The queue.** *Pause* stops in the middle of a file and *Continue* goes on from there. When the connection is lost, Postern connects again by itself for about five minutes and goes on where it stopped (*Try now* skips the wait); after that the transfer is marked as failed and *Retry* goes on later, up to three hours after it failed. A server that asks for a one-time code has to be connected again by you. In a folder, a refused file does not stop the rest: *Show reasons* lists what failed, and *Retry* sends only that. *Cancel* and *Clear finished* remove half files. If Postern is closed, the queue is gone.
+
+**Compare** shows what is different between the two open folders. Files of the same size count as the same, unless *Compare the content too* is on (it reads both sides). Tick files and copy them to either side. Nothing is ever deleted by it.
+
+**Filter and speed limit** are in the bar above the panes and in Settings → File transfer. The filter counts for what is inside a folder (`*.tmp`, `node_modules/`, or only `*.csv`); a single file you pick always goes. The limit is for all transfers of your account together.
+
 **Tuning** (timeouts, retries, parallel transfers, chunk size) is in **Settings → Network**.
 
 ## 7. Settings

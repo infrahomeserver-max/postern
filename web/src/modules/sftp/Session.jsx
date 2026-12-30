@@ -7,6 +7,11 @@ import { useDialogs } from '../../dialogs.jsx';
 import Pane, { join } from './Pane.jsx';
 import { Editor, Preview } from './Viewer.jsx';
 import { usePrefs, ACTIONS } from './prefs.js';
+import Compare from './Compare.jsx';
+import { useTxOptions, SpeedLimit, FilterButton } from './TxOptions.jsx';
+import { nameFilter } from '../../../../server/namefilter.js';
+
+const ACTIVE = ['queued', 'running', 'waiting', 'paused'], ENDED = ['done', 'error', 'cancelled'];
 
 const dirCache = new Map(); // `${key}:${path}` → items; shown instantly while the fresh listing loads (stale-while-revalidate)
 function useDir(fetcher, initial, key) {
@@ -78,18 +83,21 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   useEffect(() => { if (mode === 'rr') goRemote2(refs.current.remote.path || sess.cwd); }, [mode]); // eslint-disable-line
 
   /* ---- transfer queue ---- */
+  const [opt, saveOpt] = useTxOptions(); const [paused, setPausedS] = useState(false); const pausedRef = useRef(false); const again = useRef({}); const [openRow, setOpenRow] = useState(null); const [cmp, setCmp] = useState(false); const [, beat] = useState(0);
+  const setPaused = async (v) => { try { await api(`/sftp/${sid}/pause`, { method: 'POST', body: { paused: v } }); pausedRef.current = v; setPausedS(v); addLog(v ? 'Queue paused' : 'Queue goes on'); if (!v) { const p = pool.current; while (p.running < 2 && p.wait.length) p.wait.shift()(); } } catch (e) { toast(e.message, 'error'); } };
   const upd = (id, patch) => setQueue(q => q.map(x => x.id === id ? { ...x, ...patch } : x));
   const pool = useRef({ running: 0, wait: [] }); const aborts = useRef({});
   const runLimited = (fn) => new Promise((res) => {
-    const p = pool.current; const go = () => { p.running++; fn().finally(() => { p.running--; p.wait.shift()?.(); res(); }); };
-    p.running < 2 ? go() : p.wait.push(go);
+    const p = pool.current; const go = () => { p.running++; fn().finally(() => { p.running--; if (!pausedRef.current) p.wait.shift()?.(); res(); }); };
+    p.running < 2 && !pausedRef.current ? go() : p.wait.push(go);
   });
   const uploadBrowser = (file, dir, dst = 'remote') => {
     const id = uid(); const target = join(dir, file.name);
     addLog(`Sending ${file.name}`);
     setQueue(q => [...q, { id, name: file.name, dir: 'up', via: 'browser', done: 0, total: file.size, state: 'queued', t: Date.now() }]);
+    again.current[id] = () => uploadBrowser(file, dir, dst); let stop = false; aborts.current[id] = () => { stop = true; upd(id, { state: 'cancelled' }); };
     return runLimited(() => new Promise((resolve) => {
-      const x = new XMLHttpRequest(); const t0 = Date.now(); aborts.current[id] = () => x.abort();
+      if (stop) return resolve(); const x = new XMLHttpRequest(); const t0 = Date.now(); aborts.current[id] = () => x.abort();
       x.open('PUT', `/api/sftp/${sid}/upload?path=${encodeURIComponent(target)}`);
       x.setRequestHeader('X-Requested-With', 'devhub'); x.setRequestHeader('Content-Type', 'application/octet-stream');
       upd(id, { state: 'running' });
@@ -103,7 +111,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   /* browser download with live progress (the browser's own download bar only appears at the very end) */
   const downloadBrowser = (path, size, name) => {
     const id = uid(); const ac = new AbortController(); aborts.current[id] = () => ac.abort();
-    addLog(`Retrieving ${name}`);
+    addLog(`Retrieving ${name}`); again.current[id] = () => downloadBrowser(path, size, name);
     setQueue(q => [...q, { id, name, dir: 'down', via: 'browser', done: 0, total: size || 0, state: 'running', t: Date.now() }]);
     if (size > 400 * 1024 * 1024) { // too big to hold in memory: hand it to the browser
       const a = document.createElement('a'); a.href = `/api/sftp/${sid}/download?path=${encodeURIComponent(path)}`; a.click(); upd(id, { state: 'done', done: size }); toast('Large file: the browser is saving it, watch its download bar', 'info'); return;
@@ -121,29 +129,32 @@ export default function Session({ sess, localEnabled, active, onClose }) {
     })();
   };
   const uploadMany = async (files, dir, dst) => { const ok = new Set(await guardOverwrite(dst, files.map(f => f.name))); files.filter(f => ok.has(f.name)).forEach(f => uploadBrowser(f, dir, dst)); };
-  const serverJob = async (dir, local, remotePath, name, dst) => {
-    try { const { id } = await api(`/sftp/${sid}/transfer`, { method: 'POST', body: { dir, local, remote: remotePath, verify } }); setQueue(q => [...q, { id, name, dir, via: 'server', dst, done: 0, total: 0, state: 'queued', t: Date.now() }]); }
+  const serverJob = async (dir, local, remotePath, name, dst, files) => {
+    try { const { id } = await api(`/sftp/${sid}/transfer`, { method: 'POST', body: { dir, local, remote: remotePath, verify, files } }); setQueue(q => [...q, { id, name, dir, via: 'server', dst, done: 0, total: 0, state: 'queued', t: Date.now() }]); }
     catch (e) { toast(e.message, 'error'); }
   };
-  const copyJob = async (from, to, name, dst) => {
-    try { const { id } = await api(`/sftp/${sid}/transfer`, { method: 'POST', body: { dir: 'copy', remote: from, to } }); setQueue(q => [...q, { id, name, dir: 'copy', via: 'server', dst, done: 0, total: 0, state: 'queued', t: Date.now() }]); }
+  const copyJob = async (from, to, name, dst, files) => {
+    try { const { id } = await api(`/sftp/${sid}/transfer`, { method: 'POST', body: { dir: 'copy', remote: from, to, files } }); setQueue(q => [...q, { id, name, dir: 'copy', via: 'server', dst, done: 0, total: 0, state: 'queued', t: Date.now() }]); }
     catch (e) { toast(e.message, 'error'); }
   };
 
   // poll server-side jobs only while any is active
-  const activeJobs = queue.some(q => q.via === 'server' && ['queued', 'running'].includes(q.state));
+  const copyPicked = (dir, rels) => { const [from, to] = dir === 'ab' ? order : [order[1], order[0]]; const n = `${rels.length} file${rels.length === 1 ? '' : 's'}`; if (from === 'local') serverJob('up', dirOf(from), dirOf(to), n, to, rels); else if (to === 'local') serverJob('down', dirOf(to), dirOf(from), n, to, rels); else copyJob(dirOf(from), dirOf(to), n, to, rels); };
+  const activeJobs = queue.some(q => q.via === 'server' && ACTIVE.includes(q.state));
   useEffect(() => {
     if (!activeJobs) return;
     const iv = setInterval(async () => {
       try {
         const list = await api('/sftp/jobs'); const m = new Map(list.map(j => [j.id, j]));
-        setQueue(q => q.map(x => { const j = m.get(x.id); if (!j || x.via !== 'server') return x; const speed = (j.done - x.done) / 0.6; return { ...x, done: j.done, total: j.total, state: j.state, error: j.error, note: j.note, speed: j.state === 'running' ? Math.max(0, speed) : 0 }; }));
+        setQueue(q => q.map(x => { const j = m.get(x.id); if (!j || x.via !== 'server') return x; const speed = (j.done - x.done) / 0.6; return { ...x, done: j.done, total: j.total, state: j.state, error: j.error, note: j.note, failed: j.failed, failedCount: j.failedCount, files: j.files, count: j.count, current: j.current, attempt: j.attempt, attempts: j.attempts, nextTry: j.nextTry, resumed: j.resumed, speed: j.state === 'running' ? Math.max(0, speed) : 0 }; }));
         list.forEach(j => {
           const prev = queue.find(x => x.id === j.id); if (!prev) return;
           if (prev.state === 'queued' && j.state === 'running') addLog(`${j.dir === 'up' ? 'Sending' : j.dir === 'copy' ? 'Copying' : 'Retrieving'} ${prev.name}`);
-          if (['queued', 'running'].includes(prev.state) && ['done', 'error', 'cancelled'].includes(j.state)) {
+          if (prev.state !== 'waiting' && j.state === 'waiting') addLog(`Connection lost while transferring ${prev.name}. Connecting again…`, 'err');
+          if (prev.state === 'waiting' && ['running', 'done'].includes(j.state)) addLog(`Connected again: ${prev.name} goes on${j.resumed ? ' where it stopped' : ''}`, 'ok');
+          if (ACTIVE.includes(prev.state) && ENDED.includes(j.state)) {
             addLog(j.state === 'done' ? `File transfer successful: ${prev.name} (${fmtBytes(j.total || j.done)})` : j.state === 'cancelled' ? `Transfer cancelled: ${prev.name}` : `Transfer failed: ${prev.name}${j.error ? ' (' + j.error + ')' : ''}`, j.state === 'done' ? 'ok' : 'err');
-            if (j.note) addLog(`${prev.name}: ${j.note}`, 'err');
+            if (j.note) addLog(`${prev.name}: ${j.note}`); if (j.count > 1) for (const f of j.failed || []) addLog(`   ${f.name}: ${f.error}`, 'err');
             refreshPane(prev.dst || (j.dir === 'up' ? 'remote' : 'local'));
           }
         });
@@ -153,7 +164,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   }, [activeJobs, queue]); // eslint-disable-line
 
   useEffect(() => { // publish running transfers to the global status bar
-    const act = queue.filter(q => ['queued', 'running'].includes(q.state));
+    const act = queue.filter(q => ACTIVE.includes(q.state));
     setJob('sftp:' + sid, act.length ? { label: act.length === 1 ? `${act[0].dir === 'up' ? 'Uploading' : act[0].dir === 'copy' ? 'Copying' : 'Downloading'} ${act[0].name}` : `${act.length} transfers running`, done: act.reduce((a, x) => a + (x.done || 0), 0), total: act.reduce((a, x) => a + (x.total || 0), 0) } : null);
   }, [queue, sid]);
   useEffect(() => () => setJob('sftp:' + sid, null), [sid]);
@@ -172,7 +183,9 @@ export default function Session({ sess, localEnabled, active, onClose }) {
     if (a === 'replace') return names; if (a === 'skip') return names.filter(n => !have.has(n)); return [];
   };
   const transfer = async (src, dst, names0, srcPath = dirOf(src), dstPath) => {
-    const names = await guardOverwrite(dst, names0, dstPath); const dd = dstPath || dirOf(dst);
+    const out = names0.length > 1 ? nameFilter(opt) : null; const types = new Map((refs.current[src].items || []).map((i) => [i.name, i.type === 'dir'])); const kept = out ? names0.filter((n) => !out(n, types.get(n))) : names0;
+    if (kept.length < names0.length) toast(`${names0.length - kept.length} left out by the name filter`, 'info');
+    const names = await guardOverwrite(dst, kept, dstPath); const dd = dstPath || dirOf(dst);
     for (const n of names) {
       if (src === 'local' && dst !== 'local') serverJob('up', join(srcPath, n), join(dd, n), n, dst);
       else if (src !== 'local' && dst === 'local') serverJob('down', join(dd, n), join(srcPath, n), n, dst);
@@ -245,8 +258,15 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   const dropTo = (id) => (d) => transfer(d.id, id, d.names, d.path);
   const dropToDir = (id) => (d, target) => transfer(d.id, id, d.names, d.path, target);
   const cancel = (x) => x.via === 'browser' ? aborts.current[x.id]?.() : api(`/sftp/jobs/${x.id}/cancel`, { method: 'POST' }).then(() => upd(x.id, { state: 'cancelled' }));
-  const finished = queue.filter(q => ['done', 'error', 'cancelled'].includes(q.state));
-  const running = queue.filter(q => ['queued', 'running'].includes(q.state));
+  const retry = async (x) => {
+    if (x.via === 'browser') { setQueue((q) => q.filter((y) => y.id !== x.id)); again.current[x.id]?.(); return; }
+    try { await api(`/sftp/jobs/${x.id}/retry`, { method: 'POST' }); upd(x.id, { state: 'queued', error: '', failed: [], failedCount: 0 }); } catch (e) { toast(e.message, 'error'); }
+  };
+  const clearRows = (rows) => { const ids = rows.filter((x) => x.via === 'server').map((x) => x.id); if (ids.length) api('/sftp/jobs/remove', { method: 'POST', body: { ids } }).then(() => order.forEach(refreshPane)).catch(() => {}); setQueue((q) => q.filter((x) => !rows.includes(x))); };
+  const finished = queue.filter(q => ENDED.includes(q.state)), failedRows = queue.filter((q) => q.state === 'error');
+  const running = queue.filter(q => ACTIVE.includes(q.state));
+  const waiting = queue.some((q) => q.state === 'waiting'); useEffect(() => { if (!waiting) return undefined; const t = setInterval(() => beat((n) => n + 1), 500); return () => clearInterval(t); }, [waiting]);
+  const stateText = (x) => { const amount = `${fmtBytes(x.done)}${x.total ? ' / ' + fmtBytes(x.total) : ''}`; const n = x.count > 1 ? `${x.files} of ${x.count} files · ` : ''; if (x.state === 'running') return `${n}${amount}${x.speed ? ` · ${fmtBytes(x.speed)}/s` : ''}`; if (x.state === 'done') return `${x.count > 1 ? x.count + ' files · ' : ''}${fmtBytes(x.total || x.done)}`; if (x.state === 'paused') return `Paused · ${n}${amount}`; if (x.state === 'waiting') { const s = Math.max(0, Math.ceil(((x.nextTry || 0) - Date.now()) / 1000)); return `Attempt ${x.attempt} of ${x.attempts}${s ? ` in ${s} s` : '…'}`; } return { queued: 'Waiting its turn', error: 'Failed', cancelled: 'Cancelled' }[x.state] || x.state; };
   const rDone = running.reduce((a, x) => a + (x.done || 0), 0), rTotal = running.reduce((a, x) => a + (x.total || 0), 0);
   const rSpeed = running.reduce((a, x) => a + (x.speed || 0), 0);
 
@@ -262,6 +282,9 @@ export default function Session({ sess, localEnabled, active, onClose }) {
           <button className={dirV === 'h' ? 'on' : ''} onClick={() => setView({ dir: 'h' })} data-testid="dir-h">Side by side</button>
           <button className={dirV === 'v' ? 'on' : ''} onClick={() => setView({ dir: 'v' })} data-testid="dir-v">Top / bottom</button></div>
           <button className="btn sm ghost" onClick={() => setView({ flip: !vw.flip })} title="Swap the two panes" data-testid="flip"><Icon n="swap" s={13} />Swap</button></>}
+        <span className="grow" />
+        <div className="tx-opts">{order.length > 1 && <button className="btn sm" data-testid="tx-compare" onClick={() => setCmp(true)} title="What is different between the two open folders"><Icon n="collapse" s={13} />Compare</button>}
+        <FilterButton o={opt} save={saveOpt} toast={toast} /><SpeedLimit o={opt} save={saveOpt} dlg={dlg} toast={toast} /></div>
         {!localEnabled && <span className="muted" style={{ fontSize: 11.5 }}>Local pane: desktop app, or set DEVHUB_LOCAL_ROOT on the server.</span>}
       </div>
       <div className="tx-log" data-testid="tx-log">
@@ -272,7 +295,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       <div ref={splitRef} className={'tx-split ' + dirV}>
         {order.map((id, ix) => {
           const k = kindOf(id); const s = st[id];
-          return <Fragment key={id}>{ix === 1 && <div className={'tx-gutter ' + dirV} role="separator" aria-orientation={dirV === 'h' ? 'vertical' : 'horizontal'} tabIndex={0} title="Drag to resize the panes (double-click to reset)" data-testid="tx-gutter" onPointerDown={startSplit} onDoubleClick={() => setView({ ratio: 0.5 })} onKeyDown={(e) => { const d = dirV === 'h' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']; if (e.key === d[0]) setView({ ratio: ratio - 0.05 }); if (e.key === d[1]) setView({ ratio: ratio + 0.05 }); }} />}<Pane id={id} kind={k} title={titleOf(id)} {...s} home={k === 'local' ? '/' : sess.cwd} copyTo={copyLabel(id)}
+          return <Fragment key={id}>{ix === 1 && <div className={'tx-gutter ' + dirV} role="separator" aria-orientation={dirV === 'h' ? 'vertical' : 'horizontal'} tabIndex={0} aria-valuenow={Math.round(ratio * 100)} title="Drag to resize the panes (double-click to reset)" data-testid="tx-gutter" onPointerDown={startSplit} onDoubleClick={() => setView({ ratio: 0.5 })} onKeyDown={(e) => { const d = dirV === 'h' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']; if (e.key === d[0]) setView({ ratio: ratio - 0.05 }); if (e.key === d[1]) setView({ ratio: ratio + 0.05 }); }} />}<Pane id={id} kind={k} title={titleOf(id)} {...s} home={k === 'local' ? '/' : sess.cwd} copyTo={copyLabel(id)}
             onGo={(p) => { setSel(id)(new Set()); goFn[id](p); }} onAction={act(id)} selection={sel[id]} setSelection={setSel(id)} menuFor={menu(id)} onDropItems={dropTo(id)} onDropToDir={dropToDir(id)} fetchDir={k === 'local' ? rawLocal : rawRemote}
             onDropFiles={k === 'remote' ? (files) => uploadMany(files, dirOf(id), id) : undefined} onStatus={id === order[order.length - 1] ? setStatusR : undefined} style={order.length > 1 ? { flex: `${ix === 0 ? ratio : 1 - ratio} 1 0`, minWidth: 0, minHeight: 0 } : undefined} /></Fragment>;
         })}
@@ -280,17 +303,25 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       {queue.length > 0 && (
         <div className="queue" aria-label="Transfer queue">
           <div className="row" style={{ padding: '4px 12px', background: 'var(--panel2)', position: 'sticky', top: 0 }}>
-            <b>Transfers</b><span className="muted">{running.length} active · {finished.length} finished</span><span className="grow" />
-            {finished.length > 0 && <button className="btn sm ghost" onClick={() => setQueue(q => q.filter(x => !finished.includes(x)))}>Clear finished</button>}
+            <b>Transfers</b><span className="muted">{running.length} active · {finished.length} finished{failedRows.length > 0 && ` · ${failedRows.length} failed`}</span><span className="grow" />
+            {(running.length > 0 || paused) && <button className={'btn sm' + (paused ? ' primary' : '')} data-testid="q-pause" onClick={() => setPaused(!paused)} title={paused ? 'Go on where it stopped' : 'Stops in the middle of a file and goes on from there later. A file dropped in from outside finishes first.'}>{paused ? 'Continue' : 'Pause'}</button>}
+            {failedRows.length > 0 && <button className="btn sm" data-testid="q-retry-all" onClick={() => failedRows.forEach(retry)}><Icon n="refresh" s={13} />Retry {failedRows.length === 1 ? 'failed' : `all ${failedRows.length} failed`}</button>}
+            {finished.length > 0 && <button className="btn sm ghost" data-testid="q-clear" onClick={() => clearRows(finished)} title={failedRows.length ? 'Also removes the half files of failed transfers' : undefined}>Clear finished</button>}
           </div>
+          {paused && running.length > 0 && <div className="q-note" role="status">The queue is paused.</div>}
           {queue.map(x => (
-            <div key={x.id} className="q-row">
+            <Fragment key={x.id}><div className="q-row" data-testid="q-row" data-state={x.state}>
               <Icon n={x.dir === 'up' ? 'upload' : x.dir === 'copy' ? 'copy' : 'download'} s={14} c={x.dir === 'up' ? 'var(--info)' : 'var(--ok)'} />
-              <span className="ellipsis" title={x.name}>{x.name}{x.error && <span style={{ color: 'var(--err)' }}> — {x.error}</span>}{x.note && !x.error && <span style={{ color: 'var(--warn, #e6a23c)' }} title={x.note}> — {x.note}</span>}</span>
-              <div><div className="progress"><div style={{ width: (x.state === 'done' ? 100 : x.total ? (x.done / x.total) * 100 : 0) + '%', background: x.state === 'error' ? 'var(--err)' : x.state === 'done' ? 'var(--ok)' : undefined }} /></div></div>
-              <span className="muted" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>{x.state === 'running' ? `${fmtBytes(x.done)}${x.total ? ' / ' + fmtBytes(x.total) : ''}` : x.state === 'done' ? fmtBytes(x.total || x.done) : x.state}{x.state === 'running' && x.speed ? ` · ${fmtBytes(x.speed)}/s` : ''}</span>
-              <span style={{ textAlign: 'right' }}>{['queued', 'running'].includes(x.state) && <button className="btn sm ghost" onClick={() => cancel(x)}>Cancel</button>}</span>
-            </div>))}
+              <span className="ellipsis" title={[x.name, x.error, x.note].filter(Boolean).join('\n')}>{x.name}{x.state === 'waiting' && <span style={{ color: 'var(--warn)' }}> — connection lost, connecting again</span>}{x.state === 'running' && x.count > 1 && x.current && <span className="muted"> — {x.current}</span>}{x.error && <span style={{ color: 'var(--err)' }}> — {x.error}</span>}{x.note && !x.error && <span style={{ color: 'var(--warn)' }}> — {x.note}</span>}</span>
+              <div><div className="progress"><div style={{ width: (x.state === 'done' ? 100 : x.total ? Math.min(100, (x.done / x.total) * 100) : 0) + '%', background: x.state === 'error' ? 'var(--err)' : x.state === 'done' ? 'var(--ok)' : ['paused', 'waiting'].includes(x.state) ? 'var(--warn)' : undefined }} /></div></div>
+              <span className="muted ellipsis" style={{ fontSize: 11.5 }} data-testid="q-state">{stateText(x)}</span>
+              <span className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                {x.failedCount > 0 && x.count > 1 && <button className="btn sm ghost" data-testid="q-why" aria-expanded={openRow === x.id} onClick={() => setOpenRow(openRow === x.id ? null : x.id)}>{openRow === x.id ? 'Hide' : 'Show'} reasons</button>}
+                {x.state === 'waiting' && <button className="btn sm" data-testid="q-now" onClick={() => api(`/sftp/jobs/${x.id}/now`, { method: 'POST' }).catch(() => {})}>Try now</button>}
+                {['error', 'cancelled'].includes(x.state) && <button className="btn sm" data-testid="q-retry" onClick={() => retry(x)} title={x.count > 1 ? 'Only what is not there yet' : undefined}>Retry</button>}
+                {ACTIVE.includes(x.state) && <button className="btn sm ghost" onClick={() => cancel(x)}>Cancel</button>}</span>
+            </div>
+              {openRow === x.id && x.failedCount > 0 && <div className="q-why" data-testid="q-reasons"><div className="row"><b>{x.failedCount} not transferred</b><span className="grow" /><button className="btn sm ghost" onClick={() => copyWithToast(x.failed.map((f) => `${f.name}\t${f.error}`).join('\n'), toast, 'List copied')}>Copy list</button></div>{x.failed.map((f) => <div key={f.name} className="q-fail"><span className="mono ellipsis" title={f.name}>{f.name}</span><span>{f.error}</span></div>)}{x.failedCount > x.failed.length && <div className="muted">and {x.failedCount - x.failed.length} more</div>}</div>}</Fragment>))}
         </div>)}
       <div className="statusbar">
         <span><span className="dot" style={{ background: 'var(--ok)' }} /> Connected to {sess.name}</span>
@@ -303,6 +334,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
         <button className="btn sm ghost" onClick={onClose}>Disconnect</button>
       </div>
       {dlg.el}
+      {cmp && order.length > 1 && <Compare sid={sid} a={{ kind: kindOf(order[0]), path: dirOf(order[0]), title: titleOf(order[0]) }} b={{ kind: kindOf(order[1]), path: dirOf(order[1]), title: titleOf(order[1]) }} filterOn={opt.on && !!(opt.skip || opt.only)} onCopy={copyPicked} onClose={() => setCmp(false)} />}
       {choose && <ChooseAction ctx={choose} label={transferLabel(choose.id)} onClose={() => setChoose(null)} onPick={(a) => { const { id, it } = choose; setChoose(null); runFile(id, it, a); }} />}
       {viewer?.type === 'edit' && <Editor sid={sid} kind={viewer.kind} path={viewer.path} onClose={() => { setViewer(null); order.forEach(refreshPane); }} />}
       {viewer?.type === 'preview' && <Preview sid={sid} kind={viewer.kind} path={viewer.path} onClose={() => setViewer(null)} />}

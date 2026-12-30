@@ -65,6 +65,8 @@ export class FtpAdapter {
   async fastGet(remote, local, o = {}) { await this._run(async () => { this.client.trackProgress((i) => o.step?.(i.bytes)); try { await this.client.downloadTo(local, remote); } finally { this.client.trackProgress(); } }); }
   async fastPut(local, remote, o = {}) { await this._run(async () => { this.client.trackProgress((i) => o.step?.(i.bytes)); try { await this.client.uploadFrom(local, remote); } finally { this.client.trackProgress(); } }); }
 
+  /** One stopped or broken file must not leave the control connection in the middle of an answer: it is closed, and opened again by the next step. */
+  async stream(fn) { this.busy = true; try { await this._run(() => fn(this.client)); } catch (e) { const c = this.client; this.client = null; try { c?.close(); } catch { /* closed */ } throw e; } finally { this.busy = false; } }
   /** Streams bytes [start, end) of a remote file into `sink` (an HTTP response or a hash sink). */
   async download(p, start, end, sink, isAborted) {
     let left = end - start; const self = this; let stop = false;
@@ -83,8 +85,8 @@ export class FtpAdapter {
     finally { this.busy = false; }
   }
   /** Streams `readable` into a remote file; resolves to the number of bytes sent. */
-  async upload(p, readable) {
-    let n = 0; const count = new Transform({ transform(c, _e, cb) { n += c.length; cb(null, c); } }); readable.on('error', (e) => count.destroy(e)); readable.pipe(count); this.busy = true;
+  async upload(p, readable, gate = null) {
+    let n = 0; const count = new Transform({ transform(c, _e, cb) { n += c.length; if (gate) gate(c.length).then(() => cb(null, c), cb); else cb(null, c); } }); readable.on('error', (e) => count.destroy(e)); readable.pipe(count); this.busy = true;
     try { await this._run(() => this.client.uploadFrom(count, p)); } finally { this.busy = false; }
     return n;
   }

@@ -6,14 +6,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { docs } from './db.js';
 import { encrypt, decrypt } from './security.js';
 import { httpError } from './auth.js';
 import { LOCAL_ROOT } from './config.js';
 import { createHash } from 'node:crypto';
 import { pipelinedDownload, pipelinedUpload } from './transfer.js';
-import { safePut, safeGet, watch } from './safeput.js';
+import { safePut, watch } from './safeput.js';
+import { transferQueue } from './txjobs.js';
+import { take, txSettings } from './txengine.js';
+import { nameFilter } from './namefilter.js';
 import { readXlsx } from './sheet.js';
 import { FtpAdapter, ftpFriendly } from './ftp.js';
 
@@ -89,15 +91,16 @@ const sessions = new Map(); // sid -> { uid, client, last, chain, siteName }
 const jobs = new Map();     // jobId -> job
 const MAX_SESSIONS = 10;
 setInterval(() => {
-  for (const [sid, s] of sessions) if (Date.now() - s.last > 15 * 60 * 1000 && !s.busy) { s.client.end().catch(() => {}); sessions.delete(sid); }
-  for (const [id, j] of jobs) if (j.finished && Date.now() - j.finished > 10 * 60 * 1000) jobs.delete(id);
+  for (const [sid, s] of sessions) if (Date.now() - s.last > 15 * 60 * 1000 && !s.busy && !s.working) { s.client.end().catch(() => {}); sessions.delete(sid); }
+  for (const [id, j] of jobs) if (j.finished && Date.now() - j.finished > (j.state === 'done' ? 10 : 180) * 60 * 1000) { jobs.delete(id); queue.leftovers(j, j.s).catch(() => {}); }   // what failed can still be retried for 3 hours
 }, 60 * 1000).unref();
 
-const dropSession = (sid, s) => { sessions.delete(sid); s.client.end().catch(() => {}); };
+const dropSession = (sid, s) => { if (s.working) { s.down = true; s.client.end().catch(() => {}); return; } sessions.delete(sid); s.client.end().catch(() => {}); };   // a running queue connects again by itself
 function sess(req) {
   const s = sessions.get(req.params.sid);
   if (!s || s.uid !== req.user.id) throw httpError(404, 'Session expired — reconnect');
   s.last = Date.now();
+  if (s.down) throw httpError(503, 'The connection to the server was lost. Postern is connecting again, try in a moment.');
   return s;
 }
 const rpath = (p) => posix.normalize('/' + String(p ?? '/')).replace(/\/+$/, '') || '/';
@@ -132,26 +135,15 @@ export const sftpRouter = Router();
 sftpRouter.get('/config', (_req, res) => res.json({ localEnabled: !!LOCAL_ROOT }));
 
 const connectLog = new Map(); // uid -> timestamps (limits use of DevHub as a credential-guessing relay)
-sftpRouter.post('/connect', async (req, res) => {
-  const uid = req.user.id;
-  const now = Date.now(); const recent = (connectLog.get(uid) || []).filter(t => now - t < 60000);
-  if (recent.length >= 20) throw httpError(429, 'Too many connection attempts — wait a minute');
-  connectLog.set(uid, [...recent, now]);
-  if ([...sessions.values()].filter(s => s.uid === uid).length >= MAX_SESSIONS) throw httpError(429, 'Too many open connections');
-  let site = null, cfg;
-  if (req.body.siteId) { site = loadSite(uid, String(req.body.siteId)); cfg = { ...site, ...site.sec }; }
-  else cfg = req.body.adhoc || {};
-  const protocol = proto(cfg.protocol);
-  const anon = protocol !== 'sftp' && !!cfg.anonymous;
-  if (!cfg.host || (!cfg.username && !anon)) throw httpError(400, anon ? 'Host is required' : 'Host and username are required');
-
+/** Opens one connection. Used for the first connection and for connecting again after it was lost. */
+async function openClient(uid, cfg, site, code = '') {
+  const protocol = proto(cfg.protocol), anon = protocol !== 'sftp' && !!cfg.anonymous;
   const nc = getNet(uid);
   const timeoutSec = cfg.timeoutSec > 0 ? cfg.timeoutSec : nc.sftpConnectTimeoutSec;
   const keepSec = cfg.keepaliveSec >= 0 ? cfg.keepaliveSec : nc.sftpKeepaliveSec;
   const retries = cfg.retries >= 0 ? cfg.retries : nc.sftpRetries;
   let seen = '', mismatch = false, jumpSeen = '', jumpMismatch = false, jump = null;
-  const code = typeof req.body.code === 'string' ? req.body.code.slice(0, 256) : '';
-  let client;
+    let client;
   const closeAll = () => { try { jump?.end(); } catch { /* ignore */ } };
   try {
     if (protocol !== 'sftp') {
@@ -204,24 +196,51 @@ sftpRouter.post('/connect', async (req, res) => {
     if (mismatch || jumpMismatch) throw Object.assign(httpError(409, `${protocol === 'sftp' ? 'Host key' : 'TLS certificate'} for ${jumpMismatch ? cfg.jumpHost : cfg.host} has CHANGED since you first connected. This could be a man-in-the-middle attack. Connection refused.`), { code: jumpMismatch ? 'JUMP_KEY_CHANGED' : 'HOST_KEY_CHANGED' });
     throw httpError(502, (protocol !== 'sftp' && ftpFriendly(e)) || friendly(e));
   }
+  if (protocol === 'sftp') { try { client.client.setNoDelay(true); jump?.setNoDelay(true); } catch { /* keep the default */ } }   // without this every small step waits about 40 ms
+  return { client, seen, jumpSeen, closeAll };
+}
+
+sftpRouter.post('/connect', async (req, res) => {
+  const uid = req.user.id;
+  const now = Date.now(); const recent = (connectLog.get(uid) || []).filter(t => now - t < 60000);
+  if (recent.length >= 20) throw httpError(429, 'Too many connection attempts — wait a minute');
+  connectLog.set(uid, [...recent, now]);
+  if ([...sessions.values()].filter(s => s.uid === uid).length >= MAX_SESSIONS) throw httpError(429, 'Too many open connections');
+  let site = null, cfg;
+  if (req.body.siteId) { site = loadSite(uid, String(req.body.siteId)); cfg = { ...site, ...site.sec }; }
+  else cfg = req.body.adhoc || {};
+  const protocol = proto(cfg.protocol);
+  const anon = protocol !== 'sftp' && !!cfg.anonymous;
+  if (!cfg.host || (!cfg.username && !anon)) throw httpError(400, anon ? 'Host is required' : 'Host and username are required');
+
+  const code = typeof req.body.code === 'string' ? req.body.code.slice(0, 256) : '';
+  const { client, seen, jumpSeen, closeAll } = await openClient(uid, cfg, site, code);
   let newHostKey = false;
   if (site && ((!site.hostKey && seen) || (jumpSeen && !site.jumpHostKey))) { // trust on first use
     storeSite(uid, site.id, { ...site, ...site.sec, hostKey: site.hostKey || seen, jumpHostKey: site.jumpHostKey || jumpSeen }, site); newHostKey = !!seen && !site.hostKey;
   }
-  if (protocol === 'sftp') { try { client.client.setNoDelay(true); jump?.setNoDelay(true); } catch { /* keep the default */ } }   // without this every small step waits about 40 ms
   const sid = crypto.randomUUID();
-  const s = { uid, client, last: Date.now(), chain: Promise.resolve(), protocol, name: site?.name || `${cfg.username || 'anonymous'}@${cfg.host}` };
-  sessions.set(sid, s);
-  client.on('close', () => { sessions.delete(sid); closeAll(); });
-  client.on('end', () => { sessions.delete(sid); closeAll(); });
+  const s = { uid, sid, client, last: Date.now(), protocol, name: site?.name || `${cfg.username || 'anonymous'}@${cfg.host}` };
+  const wire = (c, close) => { const gone = () => { close(); if (s.client !== c) return; s.down = true; if (!s.working) sessions.delete(sid); }; c.on('close', gone); c.on('end', gone); };
+  // Connecting again after a loss: the same account and the same server key. A one-time code cannot be used twice, so there the person has to.
+  s.reopen = async () => {
+    if (cfg.authType === 'interactive' && protocol === 'sftp') throw Object.assign(new Error('The connection was lost. This server asks for a one-time code, so connect to it again yourself.'), { final: true });
+    const old = s.client; s.down = true; old.end().catch(() => {});
+    let n; try { n = await openClient(uid, cfg, { ...(site || {}), hostKey: seen, jumpHostKey: jumpSeen }); } catch (e) { throw Object.assign(new Error(e.message), { final: e.status === 409 || /Authentication failed|Login failed/.test(e.message) }); }
+    if (s.closed) { n.client.end().catch(() => {}); throw Object.assign(new Error('Disconnected'), { final: true }); }
+    s.client = n.client; s.down = false; s.gaveUp = false; s.last = Date.now(); sessions.set(sid, s); wire(n.client, n.closeAll);
+  };
+  sessions.set(sid, s); wire(client, closeAll);
   let cwd = '/';
   try { cwd = await client.cwd(); } catch { try { cwd = await client.realPath('.'); } catch { /* keep / */ } }
   res.json({ sid, name: s.name, protocol, cwd: site?.defaultPath || cwd, home: cwd, fingerprint: seen, newHostKey });
 });
 
 sftpRouter.post('/:sid/disconnect', async (req, res) => {
-  const s = sess(req); sessions.delete(req.params.sid);
-  await s.client.end().catch(() => {});
+  const s = sessions.get(req.params.sid); if (!s || s.uid !== req.user.id) return res.json({ ok: true });
+  s.closed = true; for (const j of jobs.values()) if (j.s === s) j.cancel = true;
+  for (let i = 0; s.working && i < 20; i++) await new Promise((ok) => setTimeout(ok, 100));   // the file on the way is stopped and its half copy removed first
+  s.ended = true; sessions.delete(req.params.sid); await s.client.end().catch(() => {});
   res.json({ ok: true });
 });
 
@@ -258,13 +277,18 @@ sftpRouter.post('/:sid/delete', async (req, res) => {
   res.json({ ok: true });
 });
 
+/** An answer that takes data no faster than the speed limit. */
+function limited(uid, res) {
+  if (!txSettings(uid).limitKB) return res; let free = Promise.resolve();
+  const sink = { write(b) { res.write(b); free = take(uid, b.length, () => { if (res.destroyed) throw new Error('closed'); }).catch(() => {}); return false; }, once(ev, fn) { if (ev === 'drain') free.then(fn); return sink; } }; return sink;
+}
 /* Browser <-> server streaming (no temp files, constant memory) */
 sftpRouter.put('/:sid/upload', async (req, res) => {
   const s = sess(req); const p = rpath(req.query.path);
   s.busy = true; const w = watch(s.client);
   try {
-    let sent = 0; const body = req[Symbol.asyncIterator] && !s.client.isFtp ? (async function* () { for await (const c of req) { w.tick(); yield c; } })() : req;
-    await safePut(s.client, p, async (to) => { sent = s.client.isFtp ? await s.client.upload(to, req) : await pipelinedUpload(s.client.sftp, to, body); }, { run: w.run,
+    let sent = 0; const body = req[Symbol.asyncIterator] && !s.client.isFtp ? (async function* () { for await (const c of req) { await take(s.uid, c.length, w.tick); yield c; } })() : req;
+    await safePut(s.client, p, async (to) => { sent = s.client.isFtp ? await s.client.upload(to, req, (n) => take(s.uid, n)) : await pipelinedUpload(s.client.sftp, to, body); }, { run: w.run,
       check: async (to) => { const st = await s.client.stat(to); if (st.size !== sent) throw httpError(502, `Upload verification failed (sent ${sent} bytes, server has ${st.size})`); } }); // data-quality guard: what the server stored must equal what we streamed
   } catch (e) { if (e.lost) { dropSession(req.params.sid, s); throw httpError(502, e.message); } throw e.status ? e : httpError(502, friendly(e)); }
   finally { w.stop(); s.busy = false; }
@@ -287,7 +311,7 @@ sftpRouter.get('/:sid/download', async (req, res) => {
   if (st.size - start <= 0) return res.end();
   s.busy = true; let aborted = false;
   res.on('close', () => { aborted = true; });
-  try { await remoteRead(s, p, start, st.size, res, () => aborted); if (!aborted) res.end(); }
+  try { await remoteRead(s, p, start, st.size, limited(s.uid, res), () => aborted); if (!aborted) res.end(); }
   catch { res.destroy(); }
   finally { s.busy = false; }
 });
@@ -415,7 +439,7 @@ sftpRouter.get('/:sid/view', async (req, res) => {
   if (r) res.set('Content-Range', `bytes ${a}-${b}/${st.size}`);
   if (st.size === 0) return res.end();
   let aborted = false; res.on('close', () => { aborted = true; }); s.busy = true;
-  try { await remoteRead(s, p, a, b + 1, res, () => aborted); if (!aborted) res.end(); } catch { res.destroy(); } finally { s.busy = false; }
+  try { await remoteRead(s, p, a, b + 1, limited(s.uid, res), () => aborted); if (!aborted) res.end(); } catch { res.destroy(); } finally { s.busy = false; }
 });
 localRouter.get('/view', async (req, res) => {
   const abs = await localSafe(req.query.path); const name = path.basename(abs);
@@ -433,24 +457,26 @@ localRouter.get('/view', async (req, res) => {
 });
 
 /** Everything in a folder. A link that leads out of the allowed folder, or back to a folder it is in, is left out and counted in `skip`. */
-async function walkLocal(abs, rel = '', skip = { n: 0 }, above = []) {
+async function walkLocal(abs, rel = '', skip = { n: 0, f: 0 }, above = [], filter = null) {
   const real = await fsp.realpath(abs).catch(() => null);
   if (rel && (!real || !inside(real) || above.includes(real))) { skip.n++; return []; }
   const st = await fsp.stat(abs);
-  if (!st.isDirectory()) return st.isFile() ? [{ rel, abs, size: st.size }] : (skip.n++, []);
+  if (rel && filter?.(posix.basename(rel), st.isDirectory())) { skip.f++; return []; }
+  if (!st.isDirectory()) return st.isFile() ? [{ rel, size: st.size, mtime: st.mtimeMs }] : (skip.n++, []);
   const out = [{ rel, dir: true }];
-  for (const d of await fsp.readdir(abs)) out.push(...await walkLocal(path.join(abs, d), posix.join(rel, d), skip, [...above, real]));
+  for (const d of await fsp.readdir(abs)) out.push(...await walkLocal(path.join(abs, d), posix.join(rel, d), skip, [...above, real], filter));
   return out;
 }
 /** A file name from a server is used to make a file here: a name that is really a path ("../x") could land anywhere. */
 export const badName = (n, win = process.platform === 'win32') => !n || n === '.' || n === '..' || n.includes('/') || n.includes('\0') || (win && /[\\:]/.test(n));
-async function walkRemote(client, p, rel = '', w = null) {
+async function walkRemote(client, p, rel = '', w = null, filter = null, skip = { f: 0 }) {
   const out = [{ rel, dir: true }];
   for (const f of await (w ? w.run(client.list(p)) : client.list(p))) {
     if (f.name === '.' || f.name === '..') continue;
+    if ((f.type === 'd' || f.type === '-') && filter?.(f.name, f.type === 'd')) { skip.f++; continue; }
     if (badName(f.name)) throw new Error(`The server sent a file name that is not safe to use here: ${JSON.stringify(String(f.name)).slice(0, 80)}`);
-    if (f.type === 'd') out.push(...await walkRemote(client, posix.join(p, f.name), posix.join(rel, f.name), w));
-    else if (f.type === '-') out.push({ rel: posix.join(rel, f.name), size: f.size });
+    if (f.type === 'd') out.push(...await walkRemote(client, posix.join(p, f.name), posix.join(rel, f.name), w, filter, skip));
+    else if (f.type === '-') out.push({ rel: posix.join(rel, f.name), size: f.size, mtime: f.modifyTime });
   }
   return out;
 }
@@ -468,92 +494,50 @@ async function verifyTransfer(client, localFile, remoteFile, verify) {
   if (verify && ls.size > 0) { const [a, b] = await Promise.all([sha256Local(localFile), sha256Remote(client, remoteFile, rs.size)]); if (a !== b) throw new Error('Verification failed: SHA-256 mismatch'); }
 }
 
-async function runJob(job, s) {
-  const NC = getNet(job.uid);
-  job.state = 'running'; job.started = Date.now();
-  if (s.lost) { job.state = 'error'; job.error = 'The connection to the server was lost. Reconnect and try again.'; job.finished = Date.now(); return; }
-  const w = watch(s.client); const step = (() => { let last = 0; return { reset() { last = 0; }, fn: (t) => { w.tick(); job.done += t - last; last = t; } }; })();
-  const opts = { concurrency: NC.sftpConcurrency, chunkSize: NC.sftpChunkKB * 1024, step: step.fn };
-  const dirs = new Map(); const there = async (target) => { // what a folder already holds, looked up once per folder and not once per file
-    const d = posix.dirname(target); if (!dirs.has(d)) { let names = null; try { names = new Set((await w.run(s.client.list(d))).map((f) => f.name)); } catch (e) { if (e.lost) throw e; } dirs.set(d, names); }
-    const names = dirs.get(d); return names ? names.has(posix.basename(target)) : undefined; };
-  const putFile = (abs, target, verify) => safePut(s.client, target, (to) => { step.reset(); return s.client.fastPut(abs, to, opts); }, { run: w.run, check: (to) => verifyTransfer(s.client, abs, to, verify) });
-  try {
-    const { client } = s;
-    if (job.dir === 'up') {
-      const base = await localSafe(job.local); const skip = { n: 0 }; const entries = await walkLocal(base, '', skip);
-      if (skip.n) job.note = `${skip.n} link${skip.n === 1 ? '' : 's'} left out: they lead out of this folder, in a circle or nowhere`;
-      job.total = entries.reduce((a, e) => a + (e.size || 0), 0);
-      const root = job.remote;
-      for (const e of entries) {
-        if (job.cancel) throw new Error('cancelled');
-        const target = e.rel ? posix.join(root, e.rel) : root;
-        if (e.dir) { await w.run(client.mkdir(target, true)); continue; }
-        const exists = entries.length > 1 ? await there(target) : undefined;
-        await safePut(client, target, (to) => { step.reset(); return client.fastPut(e.abs, to, opts); }, { exists, run: w.run, check: (to) => verifyTransfer(client, e.abs, to, job.verify) });
-        job.files++;
-      }
-    } else if (job.dir === 'copy') {   // server → server inside one connection, via a temporary file
-      const st = await w.run(client.stat(job.remote));
-      const entries = st.isDirectory ? await walkRemote(client, job.remote, '', w) : [{ rel: '', size: st.size }];
-      job.total = entries.reduce((a, e) => a + (e.size || 0) * 2, 0);
-      const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'postern-cp-'));
-      try {
-        for (const e of entries) {
-          if (job.cancel) throw new Error('cancelled');
-          const from = e.rel ? posix.join(job.remote, e.rel) : job.remote, to = e.rel ? posix.join(job.to, e.rel) : job.to;
-          if (e.dir) { await w.run(client.mkdir(to, true)); continue; }
-          const f = path.join(tmp, 'f'); step.reset();
-          await w.run(client.fastGet(from, f, opts)); await putFile(f, to, job.verify);
-          await fsp.rm(f, { force: true }); job.files++;
-        }
-      } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
-    } else {
-      const entries = await (async () => {
-        const st = await w.run(client.stat(job.remote));
-        if (st.isDirectory) return walkRemote(client, job.remote, '', w);
-        return [{ rel: '', size: st.size }];
-      })();
-      job.total = entries.reduce((a, e) => a + (e.size || 0), 0);
-      const base = await localSafe(job.local);
-      for (const e of entries) {
-        if (job.cancel) throw new Error('cancelled');
-        const target = await mustBeInside(e.rel ? path.join(base, ...e.rel.split('/')) : base);
-        if (e.dir) { await fsp.mkdir(target, { recursive: true }); continue; }
-        await fsp.mkdir(path.dirname(target), { recursive: true });
-        const from = e.rel ? posix.join(job.remote, e.rel) : job.remote;
-        await safeGet(target, async (to) => { step.reset(); await w.run(client.fastGet(from, to, opts)); await w.run(verifyTransfer(client, to, from, job.verify)); });
-        job.files++;
-      }
-    }
-    job.state = 'done';
-  } catch (e) {
-    job.state = job.cancel ? 'cancelled' : 'error'; job.error = job.cancel ? '' : friendly(e);
-    if (e.lost) { s.lost = true; dropSession(job.sid, s); }   // later jobs in this queue end at once with the same reason instead of waiting
-  } finally { w.stop(); job.finished = Date.now(); }
-}
+const queue = transferQueue({ jobs, sessions, localSafe, mustBeInside, walkLocal, walkRemote, friendly: (e) => (e.code === 'ENOSPC' ? 'The disk of this computer is full' : e.code === 'EACCES' || e.code === 'EPERM' || e.code === 3 ? 'Permission denied' : e.code === 'ENOENT' || e.code === 2 ? 'The file no longer exists' : ftpFriendly(e) || friendly(e)), verifyTransfer });
 
+const relOk = (r) => typeof r === 'string' && r.length > 0 && r.length < 4000 && r.split('/').every((p) => !badName(p));
 sftpRouter.post('/:sid/transfer', (req, res) => {
-  const s = sess(req); const { dir, local, remote, verify } = req.body || {};
+  const s = sessions.get(req.params.sid); if (!s || s.uid !== req.user.id) throw httpError(404, 'Session expired — reconnect'); s.last = Date.now();   // also while it is connecting again: the job waits its turn
+  const { dir, local, remote, verify, files } = req.body || {};
   if (!['up', 'down', 'copy'].includes(dir)) throw httpError(400, 'dir must be up, down or copy');
+  let only = null; if (files !== undefined) { if (!Array.isArray(files) || !files.length || files.length > 20000 || !files.every(relOk)) throw httpError(400, 'files must be a list of names inside the folder'); only = files; }
+  const job = { id: crypto.randomUUID(), uid: req.user.id, dir, remote: rpath(remote), verify: !!verify, only };
   if (dir === 'copy') {
-    const from = rpath(req.body.remote), to = rpath(req.body.to);
-    if (to === from || to.startsWith(from.replace(/\/+$/, '') + '/')) throw httpError(400, 'Cannot copy a folder into itself');
-    const job = { id: crypto.randomUUID(), uid: req.user.id, sid: req.params.sid, dir, remote: from, to, name: posix.basename(from) || '/', total: 0, done: 0, files: 0, state: 'queued', error: '', verify: false };
-    jobs.set(job.id, job); s.chain = s.chain.then(() => runJob(job, s)); return res.json({ id: job.id });
-  }
-  localAbs(local); // validates + enforces enabled
-  const job = { id: crypto.randomUUID(), uid: req.user.id, sid: req.params.sid, dir, local, remote: rpath(remote),
-    name: posix.basename(dir === 'up' ? String(local) : rpath(remote)) || '/', total: 0, done: 0, files: 0, state: 'queued', error: '', verify: !!verify };
-  jobs.set(job.id, job);
-  s.chain = s.chain.then(() => runJob(job, s)); // one at a time per connection
-  res.json({ id: job.id });
+    job.to = rpath(req.body.to); if (job.to === job.remote || (!only && job.to.startsWith(job.remote.replace(/\/+$/, '') + '/'))) throw httpError(400, 'Cannot copy a folder into itself');
+  } else { localAbs(local); job.local = String(local ?? '/'); } // validates + enforces enabled
+  job.name = only ? `${only.length} file${only.length === 1 ? '' : 's'}` : posix.basename(dir === 'up' ? job.local : job.remote) || '/';
+  res.json({ id: queue.add(job, s) });
 });
-sftpRouter.get('/jobs', (req, res) => {
-  res.json([...jobs.values()].filter(j => j.uid === req.user.id).map(({ uid, ...j }) => j));
+const myJob = (req) => { const j = jobs.get(req.params.id); if (!j || j.uid !== req.user.id) throw httpError(404, 'This transfer is no longer in the list'); return j; };
+sftpRouter.get('/jobs', (req, res) => { res.json([...jobs.values()].filter((j) => j.uid === req.user.id).map(queue.view)); });
+sftpRouter.post('/jobs/:id/cancel', async (req, res) => { const j = jobs.get(req.params.id); if (j && j.uid === req.user.id) await queue.cancel(j); res.json({ ok: true }); });
+sftpRouter.post('/jobs/:id/retry', (req, res) => { const j = myJob(req); if (j.s.closed) throw httpError(409, 'This connection was closed. Connect again and start the transfer from there.'); queue.retry(j); res.json({ ok: true }); });
+sftpRouter.post('/jobs/:id/now', (req, res) => { myJob(req).now = true; res.json({ ok: true }); });
+sftpRouter.post('/jobs/remove', async (req, res) => { // out of the list; the half file of a failed one goes too
+  if (!Array.isArray(req.body.ids)) throw httpError(400, 'ids must be a list');
+  for (const id of req.body.ids.slice(0, 5000)) { const j = jobs.get(String(id)); if (j && j.uid === req.user.id && j.finished) { jobs.delete(j.id); await queue.leftovers(j, j.s); } } res.json({ ok: true });
 });
-sftpRouter.post('/jobs/:id/cancel', (req, res) => {
-  const j = jobs.get(req.params.id);
-  if (j && j.uid === req.user.id) { j.cancel = true; if (j.state === 'queued') { j.state = 'cancelled'; } }
-  res.json({ ok: true });
+sftpRouter.post('/:sid/pause', (req, res) => { const s = sessions.get(req.params.sid); if (!s || s.uid !== req.user.id) throw httpError(404, 'Session expired — reconnect'); s.paused = req.body.paused === true; res.json({ paused: s.paused }); });
+
+/* ---------------- Compare two folders ---------------- */
+const COMPARE_MAX = 20000;
+sftpRouter.post('/:sid/compare', async (req, res) => {
+  const s = sess(req); const { a, b, deep, content } = req.body; const w = watch(s.client); const f = nameFilter(txSettings(req.user.id)); const skip = { n: 0, f: 0 };
+  const side = async (x) => {
+    if (x?.kind === 'local') { const base = await localSafe(x.path); return { base, items: await walk(base, '', true) }; }
+    if (x?.kind !== 'remote') throw httpError(400, 'Two folders are needed'); const base = rpath(x.path); return { base, items: await walk(base, '', false) };
+  };
+  let n = 0; const walk = async (dir, rel, local) => { // one level at a time, so "without subfolders" stays quick on a large tree
+    let ls; if (local) { ls = []; for (const d of await op(fsp.readdir(dir))) { const p = path.join(dir, d); let st; try { st = await fsp.stat(p); if (!inside(await fsp.realpath(p)) || (await fsp.lstat(p)).isSymbolicLink() && st.isDirectory()) { skip.n++; continue; } } catch { skip.n++; continue; } if (st.isFile() || st.isDirectory()) ls.push({ name: d, dir: st.isDirectory(), size: st.size, mtime: st.mtimeMs }); } }
+    else ls = (await op(w.run(s.client.list(dir)))).filter((x) => (x.type === 'd' || x.type === '-') && !badName(x.name)).map((x) => ({ name: x.name, dir: x.type === 'd', size: x.size, mtime: x.modifyTime }));
+    const out = []; for (const x of ls) { if (f?.(x.name, x.dir)) { skip.f++; continue; } const r = posix.join(rel, x.name); if (x.dir) { if (deep) out.push(...await walk(local ? path.join(dir, x.name) : posix.join(dir, x.name), r, local)); continue; } if (++n > COMPARE_MAX * 2) throw httpError(413, `More than ${COMPARE_MAX.toLocaleString('en-US')} files. Compare a smaller folder, or use the name filter.`); out.push({ rel: r, size: x.size, mtime: x.mtime }); } return out;
+  };
+  try {
+    const A = await side(a), B = await side(b); const mb = new Map(B.items.map((x) => [x.rel, x])); const rows = [];
+    const hash = (x, base, rel, size) => (x.kind === 'local' ? sha256Local(path.join(base, ...rel.split('/'))) : sha256Remote(s.client, posix.join(base, rel), size));
+    for (const x of A.items) { const y = mb.get(x.rel); mb.delete(x.rel); let state = !y ? 'onlyA' : x.size !== y.size ? 'differ' : 'same'; if (state === 'same' && content === true && x.size > 0) { w.tick(); if (await hash(a, A.base, x.rel, x.size) !== await hash(b, B.base, x.rel, y.size)) state = 'differ'; } rows.push({ rel: x.rel, state, a: { size: x.size, mtime: x.mtime }, b: y ? { size: y.size, mtime: y.mtime } : null }); }
+    for (const y of mb.values()) rows.push({ rel: y.rel, state: 'onlyB', a: null, b: { size: y.size, mtime: y.mtime } });
+    rows.sort((p, q) => collator.compare(p.rel, q.rel)); res.json({ rows, left: skip.f, links: skip.n });
+  } catch (e) { if (e.lost) dropSession(req.params.sid, s); throw e.status ? e : httpError(502, friendly(e)); } finally { w.stop(); }
 });

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.45
+
+- **Transfer, lost connection**: Postern connects again by itself for about five minutes and goes on in the middle of the file, for uploads, downloads and copies on the server, over SFTP and FTP. *Try now* does not wait for the next attempt. If the file changed meanwhile, it starts from the beginning. Servers that ask for a one-time code have to be connected again by you.
+- **Transfer, queue**: *Pause* and *Continue* in the middle of a file, *Retry* for one and for all failed, and *Cancel* that stops at once and leaves no half file (it used to finish the file first).
+- **Transfer, folders**: one refused file no longer stops the whole folder. The rest goes on, *Show reasons* lists what failed and why, and Retry sends only that. After 25 files in a row with the same error it stops.
+- **Compare folders**: what is different, missing on the left or missing on the right between the two open folders, with subfolders if you like. Tick files and copy them to either side. By size, or by content.
+- **Speed limit** for everything you transfer, changeable while a file is on its way.
+- **Name filter** for folders: leave out `*.tmp` or `node_modules/`, or take only `*.csv`. Both are also in Settings → File transfer.
+- Fixed: a single transfer that ran for more than 15 minutes could be cut off by the clean-up of unused connections.
+
+
 ## 0.2.44
 
 - **Security, redirects**: when a server redirects a request to another site, headers that hold secrets (`X-API-Key` and the like, not only `Authorization` and `Cookie`) are no longer sent there. The answer says which ones were held back. With `DEVHUB_BLOCK_PRIVATE=1` every redirect is checked again, so it cannot lead to an address inside the network.

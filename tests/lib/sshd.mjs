@@ -2,9 +2,10 @@
 import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
 const { Server, utils: { generateKeyPairSync, sftp: { STATUS_CODE: SC, OPEN_MODE: OM } } } = createRequire(import.meta.url)('ssh2');
 export async function sshServer(root) {
-  const hooks = { failWrites: false, noTemp: false, noPosix: false, hang: false, log: [] }; const channels = new Set(); const socks = new Set(); const P = (p) => path.join(root, path.posix.normalize('/' + p));
+  const hooks = { failWrites: false, noTemp: false, noPosix: false, hang: false, refuse: false, deny: null, delay: 0, writes: [], log: [] }; const channels = new Set(); const socks = new Set(); const P = (p) => path.join(root, path.posix.normalize('/' + p));
   const at = (st) => ({ mode: st.mode, uid: 0, gid: 0, size: st.size, atime: 0, mtime: Math.floor(st.mtimeMs / 1000) });
   const srv = new Server({ hostKeys: [generateKeyPairSync('ed25519').private] }, (c) => {
+    if (hooks.refuse) { c.on('error', () => {}); c._sock?.destroy(); return; }
     socks.add(c); c._sock?.setNoDelay?.(true);   // as real SSH servers do
     c.on('error', () => {}).on('close', () => socks.delete(c)).on('authentication', (a) => (a.method === 'password' && a.password === 'pw' ? a.accept() : a.reject(['password']))).on('ready', () => c.on('session', (ok) => ok().on('sftp', (ok2) => {
       const s = ok2(); channels.add(s); const H = new Map(); let n = 0; const add = (v) => { const b = Buffer.alloc(4); b.writeUInt32BE(++n); H.set(n, v); return b; }; const get = (b) => H.get(b.readUInt32BE(0));
@@ -12,9 +13,9 @@ export async function sshServer(root) {
       s.on('REALPATH', (i, p) => { const q = path.posix.normalize(p === '.' ? '/' : p); s.name(i, [{ filename: q, longname: q, attrs: {} }]); });
       for (const ev of ['STAT', 'LSTAT']) s.on(ev, (i, p) => guard(i, () => s.attrs(i, at(fs.statSync(P(p))))));
       s.on('FSTAT', (i, b) => s.attrs(i, at(fs.fstatSync(get(b).fd))));
-      s.on('OPEN', (i, p, fl) => guard(i, () => { hooks.log.push((fl & OM.WRITE ? 'w ' : 'r ') + p); if (fl & OM.WRITE && hooks.noTemp && !fs.existsSync(P(p))) return s.status(i, SC.PERMISSION_DENIED); s.handle(i, add({ fd: fs.openSync(P(p), fl & OM.WRITE ? (fl & OM.TRUNC ? 'w' : 'r+') : 'r') })); }));
+      s.on('OPEN', (i, p, fl) => guard(i, () => { hooks.log.push((fl & OM.WRITE ? 'w ' : 'r ') + p); if (hooks.deny?.test(p)) return s.status(i, SC.PERMISSION_DENIED); if (fl & OM.WRITE && hooks.noTemp && !fs.existsSync(P(p))) return s.status(i, SC.PERMISSION_DENIED); s.handle(i, add({ fd: fs.openSync(P(p), fl & OM.WRITE ? (fl & OM.TRUNC ? 'w' : 'r+') : 'r') })); }));
       s.on('READ', (i, b, o, l) => guard(i, () => { const B = Buffer.alloc(l); const r = fs.readSync(get(b).fd, B, 0, l, o); if (r) s.data(i, B.subarray(0, r)); else s.status(i, SC.EOF); }));
-      s.on('WRITE', (i, b, o, d) => { if (hooks.hang) return; if (hooks.failWrites && o >= 100000) return s.status(i, SC.FAILURE); guard(i, () => { const fd = get(b).fd; if (!fd) throw new Error('closed'); fs.writeSync(fd, d, 0, d.length, o); s.status(i, SC.OK); }); });
+      s.on('WRITE', (i, b, o, d) => { if (hooks.hang) return; hooks.writes.push(o); if (hooks.failWrites && o >= 100000) return s.status(i, SC.FAILURE); guard(i, () => { const fd = get(b).fd; if (!fd) throw new Error('closed'); fs.writeSync(fd, d, 0, d.length, o); s.status(i, SC.OK); }); });
       s.on('CLOSE', (i, b) => { const x = get(b); if (x?.fd) { fs.closeSync(x.fd); x.fd = 0; } s.status(i, SC.OK); });
       s.on('OPENDIR', (i, p) => guard(i, () => s.handle(i, add({ ls: fs.readdirSync(P(p)), p }))));
       s.on('READDIR', (i, b) => { const x = get(b); if (x.done) return s.status(i, SC.EOF); x.done = true; s.name(i, x.ls.map((f) => { const st = fs.statSync(path.join(P(x.p), f)); return { filename: f, longname: `${st.isDirectory() ? 'd' : '-'}rw-r--r-- 1 u g ${st.size} Jan 1 00:00 ${f}`, attrs: at(st) }; })); });
@@ -25,5 +26,5 @@ export async function sshServer(root) {
     })));
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  return { port: srv.address().port, hooks, closeChannels() { for (const s of channels) s.end(); channels.clear(); }, close() { for (const c of socks) c.end(); srv.close(); } };
+  return { port: srv.address().port, hooks, closeChannels() { for (const s of channels) s.end(); channels.clear(); }, drop() { for (const c of socks) c._sock?.destroy(); }, close() { for (const c of socks) c.end(); srv.close(); } };
 }

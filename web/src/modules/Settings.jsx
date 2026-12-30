@@ -5,6 +5,7 @@ import { useDialogs } from '../dialogs.jsx';
 import { usePrefs, ACTIONS } from './sftp/prefs.js';
 import { useAppearance, BRANDS, DEFAULTS } from '../theme.js';
 import Backups from './Backups.jsx';
+import { TransferSettings } from './sftp/TxOptions.jsx';
 import { RecoverySettings } from '../Recovery.jsx';
 import { useUi, UI_DEFAULTS } from '../prefs.js';
 import PublicServer from './PublicServer.jsx';
@@ -263,6 +264,7 @@ export default function Settings({ user }) {
         {tab === 'sharing' && <><PublicServer /><Card icon="mock" title="Fake data"><FakeData /></Card></>}
         {tab === 'usage' && (<Card icon="pulse" title="Usage"><Usage dlg={dlg} /></Card>)}
         {tab === 'files' && (<>
+        <Card icon="filter" title="Speed limit and name filter"><TransferSettings dlg={dlg} toast={toast} /></Card>
         <Card icon="file" title="Double-click action in Transfer"><FileTypes /></Card>
         </>)}
         {tab === 'backup' && (<>

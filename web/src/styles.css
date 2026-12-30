@@ -106,8 +106,8 @@ textarea { resize: none; font-family: var(--mono); font-size: 12.5px; }
 .fl-head span { cursor: pointer; } .fl-row { height: 26px; cursor: default; user-select: none; position: absolute; left: 0; right: 0; } .fl-row:hover { background: var(--hover); } .fl-row.sel { background: var(--sel); } .fl-row.drop { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pane { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; } .pane.dropping { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .pane-bar { display: flex; gap: 4px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.queue { border-top: 1px solid var(--line); background: var(--panel); max-height: 170px; overflow: auto; flex: none; }
-.q-row { display: grid; grid-template-columns: 24px minmax(120px, 1fr) 140px 90px 70px; gap: 10px; padding: 5px 12px; align-items: center; border-bottom: 1px solid var(--line); }
+.queue { border-top: 1px solid var(--line); background: var(--panel); max-height: 210px; overflow: auto; flex: none; }
+.q-row { display: grid; grid-template-columns: 24px minmax(90px, 1fr) minmax(40px, 130px) minmax(80px, 230px) minmax(130px, 190px); gap: 10px; padding: 5px 12px; align-items: center; border-bottom: 1px solid var(--line); }
 .statusbar { height: 24px; border-top: 1px solid var(--line); background: var(--panel); padding: 0 12px; display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 11.5px; flex: none; }
 .skeleton { background: linear-gradient(90deg, var(--panel2), var(--hover), var(--panel2)); background-size: 200% 100%; animation: sh 1.2s infinite; border-radius: 6px; } @keyframes sh { to { background-position: -200% 0; } }
 .spin { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: rot .7s linear infinite; display: inline-block; } @keyframes rot { to { transform: rotate(360deg); } }
@@ -572,3 +572,12 @@ table.rt td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-spa
 .code-box { display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin: 10px 0; border: 1px dashed var(--accent2); border-radius: 10px; background: var(--panel2); } .code-box code { font-size: 16px; letter-spacing: .5px; user-select: all; flex: 1; word-break: break-word; }
 .auth-card .code-box .btn { width: auto; padding: 6px 10px; } .auth-card .auth-help { font-size: 12px; line-height: 1.55; margin: 0 0 12px; padding-left: 18px; }
 .auth-card .code-box { flex-wrap: wrap; } .auth-card .code-box code { flex: 1 0 100%; font-size: 15px; letter-spacing: 0; white-space: nowrap; }
+
+/* ---- 0.2.45 ---- */
+.tx-opts { display: inline-flex; gap: 4px; align-items: center; flex: none; } .tx-view select { width: auto; padding: 3px 26px 3px 8px; font-size: 12px; } .tx-on, .btn.tx-on { border-color: var(--warn); }
+.q-note { padding: 4px 12px; font-size: 12px; color: var(--warn); border-bottom: 1px solid var(--line); }
+.q-why { padding: 6px 12px 8px 46px; border-bottom: 1px solid var(--line); background: var(--panel2); font-size: 12px; max-height: 160px; overflow: auto; } .q-fail { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 1.2fr); gap: 12px; padding: 2px 0; } .q-fail span:last-child { color: var(--err); }
+.cmp-heads { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; font-size: 12.5px; } .cmp-heads > div { min-width: 0; }
+.cmp-list { border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 46vh; } .cmp-row { display: grid; grid-template-columns: 22px minmax(140px, 1fr) 130px 22px 130px; gap: 8px; align-items: center; padding: 4px 10px; font-size: 12.5px; border-bottom: 1px solid var(--line); } .cmp-row:hover { background: var(--hover); } .cmp-row.head { position: sticky; top: 0; background: var(--panel2); font-weight: 600; z-index: 1; }
+.cmp-mark { text-align: center; font-weight: 700; } .cmp-mark.differ { color: var(--warn); } .cmp-mark.onlyA, .cmp-mark.onlyB { color: var(--info); } .cmp-mark.same { color: var(--ok); }
+.statusbar > .sbar-prog { min-width: 0; flex: 0 1 auto; overflow: hidden; } .statusbar > .sbar-prog .progress { flex: 0 1 140px; min-width: 30px; } .statusbar > .btn, .statusbar > label { flex: none; }
