@@ -31,7 +31,7 @@ export default function MockTabs({ tabs, setTabs, mocks, sel, rsel, saveState, o
             <span className={'m-' + (soap ? 'SOAP' : r.method)} style={{ fontSize: 10, fontWeight: 700 }}>{soap ? 'SOAP' : r.method}</span>
             <span className="ellipsis" style={{ maxWidth: 150 }}>{name}</span>
             {several && <span className="muted ellipsis" style={{ fontSize: 11, maxWidth: 90 }}>{m.name}</span>}
-            {on && saveState !== 'saved' && <span className={'tab-dot' + (saveState === 'error' ? ' err' : '')} title={saveState === 'error' ? 'Not saved' : 'Saving…'} />}
+            {on && saveState !== 'saved' && <span className={'tab-dot' + (saveState === 'saving' ? '' : ' err')} title={saveState === 'saving' ? 'Saving…' : 'Not saved'} />}
             <button type="button" className="tab-x" tabIndex={-1} aria-label={'Close ' + name} data-testid="mock-tab-close" onClick={(e) => { e.stopPropagation(); close([t]); }}><Icon n="x" s={11} /></button>
           </div>);
       })}

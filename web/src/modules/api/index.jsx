@@ -1,6 +1,7 @@
 import { loadUi } from '../../prefs.js';
 import { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import { setJob, setLast } from '../../status.js';
+import DocNotices from '../../DocNotices.jsx';
 import { useDocs, uid, api, download } from '../../api.js';
 import { Icon, useToast, Spinner, useContextMenu, useSidePanel } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
@@ -25,7 +26,7 @@ const reId = (it) => ({ ...it, id: uid(), ...(it.items ? { items: it.items.map(r
 
 export default function ApiTester({ active }) {
   const toast = useToast(); const dlg = useDialogs();
-  const coll = useDocs('collection'), envs = useDocs('environment'), hist = useDocs('history');
+  const coll = useDocs('collection', { asks: true }), envs = useDocs('environment', { asks: true }), hist = useDocs('history');
   const panel = useSidePanel('api', 340, active);
   const [activeEnvId, setActiveEnvId] = useState(() => localStorage.getItem('dh.env') || '');
   const readMap = () => { try { return JSON.parse(localStorage.getItem('dh.envByColl') || '{}'); } catch { return {}; } };
@@ -297,7 +298,7 @@ export default function ApiTester({ active }) {
         </div></>)}
       </div>
       <VarHover active={!!active && !isEnvTab && cur.kind !== 'none'} lookup={lookupVar} save={saveVar} hasEnv={!!env} envName={env?.name} envList={envs.items || []} activeEnvId={env?.id || ''} />
-      {dlg.el}{tabMenuEl}
+      <DocNotices docs={coll} what="collection" /><DocNotices docs={envs} what="environment" />{dlg.el}{tabMenuEl}
       <Suspense fallback={null}>
         {modal?.type === 'import' && <ImportModal onClose={() => setModal(null)} onApply={applyImport} />}
         {modal?.type === 'code' && <CodeModal prepared={modal.prepared} onClose={() => setModal(null)} />}

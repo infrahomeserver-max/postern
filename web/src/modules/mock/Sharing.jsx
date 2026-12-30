@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { api } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { Icon, Spinner } from '../../ui.jsx';
@@ -23,25 +23,15 @@ export function Sharing({ mock, mocks, toast, dlg }) {
   useEffect(() => { setPath(mock.publicPath || ''); setSystem(mock.system || ''); setErr(''); }, [mock.id]); // eslint-disable-line
   const loadInfo = useCallback(() => api('/public/info').then(setInfo).catch(() => {}), []);
   useEffect(() => { loadInfo(); window.addEventListener('postern-public', loadInfo); return () => window.removeEventListener('postern-public', loadInfo); }, [loadInfo, mock.id]);
-  // Saves are queued and always merged into the latest saved copy, so two quick edits can't overwrite each other with a stale snapshot.
-  const latest = useRef(mock); const queue = useRef(Promise.resolve());
-  useEffect(() => { latest.current = mock; }, [mock]);
-  const put = useCallback((patch) => {
-    const run = async () => {
-      setErr('');
-      const next = { ...latest.current, ...patch };
-      try { await api(`/docs/mock/${mock.id}`, { method: 'PUT', body: next }); latest.current = next; mocks.setItems((p) => p.map((x) => (x.id === mock.id ? { ...x, ...patch } : x))); return true; }
-      catch (e) { setErr(e.message); return false; }
-    };
-    const p = queue.current.then(run, run); queue.current = p.catch(() => {}); return p;
-  }, [mock.id, mocks]);
+  const put = async (fields) => { setErr(''); try { await mocks.patch(mock.id, fields); return true; } catch (e) { setErr(e.message); return false; } };
+  const makeKey = () => mocks.server(mock.id, () => api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }), (m, r) => ({ ...m, key: r.key })).catch((e) => setErr(e.message));
   const keys = mock.keys || []; const nKeys = keys.length + (mock.key ? 1 : 0); const reach = reachOf(mock);
   const applyPath = async () => { const n = norm(path); if (n === (mock.publicPath || '')) return; if (await put({ publicPath: n })) setPath(n); };
   const applySystem = async () => { if (system.trim() !== (mock.system || '')) await put({ system: system.trim() }); };
   const setReach = async (r) => {
     if (r === reach) return; const patch = { reach: r, shared: r !== 'me' };
     if (r === 'internet') { // reachable by anyone who has the address, so a key is always required
-      if (!nKeys) { const k = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }).catch(() => null); if (k) { mocks.setItems((p) => p.map((x) => (x.id === mock.id ? { ...x, key: k.key } : x))); latest.current = { ...latest.current, key: k.key }; } }
+      if (!nKeys) { await makeKey(); }
       patch.requireKey = true;
     }
     if ((await put(patch)) && info && !reachActive(r, info.mode)) await raiseLimit(r);
@@ -60,13 +50,13 @@ export function Sharing({ mock, mocks, toast, dlg }) {
     } catch (e) { setErr(e.message); }
   };
   const openSettings = () => { try { localStorage.setItem('dh.settingsTab', 'sharing'); } catch { /* private mode */ } window.dispatchEvent(new CustomEvent('postern:goto', { detail: 'settings' })); setTimeout(() => window.dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'sharing' })), 60); };
-  const setRequire = async (on) => { if (on && !nKeys) { const k = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }).catch(() => null); if (k) { mocks.setItems((p) => p.map((x) => (x.id === mock.id ? { ...x, key: k.key } : x))); latest.current = { ...latest.current, key: k.key }; } } await put({ requireKey: on }); };
+  const setRequire = async (on) => { if (on && !nKeys) { await makeKey(); } await put({ requireKey: on }); };
   const addKey = async () => {
     setErr('');
-    try { const r = await api(`/mocks/${mock.id}/keys`, { method: 'POST', body: { label } }); mocks.setItems((p) => p.map((x) => (x.id === mock.id ? { ...x, keys: [...(x.keys || []), r] } : x))); setLabel(''); toast(`Key “${r.label}” added`, 'success'); }
+    try { const r = await mocks.server(mock.id, () => api(`/mocks/${mock.id}/keys`, { method: 'POST', body: { label } }), (m, k) => ({ ...m, keys: [...(m.keys || []), { label: k.label, key: k.key }] })); setLabel(''); toast(`Key “${r.label}” added`, 'success'); }
     catch (e) { setErr(e.message); }
   };
-  const delKey = async (k) => { if (!(await dlg.confirm(`Delete key “${k.label}”?`, 'Anyone using it will get 401 until they have a new key.', true))) return; await api(`/mocks/${mock.id}/keys/${encodeURIComponent(k.label)}`, { method: 'DELETE' }); mocks.setItems((p) => p.map((x) => (x.id === mock.id ? { ...x, keys: (x.keys || []).filter((y) => y.label !== k.label) } : x))); };
+  const delKey = async (k) => { if (!(await dlg.confirm(`Delete key “${k.label}”?`, 'Anyone using it will get 401 until they have a new key.', true))) return; await mocks.server(mock.id, () => api(`/mocks/${mock.id}/keys/${encodeURIComponent(k.label)}`, { method: 'DELETE' }), (m) => ({ ...m, keys: (m.keys || []).filter((y) => y.label !== k.label) })).catch((e) => setErr(e.message)); };
   const copy = (t, m = 'Copied') => copyWithToast(t, toast, m);
   const host = info ? (info.mdnsName || info.addresses[0]?.ip || 'localhost') + ':' + info.port : '';
   const lanUrl = reach !== 'me' && mock.publicPath && info && info.mode !== 'off' ? `http://${host}/${mock.publicPath}` : '';

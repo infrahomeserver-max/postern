@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.43
+
+- **Forgot password**: the sign-in page has a *Forgot password?* link. It takes your recovery code (shown when you make an account; make one for an existing account in Settings → Account & security), a one-time code from the first account, or a one-time code made on the computer itself with `postern --reset-password <username>`. No e-mail, and nothing you saved is lost.
+- **Two windows**: changing the same mock, collection or environment in two windows no longer erases anything. Different changes are both kept; if the same thing was changed twice, Postern asks which one to use.
+- **No connection**: a change made while the server is away is kept in the open window and saved by itself when the server answers again. A refused change says why.
+- **Mocks**: *Undo* for ten seconds after deleting a route, a mock or a folder with its mocks, and after replacing, clearing or formatting a body.
+- **Mocks**: *Insert placeholder* puts any placeholder where the cursor is, with an example of what each one gives.
+- **Mocks**: a warning on a route that can never answer because one above it takes all its calls.
+- **Mocks**: *Shared by others* at the end of the left panel lists the mocks other people share now. Copy the address, copy the mock:// address or open it in Requests with the icons on the right of a row.
+- **Mocks**: in a date rule, *The caller sets the range* makes the rule follow the caller's own `from` and `to` (the names can be changed).
+- **Requests**: collections and environments keep their place in the list after an edit; the newest is on top.
+- **Releases**: Linux, Windows and Intel Mac files no longer wait for the Apple silicon Mac files, which are added when they are ready.
+
+
 ## 0.2.42
 
 - **Mocks**: routes open in tabs, so several can stay open at once. Middle-click or × closes a tab, dragging reorders, right-click closes others or all. Your place in each route is kept, and the tabs are remembered after a restart.

@@ -1,6 +1,6 @@
 {
   "name": "postern",
-  "version": "0.2.42",
+  "version": "0.2.43",
   "description": "Self-hosted API tester + SFTP client",
   "private": true,
   "type": "module",
@@ -12,6 +12,7 @@
     "build": "vite build web",
     "start": "NODE_ENV=production node server/index.js",
     "release": "bash scripts/package-release.sh",
+    "reset-password": "node --disable-warning=ExperimentalWarning server/reset-password.js",
     "test": "node --test \"tests/*.test.mjs\"",
     "desktop": "electron .",
     "dist": "electron-builder"

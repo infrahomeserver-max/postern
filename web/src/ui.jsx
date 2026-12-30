@@ -19,6 +19,7 @@ const P = {
   term: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h4', db: 'M5 6c0-1.5 3-3 7-3s7 1.5 7 3-3 3-7 3-7-1.5-7-3zM5 6v12c0 1.5 3 3 7 3s7-1.5 7-3V6M5 12c0 1.5 3 3 7 3s7-1.5 7-3',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01', sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
   moon: 'M20 14A8 8 0 1110 4a7 7 0 0010 10z', copy: 'M9 9h11v11H9zM5 15V5h10', download: 'M12 3v12M7 10l5 5 5-5M5 20h14', upload: 'M12 17V5M7 10l5-5 5 5M5 20h14',
+  undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3', warn: 'M12 4l9 16H3zM12 10v4M12 17v.5',
   edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', chev: 'M9 6l6 6-6 6', chevd: 'M6 9l6 6 6-6', play: 'M7 4l13 8-13 8z', search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5',
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3', link: 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
   logout: 'M9 4H5v16h4M16 8l4 4-4 4M20 12H9', hist: 'M3 12a9 9 0 109-9 9 9 0 00-7 3.5M3 4v4h4M12 8v4l3 2', code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16', check: 'M5 12l5 5 9-10',
@@ -41,12 +42,12 @@ const ToastCtx = createContext(() => {});
 export const useToast = () => useContext(ToastCtx);
 export function ToastProvider({ children }) {
   const [list, setList] = useState([]);
-  const push = useCallback((msg, kind = 'info') => {
+  const push = useCallback((msg, kind = 'info', { action, ms } = {}) => {   // action: { label, run }, for example Undo
     const id = Math.random();
-    setList(l => [...l.slice(-3), { id, msg, kind }]);
-    setTimeout(() => setList(l => l.filter(t => t.id !== id)), kind === 'error' ? 6000 : 3000);
+    setList(l => [...l.slice(-3), { id, msg, kind, action }]);
+    setTimeout(() => setList(l => l.filter(t => t.id !== id)), ms || (action ? 10000 : kind === 'error' ? 6000 : 3000));
   }, []);
-  return <ToastCtx.Provider value={push}>{children}<div className="toasts">{list.map(t => <div key={t.id} className={'toast ' + t.kind}>{t.msg}</div>)}</div></ToastCtx.Provider>;
+  return <ToastCtx.Provider value={push}>{children}<div className="toasts">{list.map(t => <div key={t.id} className={'toast ' + t.kind} role="status">{t.msg}{t.action && <button type="button" className="btn sm" data-testid="toast-action" onClick={() => { setList((l) => l.filter((x) => x.id !== t.id)); t.action.run(); }}>{t.action.label}</button>}</div>)}</div></ToastCtx.Provider>;
 }
 
 export function Modal({ title, onClose, children, footer, wide, expandable }) {

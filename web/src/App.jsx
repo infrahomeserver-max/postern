@@ -16,6 +16,7 @@ const Settings = lazy(() => import('./modules/Settings.jsx'));
 const Home = lazy(() => import('./modules/Home.jsx'));
 const Guide = lazy(() => import('./modules/Guide.jsx'));
 import Coach from './Coach.jsx';
+import { KeepCode, Forgot } from './Recovery.jsx';
 import Tooltips from './tooltip.jsx';
 
 const MODULES = [
@@ -44,10 +45,11 @@ function UserMenu({ user, logout, openAccount }) {
 function AuthScreen({ onAuth, registration }) {
   const [mode, setMode] = useState('login');
   const [f, setF] = useState({ username: '', password: '' });
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [done, setDone] = useState(null);   // done: signed in, with a code to keep first
+  const finish = (r, reset) => (r.recovery ? setDone({ ...r, reset }) : onAuth(r.user));
   const submit = async (e) => {
     e.preventDefault(); setErr(''); setBusy(true);
-    try { const r = await api('/auth/' + mode, { method: 'POST', body: f }); onAuth(r.user); }
+    try { const r = await api('/auth/' + mode, { method: 'POST', body: f }); finish(r); }
     catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
   return (
@@ -64,7 +66,7 @@ function AuthScreen({ onAuth, registration }) {
         <span className="muted" style={{ fontSize: 11.5 }}>{NAME} {VERSION}</span>
       </aside>
       <div className="auth-side">
-      <form className="auth-card" onSubmit={submit}>
+      {done ? <KeepCode code={done.recovery} user={done.user.username} reset={done.reset} onDone={() => onAuth(done.user)} /> : mode === 'forgot' ? <Forgot name={f.username} onBack={() => { setMode('login'); setErr(''); }} onDone={(r) => finish(r, true)} /> : <form className="auth-card" onSubmit={submit}>
         <div className="logo auth-logo" style={{ width: 44, height: 44 }}><Logo s={26} /></div>
         <h1>{NAME}</h1>
         <p className="muted" style={{ marginTop: 0, marginBottom: 20 }}>{mode === 'login' ? 'Sign in to your API, SOAP & SFTP workspace' : 'Create your private workspace'}</p>
@@ -72,12 +74,13 @@ function AuthScreen({ onAuth, registration }) {
         <PasswordInput placeholder={mode === 'register' ? 'Password (min 8 characters)' : 'Password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
         {err && <div className="err-text" role="alert">{err}</div>}
         <button className="btn primary" disabled={busy || !f.username || !f.password}>{busy ? <Spinner /> : mode === 'login' ? 'Sign in' : 'Create account'}</button>
+        {mode === 'login' && <p style={{ textAlign: 'center', margin: '12px 0 0' }}><a href="#" data-testid="forgot-link" style={{ color: 'var(--accent2)' }} onClick={(e) => { e.preventDefault(); setMode('forgot'); setErr(''); }}>Forgot password?</a></p>}
         {registration && <p className="muted" style={{ textAlign: 'center', marginBottom: 0 }}>
           {mode === 'login' ? 'New here? ' : 'Have an account? '}
           <a href="#" style={{ color: 'var(--accent2)' }} onClick={(e) => { e.preventDefault(); setMode(mode === 'login' ? 'register' : 'login'); setErr(''); }}>{mode === 'login' ? 'Create an account' : 'Sign in'}</a>
         </p>}
         <p className="muted" style={{ fontSize: 11.5, textAlign: 'center', marginBottom: 0, marginTop: 14 }}><Icon n="lock" s={11} /> Credentials are encrypted at rest (AES-256-GCM)</p>
-      </form>
+      </form>}
       </div>
     </div>
   );

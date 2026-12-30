@@ -58,6 +58,12 @@ export default function DateRule({ values, from, to, st, onChange, total, hasLis
       <label className="row"><span className="muted">Repeats</span><select value={cur.spread || 'any'} onChange={(e) => set({ spread: e.target.value })} aria-label="Repeats" data-testid="date-spread"><option value="any">Dates may repeat</option><option value="once">No date repeats</option></select></label>
       <span className="muted" style={{ fontSize: 12 }} data-testid="date-slots">{slots} date{slots === 1 ? '' : 's'} fit between From and To.</span>
     </div>}
+    <div className="row" style={{ flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+      <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={!!base.caller} onChange={(e) => set({ caller: e.target.checked })} data-testid="date-caller" />The caller sets the range</label>
+      {base.caller && <><label className="row"><span className="muted">Start parameter</span><input className="mono" value={base.callerFrom ?? 'from'} onChange={(e) => set({ callerFrom: e.target.value })} style={{ width: 110 }} aria-label="Start parameter" data-testid="date-caller-from" spellCheck={false} /></label>
+        <label className="row"><span className="muted">End parameter</span><input className="mono" value={base.callerTo ?? 'to'} onChange={(e) => set({ callerTo: e.target.value })} style={{ width: 110 }} aria-label="End parameter" data-testid="date-caller-to" spellCheck={false} /></label>
+        <span className="muted" style={{ fontSize: 12 }}>A call with <code>?{base.callerFrom ?? 'from'}=2026-03-01&amp;{base.callerTo ?? 'to'}=2026-03-31</code> gets dates in March, chosen by the rule above. Without them, From and To count.</span></>}
+    </div>
     {tooFew && <div className="card" data-testid="date-toofew" style={{ padding: 8, marginTop: 8 }}>
       <div className="chip warn" role="alert" style={{ whiteSpace: 'normal' }}>You ask for {total} records but only {slots} different dates fit. What should the extra {total - slots} get?</div>
       {[['stop', `Return only ${slots} records`], ['loop', 'Start over from the first date'], ['extend', 'Continue past To (the same rule, the following years)']].map(([v, l]) => <label key={v} className="row" style={{ marginTop: 4 }}><input type="radio" name="over" checked={(cur.over || 'stop') === v} onChange={() => set({ over: v })} />{l}</label>)}

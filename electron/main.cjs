@@ -20,7 +20,15 @@ const CONF = path.join(DATA, 'shell.json');
 const readConf = () => { try { return JSON.parse(fs.readFileSync(CONF, 'utf8')); } catch { return {}; } };
 const writeConf = (c) => { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(CONF, JSON.stringify(c), { mode: 0o600 }); };
 
-if (!app.requestSingleInstanceLock()) { app.quit(); }
+// postern --reset-password <username>: a one-time code for a forgotten password, printed and shown in a box (a Windows app has no console). Works while Postern is open.
+const RESET = process.argv.indexOf('--reset-password');
+if (RESET > 0) {
+  const { spawnSync } = require('node:child_process'); const name = process.argv.slice(RESET + 1).find((a) => !a.startsWith('-'));
+  const r = spawnSync(process.execPath, [path.join(APP_DIR, 'server', 'reset-password.js'), ...(name ? [name] : [])], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DEVHUB_DATA: DATA, POSTERN_RESET_JSON: '1', NODE_OPTIONS: '--disable-warning=ExperimentalWarning' } });
+  let out = { ok: false, text: 'Could not read the accounts. ' + String(r.stderr || r.error || '').slice(0, 300) }; try { out = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { /* keep the message */ }
+  (out.ok ? console.log : console.error)(out.text);
+  app.whenReady().then(async () => { if (!process.env.POSTERN_NO_BOX) await dialog.showMessageBox({ type: out.ok ? 'info' : 'warning', title: 'Postern', message: 'Forgot password', detail: out.text }); app.exit(out.ok ? 0 : 1); });
+} else if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 const token = crypto.randomBytes(32).toString('hex');
 let port = 0, srv = null, win = null, origin = '', fixedBusy = 0;
@@ -264,7 +272,7 @@ app.on('window-all-closed', () => app.quit());
 process.on('exit', stopServer);
 for (const sg of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sg, () => { quitting = true; stopServer(); app.quit(); });
 
-app.whenReady().then(async () => {
+if (RESET < 0) app.whenReady().then(async () => {
   try { await startServer(); } catch (e) { dialog.showErrorBox('Postern', String(e.message || e)); app.quit(); return; }
   hardenSession(session.defaultSession);
   restoreAvailable(); buildMenu(); createWindow(); armLock();

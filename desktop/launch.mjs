@@ -11,7 +11,7 @@ if (arg === '--version' || arg === '-v') {
   console.log('postern ' + v); process.exit(0);
 }
 if (arg === '--help' || arg === '-h') {
-  console.log('postern [--version]\n  Opens the Postern app window; the server stops when the window closes.\n  Env: POSTERN_DATA, POSTERN_BROWSER (path or none), POSTERN_BROWSER_ARGS');
+  console.log('postern [--version] [--reset-password <username>]\n  Opens the Postern app window; the server stops when the window closes.\n  --reset-password makes a one-time code for a forgotten password.\n  Env: POSTERN_DATA, POSTERN_BROWSER (path or none), POSTERN_BROWSER_ARGS');
   process.exit(0);
 }
 const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';
@@ -20,6 +20,10 @@ const dataRoot = () => WIN ? (process.env.APPDATA || path.join(os.homedir(), 'Ap
   : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
 const DATA = process.env.POSTERN_DATA || path.join(dataRoot(), WIN || MAC ? 'Postern' : 'postern');
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+if (arg === '--reset-password') { // forgot password: a one-time code for the sign-in page
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(APP, 'server', 'reset-password.js'), ...process.argv.slice(3, 4)], { stdio: 'inherit', env: { ...process.env, DEVHUB_DATA: DATA } });
+  process.exit(r.status ?? 1);
+}
 const LOCK = path.join(DATA, 'desktop.json');
 const PREFERRED = Array.from({ length: 20 }, (_, i) => 3210 + i); // same port when free, so browser-side settings persist
 

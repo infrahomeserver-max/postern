@@ -26,9 +26,19 @@ docsRouter.get('/:kind', (req, res) => {
   res.type('json').send(docs.listJson(req.user.id, req.params.kind, LIMITS[req.params.kind]));
 });
 
+/** The version of every item of a kind, so an open window can see cheaply whether another one changed something. */
+docsRouter.get('/:kind/versions', (req, res) => res.set('Cache-Control', 'no-store').json(docs.versions(req.user.id, req.params.kind)));
+
 docsRouter.put('/:kind/:id', (req, res) => {
   const { kind, id } = req.params;
   if (!ID.test(id)) throw httpError(400, 'Bad id');
+  // A window sends the version its copy started from (0 = a new item). When the saved item moved on meanwhile, nothing is overwritten: the newer copy goes back.
+  const base = req.get('x-base-version');
+  if (base !== undefined && /^\d{1,16}$/.test(base) && kind !== 'settings') {
+    const now = docs.version(req.user.id, kind, id);
+    if (now === null && Number(base) > 0) return res.status(409).json({ error: 'This item was deleted in another window', code: 'gone' });
+    if (now !== null && now !== Number(base)) { const current = docs.get(req.user.id, kind, id); if (current) return res.status(409).json({ error: 'This item was changed in another window', code: 'changed', current }); }
+  }
   if (kind === 'mock') { // public URLs: ids must be long random strings and globally unique
     if (!/^[\w-]{20,64}$/.test(id)) throw httpError(400, 'Mock ids must be 20-64 random characters');
     const other = store.getAny('mock', id); if (other && other.uid !== req.user.id) throw httpError(409, 'Mock id already in use');
@@ -37,9 +47,9 @@ docsRouter.put('/:kind/:id', (req, res) => {
   let { _updated, ...data } = req.body;
   if (kind === 'mock') data = checkMockDoc(data, req.user.id, id);
   if (kind === 'settings') { const prev = docs.get(req.user.id, 'settings', id) || {}; for (const f of SECRET_FIELDS) if (data[f] === '__keep__') data[f] = prev[f] || ''; }
-  docs.put(req.user.id, kind, id, data); if (kind === 'settings') dropNetCache(req.user.id); if (kind === 'mock') refreshIndex(req.user.id);
+  const version = docs.put(req.user.id, kind, id, data); if (kind === 'settings') dropNetCache(req.user.id); if (kind === 'mock') refreshIndex(req.user.id);
   if (LIMITS[kind]) docs.trim(req.user.id, kind, LIMITS[kind]);
-  res.json({ ok: true });
+  res.json({ ok: true, _updated: version });
 });
 
 docsRouter.post('/:kind/bulk', (req, res) => {

@@ -67,6 +67,9 @@ failed_jobs() { gh run view "$1" --json jobs -q '.jobs[] | select(.conclusion ==
 # real_failures RUN: how many failed jobs had a failed STEP (a test, the build): that is our code, rerunning would fail again
 real_failures() { gh run view "$1" --json jobs -q '[.jobs[] | select(.conclusion == "failure") | select([.steps[]? | select(.conclusion == "failure")] | length > 0)] | length' 2>/dev/null || echo 1; }
 
+# published RUN: the release is out (its own check of the published files passed). Only the Apple silicon Mac files can still be missing then.
+published() { [[ $(gh run view "$1" --json jobs -q '.jobs[] | select(.name == "verify-release") | .conclusion' 2>/dev/null) == success ]]; }
+
 ui_head "Postern release" "bump, push, wait for CI, tag$( ((DRY)) && echo "  (dry run)")"
 (( DRY )) && ui_info "dry run: every check runs, nothing is changed or pushed"
 
@@ -168,12 +171,17 @@ if (( DRY )); then
   [[ -n $line ]] && ui_ok "the Release query works (latest run: $line)" || ui_warn "GitHub lists no Release run yet; the query itself did not fail"
   ui_done "Dry run finished: nothing was changed"; exit 0
 fi
-t0=$SECONDS; RERUNS=0
+t0=$SECONDS; RERUNS=0; LATE=0
 while :; do
   HINT="The tag v$VER exists. Once the run exists, scripts/release.sh --resume finishes the job."; watch_run release.yml "Release" --branch "v$VER"
   [[ $CON == success ]] && break
+  OUT=0; published "$RUN" && OUT=1
+  if (( OUT )) && (( ! RESUME || RERUNS >= 2 )); then
+    ui_warn "The Mac files for Apple silicon are missing: GitHub had no free machine for them, or their job failed. Everything else is out."
+    ui_line "Add them later with: scripts/release.sh --resume"; LATE=1; break
+  fi
   REAL=$(real_failures "$RUN"); BAD=$(failed_jobs "$RUN")
-  if (( REAL > 0 )); then
+  if (( REAL > 0 && ! OUT )); then
     die "The Release workflow failed in a step of its own (${BAD:-a job}): a test, the build or a check. Running it again would fail the same way.${NL}See: gh run view $RUN --log-failed${NL}Fix it and release a new patch version. The tag v$VER stays; v$VER is not published."
   fi
   if (( ! RESUME )); then
@@ -188,4 +196,5 @@ done
 ui_finished "Release v$VER is published" $(( SECONDS - t0 ))
 ui_done "Postern $VER is released"
 [[ -n $SLUG ]] && ui_line "Release page:   ${C_C}https://github.com/$SLUG/releases/tag/v$VER${C_0}"
+(( LATE && RESUME )) && exit 3   # released, but --resume could not add the Mac files yet
 exit 0

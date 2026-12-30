@@ -5,6 +5,7 @@ import { useDialogs } from '../dialogs.jsx';
 import { usePrefs, ACTIONS } from './sftp/prefs.js';
 import { useAppearance, BRANDS, DEFAULTS } from '../theme.js';
 import Backups from './Backups.jsx';
+import { RecoverySettings } from '../Recovery.jsx';
 import { useUi, UI_DEFAULTS } from '../prefs.js';
 import PublicServer from './PublicServer.jsx';
 import { REGIONS } from './mock/regions.js';
@@ -284,6 +285,7 @@ export default function Settings({ user }) {
             <span /><div><button className="btn" disabled={busy || !pw.current || pw.next.length < 8}>Change password</button></div>
           </form>
         </Card>
+        <Card icon="undo" title="Forgot password"><RecoverySettings user={user} /></Card>
         <Card icon="shield" title="Sign-out and security">
           <div className="form" style={{ maxWidth: 520, rowGap: 12 }}><AutoLock /></div>
           <ul className="muted" style={{ margin: '12px 0 0', paddingLeft: 18, lineHeight: 1.9 }}>

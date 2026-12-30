@@ -198,7 +198,7 @@ const soapFault = (v, msg) => v === '1.2'
 const escXml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /* ---- templating: {{params.id}} {{query.q}} {{headers.x-foo}} {{body.user.name}} {{$guid}} ... ---- */
-import { seeded, dynamic, cryptoRand, DATE_STOP } from './fakedata.js';
+import { seeded, dynamic, cryptoRand, callerDates, DATE_STOP } from './fakedata.js';
 import { cleanFilters, checkFilters, applyFilters } from './mockfilters.js';
 export { seeded };
 function path(obj, p) { return p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
@@ -218,7 +218,7 @@ export function decodeJwt(auth) {
 const NUL = '\uE000'; // a ~null=N token that came up empty: becomes null (JSON) or nothing (XML, text)
 function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodies valid when values contain quotes / markup
   const out = String(tpl ?? '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => {
-    let v = k.startsWith('$') ? dynamic(k, ctx.__rnd, ctx.__n) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
+    let v = k.startsWith('$') ? dynamic(callerDates(k, ctx.query), ctx.__rnd, ctx.__n) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
     if (v === null && k.startsWith('$')) return NUL;
     if (v === undefined || v === null) return '';
     if (k === 'echo' && typeof v === 'object') { const j = JSON.stringify(v, null, 2); return mode === 'xml' ? escXml(j) : j; } // the whole request as JSON: use it alone as the body
@@ -362,7 +362,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   }
   const mode = /^\s*</.test(bodyText) ? 'xml' : /^\s*[{[]/.test(bodyText) ? 'json' : false;
   if (!hasCt) res.type(mode === 'json' ? 'application/json; charset=utf-8' : mode === 'xml' ? 'text/xml; charset=utf-8' : 'text/plain; charset=utf-8');
-  let out; try { out = renderBody(bodyText, ctx, mode, page, seedBase); if (out.length > OUT_MAX) throw tooBig(); } catch (e) { if (!e.tooBig) throw e; record(id, { t: t0, method: req.method, path: maskPath(sub), status: 500, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: {}, body: '', ip, caller: caller || null, error: e.message }); return res.status(500).type('json').send(JSON.stringify({ error: e.message })); }
+  let out; try { out = renderBody(bodyText, ctx, mode, page, seedBase); if (out.length > OUT_MAX) throw tooBig(); } catch (e) { if (!e.tooBig && !e.badDate) throw e; const code = e.badDate ? 400 : 500; record(id, { t: t0, method: req.method, path: maskPath(sub), status: code, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: {}, body: '', ip, caller: caller || null, error: e.message }); return res.status(code).type('json').send(JSON.stringify({ error: e.message })); }
   if (route?.filters?.length && !forced) out = applyFilters(out, route.filters, req.query, mode, `${mock.id}:${route.id}`);
   res.status(status).send(req.method === 'HEAD' ? undefined : out);
   const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
@@ -388,13 +388,13 @@ mockApi.post('/:id/keys', (req, res) => {
   if (keys.length >= 20) throw httpError(400, 'At most 20 keys per mock');
   if (keys.some(k => k.label.toLowerCase() === label.toLowerCase())) throw httpError(409, 'A key with that label already exists');
   const key = crypto.randomBytes(18).toString('base64url'); const { _updated, id, ...rest } = m;
-  docs.put(req.user.id, 'mock', id, { ...rest, keys: [...keys, { label, key }] }); cache.delete(id); res.json({ label, key });
+  const v = docs.put(req.user.id, 'mock', id, { ...rest, keys: [...keys, { label, key }] }); cache.delete(id); res.json({ label, key, _was: _updated, _updated: v });
 });
 mockApi.delete('/:id/keys/:label', (req, res) => {
   const m = owned(req); const keys = (Array.isArray(m.keys) ? m.keys : []).filter(k => k.label !== req.params.label); const { _updated, id, ...rest } = m;
-  docs.put(req.user.id, 'mock', id, { ...rest, keys }); cache.delete(id); res.json({ ok: true });
+  const v = docs.put(req.user.id, 'mock', id, { ...rest, keys }); cache.delete(id); res.json({ ok: true, _was: _updated, _updated: v });
 });
 mockApi.post('/:id/rotate-key', (req, res) => {
   const m = owned(req); const { _updated, id, ...rest } = m; const key = crypto.randomBytes(18).toString('base64url');
-  docs.put(req.user.id, 'mock', id, { ...rest, key }); cache.delete(id); res.json({ key });
+  const v = docs.put(req.user.id, 'mock', id, { ...rest, key }); cache.delete(id); res.json({ key, _was: _updated, _updated: v });
 });

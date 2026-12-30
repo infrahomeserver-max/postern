@@ -1,7 +1,7 @@
 import { MockNetBadge, useNet } from '../../net.jsx';
 import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import { api, useDocs, fmtBytes, download } from '../../api.js';
-import { Icon, Modal, useToast, Spinner, useSidePanel, SideResizer, SideRestore, NumBox } from '../../ui.jsx';
+import { Icon, Modal, useToast, Spinner, useSidePanel, SideResizer, SideRestore, NumBox, uiZoom } from '../../ui.jsx';
 import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
@@ -15,6 +15,9 @@ import { loadTabs, saveTabs, openTab, closeTab, pruneTabs } from './tabs.js';
 import FieldRules from './FieldRules.jsx';
 import { Fold, BigText } from './ui.jsx';
 import MockTree from './Tree.jsx';
+import DocNotices from '../../DocNotices.jsx';
+import { clashes, routeLabel } from './clash.js';
+import { exampleOf as phExample, findPlaceholders } from './placeholders.js';
 import Filters from './Filters.jsx';
 import { takePendingMock } from './pending.js';
 import { setPendingReq } from '../api/pending.js';
@@ -81,7 +84,18 @@ const STD_FAIL = [['Not found', 404, '{"error":"Not found"}'], ['Too many reques
 const WHEN_OPS = [['equals', 'is'], ['not', 'is not'], ['contains', 'contains'], ['exists', 'is present'], ['missing', 'is missing']];
 const WHEN_SRC = [['query', 'Query'], ['header', 'Header'], ['body', 'JSON body'], ['xml', 'XML tag'], ['param', 'Path param']];
 /** One route: its own answer is the default ("Data"); extra scenarios answer failures, empty reports or specific requests. */
-const SaveInd = ({ st }) => <span className={'saveind ' + (st || 'saved')} data-testid="save-state" role="status" title={st === 'error' ? 'The last change could not be saved. Check that the server is running, then change something again.' : 'Every change is saved by itself'}>{st === 'saving' ? 'Saving…' : st === 'error' ? 'Not saved' : 'Saved ✓'}</span>;
+const SaveInd = ({ st, msg }) => <span className={'saveind ' + (st === 'offline' ? 'error' : st || 'saved')} data-testid="save-state" role="status" title={st === 'error' ? 'The server refused the last change: ' + msg : st === 'offline' ? 'Your changes are kept and sent again by themselves. ' + (msg || '') : 'Every change is saved by itself'}>{st === 'saving' ? 'Saving…' : st === 'error' ? 'Not saved' : st === 'offline' ? 'Retrying…' : 'Saved ✓'}</span>;
+/** Insert placeholder: every placeholder with an example, put where the cursor is in the body. */
+function InsertMenu({ onPick }) {
+  const [q, setQ] = useState(''); const groups = useMemo(() => findPlaceholders(q).map((g) => ({ ...g, items: g.items.map((p) => ({ ...p, eg: phExample(p) })) })), [q]);
+  const pick = (p) => { onPick(p.token); dispatchEvent(new CustomEvent('postern:open-pop', { detail: 'close' })); };
+  return <div data-testid="insert-list" className="ph-menu">
+    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search, e.g. date" aria-label="Search placeholders" onKeyDown={(e) => { if (e.key === 'Enter' && groups[0]) pick(groups[0].items[0]); }} />
+    {groups.map((g) => <div key={g.group}><div className="ph-group">{g.group}</div>
+      {g.items.map((p) => <button key={p.label} type="button" role="menuitem" className="ph-item" data-testid="insert-item" onClick={() => pick(p)}><b>{p.label}</b><span className="muted ellipsis" title={p.eg}>{p.eg}</span><code className="ellipsis" title={p.token}>{p.token.replace(/\n/g, ' ')}</code></button>)}</div>)}
+    {!groups.length && <div className="muted" style={{ padding: 10 }}>No match.</div>}
+  </div>;
+}
 const exampleOf = (p) => String(p || '/').replace(/:(\w+)/g, '1').replace('*', 'x');
 function RouteCopy({ route, mock, base, copy }) {
   const soap = !!(route.soapOperation || route.soapAction); const root = String(base || '').replace(/\/$/, '');
@@ -98,7 +112,8 @@ function RouteCopy({ route, mock, base, copy }) {
   </>;
 }
 const places = new Map();   // where you were in each open route (scroll position, chosen example), so switching tabs does not lose it
-function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, ask }) {
+function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, ask, clash, onGo, onReplaced }) {
+  const area = useRef(null);
   const scs = route.scenarios || []; const place = places.get(route.id) || {}; const [view, setView] = useState(place.view || ''); const pageRef = useRef(null);
   useLayoutEffect(() => { if (pageRef.current && place.top) pageRef.current.scrollTop = place.top; }, []); // eslint-disable-line
   useEffect(() => { places.set(route.id, { ...places.get(route.id), view }); }, [view, route.id]);
@@ -121,6 +136,14 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, a
     } catch { /* keep the copy as is */ }
     addSc('No data', 200, body, { empty: true, headers: route.headers || [] });
   };
+  // a whole body was replaced at once (not typed): offer the way back
+  const replaceBody = (v, said) => { const before = route; setCur({ body: v }); onReplaced?.(before, said); };
+  const insert = (token) => {
+    const el = area.current; const body = cur.body || '';
+    if (!el) { copy(token, 'Copied. This body is too large to insert into: choose “Edit anyway”, then paste.'); return; }
+    const a = el.selectionStart ?? body.length, b = el.selectionEnd ?? a; const top = el.scrollTop; setCur({ body: body.slice(0, a) + token + body.slice(b) });
+    setTimeout(() => { const t = area.current; if (!t) return; t.focus({ preventScroll: true }); t.setSelectionRange(a, a + token.length); t.scrollTop = top; }, 30);
+  };
   const [advOpen, setAdvOpen] = useState(false); const [rulesOpen, setRulesOpen] = useState(false); const [filtersOpen, setFiltersOpen] = useState(false);
   const pg = route.paging || { enabled: false, style: 'offset', total: 100, size: 100 };
   const setPg = (p) => set({ paging: { ...pg, ...p } });
@@ -135,6 +158,7 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, a
         <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><NumBox min={0} max={10000} empty={0} value={cur.delay || 0} onChange={(delay) => setCur({ delay })} style={{ width: 80 }} aria-label="Delay" /></label>
         <button className="btn ghost" data-testid="route-delete" onClick={onDelete} title="Delete this route" aria-label="Delete route"><Icon n="trash" s={13} />Delete</button>
         <Pop name="route-copy" label="Copy" icon="copy" right tour="mock-copy" title="Copy the address of this route: full address, cURL, mock:// or open it in Requests"><RouteCopy route={route} mock={mock} base={base} copy={copy} /></Pop></div>
+      {clash && <div className="route-clash" role="alert" data-testid="route-clash"><Icon n="warn" s={15} /><span className="grow">This route never answers: {routeLabel(clash)}{clash.name ? ` (${clash.method} ${clash.path})` : ''} stands above it and takes every call to it. Change the path or method, or drag this route above it in the list.</span><button className="btn sm" onClick={() => onGo(clash.id)}>Show that route</button></div>}
       <Fold id="examples" title="Example responses" hint={`${scs.length + 1} answer${scs.length ? "s" : ""} · the dot marks the one that answers calls`}>
       <div className="scn" data-tour="mock-scenarios" data-testid="scenarios">
         <div className="scn-list">
@@ -174,14 +198,13 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, a
       </Fold>
       <Fold id="body" title="Response body" hint={sc ? 'of this example' : 'a template: placeholders fill in fresh values on every call'}>
         <div className="fold-tools" data-testid="body-tools" role="toolbar" aria-label="Body tools">
+          <Pop name="insert-ph" label="Insert placeholder" icon="plus" sm float keepOpen panel title="Put a value that changes on every call where the cursor is"><InsertMenu onPick={insert} /></Pop>
           <button className="btn sm" data-testid="field-rules-btn" title="What each field may look like: data type, required, empty allowed, length. Check a real response against them." onClick={() => setRulesOpen(true)}><Icon n="shield" s={13} />Field rules{route.schema ? ` · ${route.schema.fields.length}` : ''}</button>
           <button className="btn sm" data-testid="filters-btn" title="Make the answer depend on the request: only some values, put the value in the answer, dates inside a requested range" onClick={() => setFiltersOpen(true)}><Icon n="search" s={13} />Request filters{route.filters?.length ? ` · ${route.filters.length}` : ''}</button>
-          <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={async () => { const b = (cur.body || '').trim(); if (b && b !== '{{echo}}' && !(await ask?.('Replace the body?', 'The body now holds your template. Echo the request replaces all of it with the request itself, and there is no undo.', false))) return; setCur({ body: '{{echo}}' }); }}><Icon n="code" s={13} />Echo the request</button>
+          <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={async () => { const b = (cur.body || '').trim(); if (b && b !== '{{echo}}' && !(await ask?.('Replace the body?', 'The body now holds your template. Echo the request replaces all of it with the request itself.', false))) return; replaceBody('{{echo}}', 'Body replaced by Echo'); }}><Icon n="code" s={13} />Echo the request</button>
           {onRebuild && <button className="btn sm" data-testid="rebuild-sample" title="Fill this route’s body again from a sample response. The route’s name, path, status and examples stay as they are." onClick={onRebuild}><Icon n="file" s={13} />Rebuild from a sample…</button>}
         </div>
-        <details className="ph-help muted" style={{ fontSize: 12 }}><summary>Placeholders you can use in the body</summary>
-          <code>{'{{params.id}} {{query.q}} {{headers.x-token}} {{body.name}} {{xml.tagName}} {{soap.operation}} {{$guid}} {{$timestamp}} {{$randomInt}} {{$randomName}} {{$randomEmail}} {{jwt.claims.sub}} {{echo}}'}</code></details>
-        <BigText value={cur.body || ''} onChange={(v) => setCur({ body: v })} label="Response body" className="grow mono" minHeight={200} />
+        <BigText areaRef={area} value={cur.body || ''} onChange={(v, how) => (how && (cur.body || '').trim() ? replaceBody(v, how === 'clear' ? 'Body cleared' : how === 'format' ? 'Body formatted' : 'Body replaced') : setCur({ body: v }))} label="Response body" className="grow mono" minHeight={200} />
       </Fold>
 
       <details className="adv" data-testid="advanced" data-tour="mock-advanced" open={!!(pg.enabled || route.soapOperation || route.soapAction || advOpen)} onToggle={(e) => setAdvOpen(e.currentTarget.open)}>
@@ -326,14 +349,18 @@ function FromCollection({ onClose, onCreate }) {
 }
 
 /** A small drop-down: closes on outside click or Escape (and, unless keepOpen, when you choose something). A walkthrough can open it by name. */
-function Pop({ name, label, caret = true, icon, primary, children, tour, wide, keepOpen, right, panel, title }) {
-  const [o, setO] = useState(false); const ref = useRef();
+function Pop({ name, label, caret = true, icon, primary, children, tour, wide, keepOpen, right, panel, title, sm, float }) {
+  const [o, setO] = useState(false); const ref = useRef(); const list = useRef();
+  useLayoutEffect(() => { // float: placed on the window instead of inside the scrolling page, on the side with more room, so nothing cuts it off
+    if (!o || !float) return undefined; const put = () => { const el = list.current; if (!el || !ref.current) return; const z = uiZoom(), b = ref.current.getBoundingClientRect(), W = innerWidth / z, H = innerHeight / z, top = b.top / z, bot = b.bottom / z, up = top > H - bot; el.style.position = 'fixed'; el.style.left = Math.max(8, Math.min(b.left / z, W - el.offsetWidth - 8)) + 'px'; el.style.maxHeight = Math.min(520, (up ? top : H - bot) - 14) + 'px'; el.style.top = up ? 'auto' : bot + 4 + 'px'; el.style.bottom = up ? H - top + 4 + 'px' : 'auto'; };
+    put(); addEventListener('resize', put); return () => removeEventListener('resize', put);
+  }, [o, float]);
   useEffect(() => { if (!o) return undefined; const h = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.('.coach')) setO(false); }; const k = (e) => { if (e.key === 'Escape') setO(false); }; addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); }; }, [o]);
   useEffect(() => { if (!name) return undefined; const h = (e) => { if (e.detail === name) setO(true); else if (e.detail === 'close') setO(false); }; addEventListener('postern:open-pop', h); return () => removeEventListener('postern:open-pop', h); }, [name]);
   return (
     <div ref={ref} className="mpop" data-tour={tour}>
-      <button className={'btn' + (primary ? ' primary' : '')} aria-haspopup="menu" aria-expanded={o} aria-label={label ? undefined : title} title={title} onClick={() => setO(!o)}>{icon && <Icon n={icon} s={13} />}{label}{caret && <Icon n="chevd" s={12} />}</button>
-      {o && <div className={'mpop-list' + (right ? ' right' : '') + (panel ? ' panel' : '')} role={panel ? 'dialog' : 'menu'} aria-label={panel ? label : undefined} style={wide ? { minWidth: 300 } : undefined} onClick={keepOpen ? undefined : () => setO(false)}>{children}</div>}
+      <button className={'btn' + (primary ? ' primary' : '') + (sm ? ' sm' : '')} aria-haspopup="menu" aria-expanded={o} aria-label={label ? undefined : title} title={title} onClick={() => setO(!o)}>{icon && <Icon n={icon} s={13} />}{label}{caret && <Icon n="chevd" s={12} />}</button>
+      {o && <div ref={list} className={'mpop-list' + (right ? ' right' : '') + (panel ? ' panel' : '')} role={panel ? 'dialog' : 'menu'} aria-label={panel ? label : undefined} style={wide ? { minWidth: 300 } : undefined} onClick={keepOpen ? undefined : () => setO(false)}>{children}</div>}
     </div>);
 }
 
@@ -391,7 +418,7 @@ function MockHome({ mocks, toast, onOpen, onBlank, onCollection, onWsdl, onSampl
 }
 
 export default function MockModule({ active }) {
-  const mocks = useDocs('mock'); const toast = useToast(); const dlg = useDialogs();
+  const mocks = useDocs('mock', { asks: true }); const itemsRef = useRef([]); itemsRef.current = mocks.items || []; const toast = useToast(); const dlg = useDialogs();
   const lsn = (k, d, lo, hi) => { try { const v = Number(localStorage.getItem(k)); return v >= lo && v <= hi ? v : d; } catch { return d; } };
   const [logOpen, setLogOpen] = useState(() => { try { return localStorage.getItem('dh.fold.log') !== '0'; } catch { return true; } });
   const toggleLog = () => setLogOpen((o) => { try { localStorage.setItem('dh.fold.log', o ? '0' : '1'); } catch { /* ignore */ } return !o; });
@@ -416,7 +443,7 @@ export default function MockModule({ active }) {
     }
   }, [sel, rsel, mock]); // eslint-disable-line
   useEffect(() => { if (mocks.items) setTabs((p) => pruneTabs(p, mocks.items)); }, [mocks.items]); // eslint-disable-line
-  const save = (m) => mocks.save(m);
+  const save = (m, opt) => mocks.save(m, opt);
   const uniqueName = (base) => { const have = new Set((mocks.items || []).map((x) => (x.name || '').toLowerCase())); if (!have.has(String(base).toLowerCase())) return base; let n = 2; while (have.has((base + ' ' + n).toLowerCase())) n++; return base + ' ' + n; };
   const [smpPreset, setSmpPreset] = useState({ target: 'new' });   // what the sample dialog starts on: new mock (from + or a folder), add to a mock, or replace a route's body. The dialog always offers all of them
   const wantFolder = useRef('');   // the folder a new mock should be created in (set by a folder's menu)
@@ -427,13 +454,29 @@ export default function MockModule({ active }) {
   const addRoute = (m0 = mock) => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...m0, routes: [...(m0.routes || []), r] }); if (m0.id !== sel) { wantRoute.current = r.id; setSel(m0.id); } else setRsel(r.id); };
   const openMock = (id) => { wantRoute.current = null; setSel(id); };
   const openRoute = (mid, rid) => { if (mid === sel) setRsel(rid); else { wantRoute.current = rid; setSel(mid); } };
-  const deleteMock = async (m) => { if (await dlg.confirm('Delete mock server?', `“${m.name}” and its URL will stop working.`)) { await mocks.remove(m.id); if (sel === m.id) setSel(null); } };
+  /* ---- undo: the item goes back into the mock as it is now, so later edits of other routes stay ---- */
+  const undoToast = (msg, run) => toast(msg, 'info', { action: { label: 'Undo', run } });
+  const deleteRoute = async (m, r) => {
+    if (!(await dlg.confirm('Delete this route?', `${r.method} ${r.path} will stop answering.`, false))) return;
+    const now = itemsRef.current.find((x) => x.id === m.id); if (!now) return; const at = now.routes.findIndex((x) => x.id === r.id); const gone = now.routes[at]; if (!gone) return;
+    save({ ...now, routes: now.routes.filter((x) => x.id !== r.id) }, { immediate: true });
+    undoToast(`Deleted ${routeLabel(gone)}`, () => { const cur = itemsRef.current.find((x) => x.id === m.id); if (!cur) { toast('The mock it was in no longer exists', 'error'); return; } if (cur.routes.some((x) => x.id === gone.id)) return; const rs = [...cur.routes]; rs.splice(Math.min(at, rs.length), 0, gone); save({ ...cur, routes: rs }, { immediate: true }); openRoute(m.id, gone.id); });
+  };
+  /** The route's body was replaced: put back everything a replacement can touch, and leave name, path and status as they are now. */
+  const bodyReplaced = (mid, before, said) => undoToast(said, () => {
+    const cur = itemsRef.current.find((x) => x.id === mid); const r = cur?.routes?.find((x) => x.id === before.id); if (!r) { toast('That route no longer exists', 'error'); return; }
+    const back = { ...r }; for (const k of ['body', 'headers', 'schema', 'paging', 'repeatable', 'scenarios']) { if (before[k] === undefined) delete back[k]; else back[k] = before[k]; }
+    save({ ...cur, routes: cur.routes.map((x) => (x.id === r.id ? back : x)) }, { immediate: true }); openRoute(mid, r.id);
+  });
+  const removeMock = async (m) => { const gone = itemsRef.current.find((x) => x.id === m.id) || m; await mocks.remove(m.id); if (sel === m.id) setSel(null); return gone; };
+  const restoreMocks = (list) => { for (const m of list) { const { _updated, ...doc } = m; save(doc, { immediate: true }); } };   // the same id, so the same address answers again
+  const deleteMock = async (m) => { if (await dlg.confirm('Delete mock server?', `“${m.name}” and its URL will stop working.`)) { const gone = await removeMock(m); undoToast(`Deleted “${m.name}”`, () => restoreMocks([gone])); } };
   const moveRoute = async (fromId, routeId, toId, beforeId) => {
     const src = mocks.items.find((m) => m.id === fromId); const dst = mocks.items.find((m) => m.id === toId); const r = src?.routes?.find((x) => x.id === routeId); if (!src || !dst || !r) return;
     const same = (dst.routes || []).find((x) => x.method === r.method && x.path === r.path && (x.soapOperation || '') === (r.soapOperation || '') && (x.soapAction || '') === (r.soapAction || ''));
     if (same) { toast(`“${dst.name}” already has ${r.method} ${r.path}`); return; }
     const to = [...(dst.routes || [])]; const at = beforeId ? to.findIndex((x) => x.id === beforeId) : -1; if (at >= 0) to.splice(at, 0, r); else to.push(r);
-    try { await mocks.save({ ...dst, routes: to }, { immediate: true }); await mocks.save({ ...src, routes: src.routes.filter((x) => x.id !== routeId) }, { immediate: true }); wantRoute.current = r.id; setSel(toId); setRsel(r.id); toast(`Moved to “${dst.name}”`); } catch (e) { toast(String(e.message || e)); mocks.setItems((p) => p); }
+    try { await mocks.save({ ...dst, routes: to }, { immediate: true }); await mocks.save({ ...src, routes: src.routes.filter((x) => x.id !== routeId) }, { immediate: true }); wantRoute.current = r.id; setSel(toId); setRsel(r.id); toast(`Moved to “${dst.name}”`); } catch (e) { toast(String(e.message || e)); }
   };
   const exportMocks = (items, label) => {
     const list = (Array.isArray(items) ? items : mocks.items || []).map(({ key, keys, publicPath, shared, reach, ...m }) => m); // access keys and sharing are never exported
@@ -451,7 +494,7 @@ export default function MockModule({ active }) {
   };
   const actions = {
     newMock: async (folder = '') => { const n = (await dlg.prompt(folder ? `New mock in “${folder}”` : 'New mock server', '', 'My API mock'))?.trim(); if (n) create(n, [], folder); },
-    addSample: (id) => { setSmpPreset({ target: 'add', mockId: id }); setSmp(true); }, rebuildSample: (id, routeId) => { setSmpPreset({ target: 'rebuild', mockId: id, routeId }); setSmp(true); }, removeMock: async (m) => { await mocks.remove(m.id); if (sel === m.id) setSel(null); },
+    addSample: (id) => { setSmpPreset({ target: 'add', mockId: id }); setSmp(true); }, rebuildSample: (id, routeId) => { setSmpPreset({ target: 'rebuild', mockId: id, routeId }); setSmp(true); }, removeMock, restoreMocks, undoToast, deleteRoute,
     fromSample: (folder = '') => { wantFolder.current = typeof folder === 'string' ? folder : ''; setSmpPreset({ target: 'new' }); setSmp(true); }, fromCollection: () => setPick(true), fromWsdl: () => setWsdl(true), samples: () => setSel('__samples'), network: () => setSel('__network'), importMocks, exportMocks,
   };
   const [shInfo, setShInfo] = useState(null);
@@ -459,15 +502,15 @@ export default function MockModule({ active }) {
   const shared = mock ? sharedUrl(mock, shInfo) : '';
   const url = mock ? base(mock.id) : '';
   const copy = (t, msg = 'Copied') => copyWithToast(t, toast, msg);
-  const rotate = async () => { if (!(await dlg.confirm('Generate a new access key?', 'Clients using the old key will get 401 until updated.', false))) return; const r = await api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }); mocks.setItems(p => p.map(x => x.id === mock.id ? { ...x, key: r.key, requireKey: true } : x)); toast('New key generated', 'success'); };
-  const ordered = useMemo(() => mock?.routes || [], [mock]);
+  const rotate = async () => { if (!(await dlg.confirm('Generate a new access key?', 'Clients using the old key will get 401 until updated.', false))) return; await mocks.server(mock.id, () => api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }), (m, r) => ({ ...m, key: r.key })); toast('New key generated', 'success'); };
+  const ordered = useMemo(() => mock?.routes || [], [mock]); const clash = useMemo(() => clashes(ordered), [ordered]);
 
   return (
     <>
       <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: 'stretch' }}>
       {panel.collapsed ? <SideRestore p={panel} /> : <>
         <aside className="side" aria-label="Mocks" data-tour="mock-picker" style={{ width: panel.w }}>
-          <MockTree mocks={mocks.items} sel={sel} rsel={rsel} onHome={() => openMock(null)} onOpenMock={openMock} onOpenRoute={openRoute} saveMock={save} deleteMock={deleteMock} moveRoute={moveRoute} addRoute={addRoute} dlg={dlg} toast={toast} panel={panel} actions={actions} />
+          <MockTree mocks={mocks.items} sel={sel} rsel={rsel} onHome={() => openMock(null)} onOpenMock={openMock} onOpenRoute={openRoute} saveMock={save} deleteMock={deleteMock} moveRoute={moveRoute} addRoute={addRoute} dlg={dlg} toast={toast} panel={panel} actions={actions} active={active} />
         </aside>
         <SideResizer p={panel} />
       </>}
@@ -478,7 +521,7 @@ export default function MockModule({ active }) {
           <div className="row mock-head" data-testid="mock-head" style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn sm ghost" data-testid="page-close" onClick={() => openMock(null)} title="Back to the overview of all mock servers" aria-label="Back to overview"><Icon n="chevl" s={13} />Overview</button>
             <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, flex: '0 1 190px', minWidth: 110 }} aria-label="Mock name" />
-            <SaveInd st={mocks.saveState} />
+            <SaveInd st={mocks.saveState} msg={mocks.saveMsg} />
             <span className={'reach-pill ' + (mock.enabled !== false ? 'on' : 'paused')} data-testid="run-pill" title={mock.enabled !== false ? 'Answering calls' : 'Paused: untick Enabled in Settings to resume'}>{mock.enabled !== false ? 'Running' : 'Paused'}</span>
             <ReachPill mock={mock} />
             <span className="muted url-label" style={{ fontSize: 12 }} title="The address a client calls">Mock URL</span>
@@ -490,13 +533,13 @@ export default function MockModule({ active }) {
               <label className="mi" style={{ cursor: 'pointer' }}><input type="checkbox" checked={mock.enabled !== false} onChange={(e) => save({ ...mock, enabled: e.target.checked })} /><span className="grow"><span style={{ display: 'block' }}>Enabled</span><span className="muted" style={{ fontSize: 11 }}>Untick to pause this mock everywhere</span></span></label>
               <label className="mi" style={{ cursor: 'pointer' }}><input type="checkbox" checked={mock.cors !== false} onChange={(e) => save({ ...mock, cors: e.target.checked })} /><span className="grow"><span style={{ display: 'block' }}>CORS</span><span className="muted" style={{ fontSize: 11 }}>Lets web pages on other addresses call it</span></span></label>
               <div className="mpop-sep" />
-              <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={async () => { if (await dlg.confirm('Delete mock server?', `“${mock.name}” and its URL will stop working.`)) { await mocks.remove(mock.id); setSel(null); } }}><Icon n="trash" s={13} />Delete this mock</button>
+              <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={() => deleteMock(mock)}><Icon n="trash" s={13} />Delete this mock</button>
             </Pop>
             <button className="btn" data-testid="logs-btn" onClick={() => { setSplit(35); try { localStorage.setItem('dh.fold.log', '1'); } catch { /* ignore */ } setLogOpen(true); try { localStorage.setItem('mockSplit', '35'); } catch { /* ignore */ } }} title="Show the request log larger">Logs</button>
           </div>
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
             <div className="col grow" style={{ minWidth: 0 }} ref={rightBox}>
-              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={async () => { if (await dlg.confirm('Delete this route?', `${route.method} ${route.path} will stop answering.`, false)) { const rest = ordered.filter((x) => x.id !== route.id); save({ ...mock, routes: rest }); } }} mock={mock} base={shared || url} copy={copy} ask={dlg.confirm} onRebuild={() => actions.rebuildSample(mock.id, route.id)} /> : <div className="empty">Select a route to edit its response</div>}</div>
+              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={() => deleteRoute(mock, route)} clash={clash[route.id]} onGo={setRsel} onReplaced={(before, said) => bodyReplaced(mock.id, before, said)} mock={mock} base={shared || url} copy={copy} ask={dlg.confirm} onRebuild={() => actions.rebuildSample(mock.id, route.id)} /> : <div className="empty">Select a route to edit its response</div>}</div>
               <div className="resizer" onMouseDown={dragY} onDoubleClick={() => { setSplit(62); try { localStorage.removeItem('mockSplit'); } catch { /* ignore */ } }} role="separator" aria-orientation="horizontal" aria-label="Resize request log" title="Drag to resize, double-click to reset" />
               <div style={{ height: logOpen ? (100 - split) + '%' : 36, minHeight: 0 }} className="col"><Logs mock={mock} active={active} show={logOpen} onToggle={toggleLog} /></div>
             </div>
@@ -523,13 +566,14 @@ export default function MockModule({ active }) {
             if (r.schema) nr.schema = r.schema; else delete nr.schema;
             if (r.paging) { nr.paging = r.paging; if (r.repeatable) nr.repeatable = true; } else { delete nr.paging; delete nr.repeatable; }
             nr.scenarios = (old.scenarios || []).map((sc) => (sc.empty ? { ...sc, body: emptyFromTemplate(g.body) } : sc));
-            await mocks.save({ ...tgt, routes: tgt.routes.map((x) => (x.id === old.id ? nr : x)) }, { immediate: true }); setSel(tgt.id); setRsel(old.id); toast('Body rebuilt from the sample. Name, path, status and examples are unchanged', 'success');
+            await mocks.save({ ...tgt, routes: tgt.routes.map((x) => (x.id === old.id ? nr : x)) }, { immediate: true }); setSel(tgt.id); setRsel(old.id); bodyReplaced(tgt.id, old, 'Body rebuilt from the sample. Name, path, status and examples are unchanged');
           }
         }
         else if (o.target === 'add' && tgt) { await mocks.save({ ...tgt, routes: [...(tgt.routes || []), r] }, { immediate: true }); setSel(tgt.id); setRsel(r.id); toast('Route added with fake data', 'success'); }
         else { const m = await create('Mock from sample', [r], wantFolder.current); wantFolder.current = ''; toast('Mock server created with fake data', 'success'); }
       }} />}
       {pick && <FromCollection onClose={() => setPick(false)} onCreate={async (c) => { setPick(false); const m = await create(c.name + ' (mock)', routesFromCollection(c)); toast(`Created ${m.routes.length} routes from “${c.name}”`, 'success'); }} />}
+      <DocNotices docs={mocks} what="mock" />
       {dlg.el}
     </>
   );

@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS docs(
 CREATE TABLE IF NOT EXISTS sessions(
   id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS codes(
+  user_id INTEGER NOT NULL, kind TEXT NOT NULL, hash BLOB NOT NULL, created INTEGER NOT NULL, expires INTEGER,
+  PRIMARY KEY(user_id, kind));
 CREATE INDEX IF NOT EXISTS docs_by_id ON docs(kind, id);
 CREATE INDEX IF NOT EXISTS docs_kind ON docs(user_id, kind, updated DESC);
 `;
@@ -66,9 +69,12 @@ const skip = (uid, kind, id) => { const k = `${uid}|${kind}|${id}`; if (!warned.
 const read = (uid, kind, id, r) => { try { return { ...parse(uid, r.data), id, _updated: r.updated }; } catch { return skip(uid, kind, id); } };
 
 const upsertStmt = db.prepare(`INSERT INTO docs(user_id,kind,id,data,updated) VALUES(?,?,?,?,?)
-  ON CONFLICT(user_id,kind,id) DO UPDATE SET data=excluded.data, updated=excluded.updated`);
+  ON CONFLICT(user_id,kind,id) DO UPDATE SET data=excluded.data, updated=MAX(excluded.updated, docs.updated + 1) RETURNING updated`);   // `updated` is also the version: two saves in the same millisecond still differ
 const getStmt = db.prepare('SELECT data, updated FROM docs WHERE user_id=? AND kind=? AND id=?');
 const listStmt = db.prepare('SELECT id, data, updated FROM docs WHERE user_id=? AND kind=? ORDER BY updated DESC LIMIT ?');
+// history: the last used first. Everything else: the newest item first, and an edit never moves it.
+const listNewStmt = db.prepare('SELECT id, data, updated FROM docs WHERE user_id=? AND kind=? ORDER BY rowid DESC LIMIT ?');
+const listOf = (uid, kind, limit) => (kind === 'history' ? listStmt : listNewStmt).all(uid, kind, limit);
 const delStmt = db.prepare('DELETE FROM docs WHERE user_id=? AND kind=? AND id=?');
 const clearStmt = db.prepare('DELETE FROM docs WHERE user_id=? AND kind=?');
 const trimStmt = db.prepare(`DELETE FROM docs WHERE user_id=? AND kind=? AND id NOT IN
@@ -76,11 +82,15 @@ const trimStmt = db.prepare(`DELETE FROM docs WHERE user_id=? AND kind=? AND id 
 
 const MAX = 50000;
 export const docs = {
-  put: (uid, kind, id, obj) => upsertStmt.run(uid, kind, id, seal(uid, JSON.stringify(obj)), Date.now()),
+  /** Saves and returns the new version number. */
+  put: (uid, kind, id, obj) => Number(upsertStmt.get(uid, kind, id, seal(uid, JSON.stringify(obj)), Date.now()).updated),
+  /** The version of a saved item, or null when it does not exist. */
+  version: (uid, kind, id) => { const r = db.prepare('SELECT updated FROM docs WHERE user_id=? AND kind=? AND id=?').get(uid, kind, id); return r ? Number(r.updated) : null; },
+  versions: (uid, kind) => Object.fromEntries(db.prepare('SELECT id, updated FROM docs WHERE user_id=? AND kind=?').all(uid, kind).map((r) => [r.id, Number(r.updated)])),
   get: (uid, kind, id) => { const r = getStmt.get(uid, kind, id); return r ? read(uid, kind, id, r) : null; },
-  list: (uid, kind, limit = MAX) => listStmt.all(uid, kind, limit).map(r => read(uid, kind, r.id, r)).filter(Boolean),
+  list: (uid, kind, limit = MAX) => listOf(uid, kind, limit).map(r => read(uid, kind, r.id, r)).filter(Boolean),
   // Fast path for large lists: splice id/_updated into the stored JSON text instead of parse + re-stringify.
-  listJson: (uid, kind, limit = MAX) => '[' + listStmt.all(uid, kind, limit).map(r => {
+  listJson: (uid, kind, limit = MAX) => '[' + listOf(uid, kind, limit).map(r => {
     const meta = `"id":${JSON.stringify(r.id)},"_updated":${r.updated}`;
     let data; try { data = open(uid, r.data); } catch { return skip(uid, kind, r.id); }
     return data.length <= 2 ? `{${meta}}` : data.slice(0, -1) + ',' + meta + '}';

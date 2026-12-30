@@ -14,8 +14,8 @@ export async function start(dir, env = {}) {
 }
 export function client(base) {
   let ck = '';
-  const f = async (method, url, body) => {
-    const r = await fetch(base + url, { method, headers: { 'x-requested-with': 'devhub', ...(body !== undefined ? { 'content-type': Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json' } : {}), ...(ck ? { cookie: ck } : {}) }, body: body === undefined ? undefined : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body) });
+  const f = async (method, url, body, extra = {}) => {
+    const r = await fetch(base + url, { method, headers: { 'x-requested-with': 'devhub', ...(body !== undefined ? { 'content-type': Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json' } : {}), ...(ck ? { cookie: ck } : {}), ...extra }, body: body === undefined ? undefined : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body) });
     const c = r.headers.getSetCookie(); if (c.length) ck = c[0].split(';')[0]; const text = await r.text(); let json; try { json = JSON.parse(text); } catch { /* text */ } return { status: r.status, text, json, headers: r.headers };
   };
   f.register = (username) => f('POST', '/api/auth/register', { username, password: 'passw0rd123' }); f.login = (username) => f('POST', '/api/auth/login', { username, password: 'passw0rd123' }); return f;

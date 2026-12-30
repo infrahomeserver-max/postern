@@ -73,19 +73,41 @@ function mixDay(mix, a, b, rnd) {
   else { const days = Math.round((b - a) / DAY); for (let i = 0; i <= days && pool.length < 40000; i++) { const d = a + i * DAY; if (kind === 'wknd' ? (dow(d) === 0 || dow(d) === 6) : true) pool.push(d); } }
   return pool.length ? pool[Math.floor(rnd() * pool.length)] : a;
 }
+// The dates that fit a rule and their random order are the same for every record of an answer: worked out once.
+const kept = new Map();
+const keep = (key, make) => { let v = kept.get(key); if (v === undefined) { v = make(); if (kept.size > 60) kept.clear(); kept.set(key, v); } return v; };
+const TEN_YEARS = 3660 * DAY;
+/** from=NAME and to=NAME in a date placeholder: the caller's query parameters with those names set the range. Without them the dates in the placeholder count.
+ *  A range of more than ten years ("everything") keeps to the placeholder's own dates inside it. A value that is not a date throws { badDate }. */
+export function callerDates(k, query) {
+  if (!/^\$(random)?date\s/i.test(k) || !/\s(from|to)=/i.test(k)) return k;
+  const words = k.trim().split(/\s+/); const { pos, o } = dateOptions(words.slice(1)); const rest = words.slice(1).filter((w) => /^~|=/.test(w) && !/^(from|to)=/i.test(w));
+  const read = (name) => {
+    let v = name ? query?.[name] : ''; if (Array.isArray(v)) v = v[0]; if (v === undefined || v === null || v === '') return null;
+    const m = /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/.exec(String(v).trim()); const t = m ? Date.parse(m[1] + 'T00:00:00Z') : NaN;
+    if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== m[1]) throw Object.assign(new Error(`${name} must be a date such as 2026-12-15 (got "${String(v).replace(/[{}\r\n]/g, '').slice(0, 40)}")`), { badDate: true });
+    return t;
+  };
+  const from = read(o.from), to = read(o.to); const a0 = isoToDay(pos[0], Date.UTC(2025, 0, 1)), b0 = isoToDay(pos[1], Date.UTC(2025, 11, 31));
+  let a = from ?? a0, b = to ?? b0;
+  if (from !== null && to !== null && b < a) throw Object.assign(new Error(`${o.to} is before ${o.from}`), { badDate: true });
+  if (b < a) { if (from !== null) b = a; else a = b; }   // only one end was sent and it lies outside the placeholder's own range
+  if (b - a > TEN_YEARS) { if (Math.max(a, a0) <= Math.min(b, b0)) { a = Math.max(a, a0); b = Math.min(b, b0); } if (b - a > TEN_YEARS) b = a + TEN_YEARS; }
+  return ['$date', dayToIso(a), dayToIso(b), ...rest].join(' ');
+}
 function ruledDate(args, rnd, n, seedText) {
   const { pos, o } = dateOptions(args);
   let a = isoToDay(pos[0], Date.UTC(2025, 0, 1)), b = isoToDay(pos[1], Date.UTC(2025, 11, 31)); if (b < a) [a, b] = [b, a];
   const mix = o.mix ? parseMix(o.mix) : null;
   if (mix && mix.length) return dayToIso(mixDay(mix, a, b, rnd));
-  let slots = dateSlots(o, a, b); const once = String(o.spread || '').toLowerCase() === 'once', over = String(o.over || 'loop').toLowerCase();
+  let slots = keep(`s|${a}|${b}|${JSON.stringify(o)}`, () => dateSlots(o, a, b)); const once = String(o.spread || '').toLowerCase() === 'once', over = String(o.over || 'loop').toLowerCase();
   if (once && n !== undefined && over === 'extend' && n >= slots.length && slots.length) {   // after the range: the same rule over the next stretch of years, each stretch in its own random order
     const years = Math.max(1, Math.ceil(monthsOf(a, b).length / 12)); let left = n, k = 0, cur = slots;
     while (left >= cur.length && k < 60) { left -= cur.length; k++; const sh = (t) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear() + k * years, d.getUTCMonth(), d.getUTCDate()); }; cur = dateSlots(o, sh(a), sh(b)); if (!cur.length) return ''; }
     return dayToIso(cur[shuffled(cur.length, seeded('dates:' + seedText + ':' + k))[left]]);
   }
   if (!slots.length) return '';
-  if (once && n !== undefined) { if (n >= slots.length && over === 'stop') return DATE_STOP; return dayToIso(slots[shuffled(slots.length, seeded('dates:' + seedText))[n % slots.length]]); }
+  if (once && n !== undefined) { if (n >= slots.length && over === 'stop') return DATE_STOP; return dayToIso(slots[keep(`o|${slots.length}|${seedText}`, () => shuffled(slots.length, seeded('dates:' + seedText)))[n % slots.length]]); }
   return dayToIso(slots[Math.floor(rnd() * slots.length)]);
 }
 /** {{$fn arg arg}} helpers. rnd is the random source: seeded for repeatable data, crypto otherwise. */

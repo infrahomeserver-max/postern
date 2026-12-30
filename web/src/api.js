@@ -1,11 +1,11 @@
-export async function api(path, { method = 'GET', body, raw, signal, headers } = {}) {
+export async function api(path, { method = 'GET', body, raw, signal, headers, keepalive } = {}) {
   const res = await fetch('/api' + path, {
-    method, signal, credentials: 'same-origin',
+    method, signal, keepalive, credentials: 'same-origin',
     headers: { 'X-Requested-With': 'devhub', ...(body !== undefined && !raw ? { 'Content-Type': 'application/json' } : {}), ...headers },
     body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status, code: data.code });
+  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status, code: data.code, data });
   return data;
 }
 
@@ -28,28 +28,40 @@ export function pickFile(accept) {
 export const readText = (f) => f.text();
 export const readBase64 = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
 
-/* Docs store hook: list + optimistic save/remove (saves are debounced per id) */
-import { useState, useEffect, useCallback, useRef } from 'react';
+/* Docs store hook: the saved items of one kind. Shows an edit at once and saves it in the background (see docsync.js for the rules). */
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { createSync } from './docsync.js';
 export const docsChanged = (kind) => window.dispatchEvent(new CustomEvent('postern:docs-changed', { detail: kind }));
-export function useDocs(kind) {
-  const [items, setItems] = useState(null);
-  const timers = useRef({}); const pend = useRef(0); const [saveState, setSaveState] = useState('saved');   // 'saved' | 'saving' | 'error': shown next to the name, since there is no Save button
+const VERSIONED = new Set(['collection', 'environment', 'mock']);   // kinds that are edited over a long time, so two windows can hold different copies
+/** asks: this screen shows <DocNotices>, which asks when the same thing was changed in two windows. Otherwise the change made here wins there. */
+export function useDocs(kind, { asks = false } = {}) {
+  const [items, setItems] = useState(null); const [save, setSave] = useState({ state: 'saved', msg: '' });   // state: 'saved' | 'saving' | 'offline' (kept, tried again) | 'error' (refused)
+  const [questions, setQuestions] = useState([]); const live = useRef(false);
+  const s = useMemo(() => {
+    const versioned = VERSIONED.has(kind);
+    const send = (id, doc, base, extra) => api(`/docs/${kind}/${encodeURIComponent(id)}`, { method: 'PUT', body: doc, headers: versioned ? { 'X-Base-Version': String(base || 0) } : undefined, ...extra });
+    const show = (doc) => setItems((p) => { const l = p || []; const i = l.findIndex((x) => x.id === doc.id); if (i < 0) return [doc, ...l]; if (kind === 'history') return [doc, ...l.filter((x) => x.id !== doc.id)]; const n = [...l]; n[i] = doc; return n; });   // an edit never moves an item
+    const sync = createSync({
+      put: send, onDoc: show, onGone: (id) => setItems((p) => (p || []).filter((x) => x.id !== id)), onState: (state, msg) => setSave({ state, msg }),
+      ask: (q) => (asks && live.current ? new Promise((res) => setQuestions((l) => [...l, { ...q, answer: (a) => { setQuestions((k) => k.filter((x) => x.id !== q.id)); res(a); } }])) : Promise.resolve('mine')),
+    });
+    const load = () => { const mark = sync.mark(); return api('/docs/' + kind).then((d) => { if (live.current) setItems(sync.loaded(d, mark)); }).catch(() => { if (live.current) setItems((p) => p || []); }); };
+    return {
+      sync, load, send, versioned,
+      save: (doc, opt) => { show(doc); return sync.save(doc, opt); },
+      patch: sync.patch, server: sync.server,
+      remove: (id) => { sync.drop(id); setItems((p) => (p || []).filter((x) => x.id !== id)); return api(`/docs/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
+      clear: () => { setItems([]); return api(`/docs/${kind}`, { method: 'DELETE' }).then(load); },
+      bulk: async (list) => { await api(`/docs/${kind}/bulk`, { method: 'POST', body: { items: list } }); await load(); },
+    };
+  }, [kind]); // eslint-disable-line
   useEffect(() => {
-    let on = true; const load = () => api('/docs/' + kind).then(d => on && setItems(d)).catch(() => on && setItems(p => p || []));
-    load();
-    const h = (e) => { if (e.detail === kind) load(); }; window.addEventListener('postern:docs-changed', h); // another screen added documents of this kind
-    return () => { on = false; window.removeEventListener('postern:docs-changed', h); };
-  }, [kind]);
-  const save = useCallback((doc, { immediate } = {}) => {
-    setItems(prev => { const rest = (prev || []).filter(x => x.id !== doc.id); return [doc, ...rest]; });
-    clearTimeout(timers.current[doc.id]);
-    setSaveState('saving');
-    const run = () => { pend.current += 1; return api(`/docs/${kind}/${doc.id}`, { method: 'PUT', body: doc }).then(() => { pend.current -= 1; if (!pend.current && !Object.values(timers.current).some(Boolean)) setSaveState((s) => (s === 'error' ? s : 'saved')); }).catch(() => { pend.current -= 1; setSaveState('error'); }); };
-    if (immediate) return run();
-    timers.current[doc.id] = setTimeout(() => { timers.current[doc.id] = 0; run(); }, 400);
-  }, [kind]);
-  const remove = useCallback((id) => { setItems(p => (p || []).filter(x => x.id !== id)); return api(`/docs/${kind}/${id}`, { method: 'DELETE' }); }, [kind]);
-  const clear = useCallback(() => { setItems([]); return api(`/docs/${kind}`, { method: 'DELETE' }); }, [kind]);
-  const bulk = useCallback(async (list) => { await api(`/docs/${kind}/bulk`, { method: 'POST', body: { items: list } }); setItems(p => [...list, ...(p || []).filter(x => !list.some(l => l.id === x.id))]); }, [kind]);
-  return { items, save, remove, clear, bulk, setItems, saveState };
+    live.current = true; s.sync.open(); s.load(); let checked = Date.now();
+    const changed = (e) => { if (e.detail === kind) s.load(); };                      // another screen added items of this kind
+    const back = () => { s.sync.retry(); if (!s.versioned || Date.now() - checked < 1500) return; checked = Date.now(); api(`/docs/${kind}/versions`).then((v) => { if (live.current && s.sync.isStale(v)) s.load(); }).catch(() => {}); };   // the window is in use again: did another one change something?
+    const leave = () => { for (const u of s.sync.unsaved()) { const body = JSON.stringify(u.doc); s.send(u.id, u.doc, u.base, { keepalive: body.length < 60000 }).catch(() => {}); } };   // closed within the short pause after an edit
+    addEventListener('postern:docs-changed', changed); addEventListener('focus', back); addEventListener('online', back); addEventListener('pagehide', leave);
+    return () => { live.current = false; s.sync.close(); removeEventListener('postern:docs-changed', changed); removeEventListener('focus', back); removeEventListener('online', back); removeEventListener('pagehide', leave); };
+  }, [kind, s]);
+  return { items, setItems, saveState: save.state, saveMsg: save.msg, questions, save: s.save, patch: s.patch, server: s.server, remove: s.remove, clear: s.clear, bulk: s.bulk };
 }

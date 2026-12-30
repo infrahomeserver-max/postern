@@ -82,6 +82,7 @@ export function dateOptsOf(st) {
   else if (st.mode === 'mix') { const m = (st.mix || []).filter((r) => Number(r[1]) > 0); if (m.length) w.push('mix=' + m.map((r) => r[0] + ':' + Number(r[1])).join(',')); }
   if (st.mode !== 'any' && st.mode !== 'mix' && st.spread === 'once') { w.push('spread=once'); if (st.over && st.over !== 'loop') w.push('over=' + st.over); }
   if (st.mode === 'any' && st.spread === 'once') { w.push('spread=once'); if (st.over && st.over !== 'loop') w.push('over=' + st.over); }
+  if (st.caller) { const n = (v) => String(v || '').replace(/[^\w.$-]/g, ''); if (n(st.callerFrom ?? 'from')) w.push('from=' + n(st.callerFrom ?? 'from')); if (n(st.callerTo ?? 'to')) w.push('to=' + n(st.callerTo ?? 'to')); }   // the caller's own query parameters set the range
   return w.join(' ');
 }
 /** A learned result -> editable settings. */
