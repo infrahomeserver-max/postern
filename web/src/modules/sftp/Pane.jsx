@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { useState, useRef, useMemo, useEffect } from 'react';
 import FolderTree from './FolderTree.jsx';
 import { Icon, useContextMenu } from '../../ui.jsx';
 import { fmtBytes, fmtDate } from '../../api.js';

@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from 'react';
 import { setJob } from '../../status.js';
-import { api, uid, fmtBytes, pickFile } from '../../api.js';
+import { api, uid, fmtBytes } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
 import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
 import Pane, { join } from './Pane.jsx';
 import { Editor, Preview } from './Viewer.jsx';
-import { usePrefs, ACTIONS, extOf } from './prefs.js';
+import { usePrefs, ACTIONS } from './prefs.js';
 
 const dirCache = new Map(); // `${key}:${path}` → items; shown instantly while the fresh listing loads (stale-while-revalidate)
 function useDir(fetcher, initial, key) {
@@ -60,7 +60,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   const [sel, setSelAll] = useState({ local: new Set(), remote: new Set(), remote2: new Set() });
   const setSel = (id) => (v) => setSelAll(s => ({ ...s, [id]: typeof v === 'function' ? v(s[id]) : v }));
   const [statusR, setStatusR] = useState({}); const [queue, setQueue] = useState([]); const [viewer, setViewer] = useState(null);
-  const { prefs, actionFor } = usePrefs(); const [verify, setVerify] = useState(false); const [choose, setChoose] = useState(null);
+  const { actionFor } = usePrefs(); const [verify, setVerify] = useState(false); const [choose, setChoose] = useState(null);
   const [vw, setVw] = useState(() => loadView());
   const setView = (p) => setVw(v => { const n = { ...v, ...p }; try { localStorage.setItem('dh.txView', JSON.stringify(n)); } catch { /* */ } return n; });
   const dirV = vw.dir === 'v' ? 'v' : 'h'; const ratio = Math.min(0.8, Math.max(0.2, Number(vw.ratio) || 0.5)); const splitRef = useRef(null);
@@ -137,12 +137,13 @@ export default function Session({ sess, localEnabled, active, onClose }) {
     const iv = setInterval(async () => {
       try {
         const list = await api('/sftp/jobs'); const m = new Map(list.map(j => [j.id, j]));
-        setQueue(q => q.map(x => { const j = m.get(x.id); if (!j || x.via !== 'server') return x; const speed = (j.done - x.done) / 0.6; return { ...x, done: j.done, total: j.total, state: j.state, error: j.error, speed: j.state === 'running' ? Math.max(0, speed) : 0 }; }));
+        setQueue(q => q.map(x => { const j = m.get(x.id); if (!j || x.via !== 'server') return x; const speed = (j.done - x.done) / 0.6; return { ...x, done: j.done, total: j.total, state: j.state, error: j.error, note: j.note, speed: j.state === 'running' ? Math.max(0, speed) : 0 }; }));
         list.forEach(j => {
           const prev = queue.find(x => x.id === j.id); if (!prev) return;
           if (prev.state === 'queued' && j.state === 'running') addLog(`${j.dir === 'up' ? 'Sending' : j.dir === 'copy' ? 'Copying' : 'Retrieving'} ${prev.name}`);
           if (['queued', 'running'].includes(prev.state) && ['done', 'error', 'cancelled'].includes(j.state)) {
             addLog(j.state === 'done' ? `File transfer successful: ${prev.name} (${fmtBytes(j.total || j.done)})` : j.state === 'cancelled' ? `Transfer cancelled: ${prev.name}` : `Transfer failed: ${prev.name}${j.error ? ' (' + j.error + ')' : ''}`, j.state === 'done' ? 'ok' : 'err');
+            if (j.note) addLog(`${prev.name}: ${j.note}`, 'err');
             refreshPane(prev.dst || (j.dir === 'up' ? 'remote' : 'local'));
           }
         });
@@ -285,7 +286,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
           {queue.map(x => (
             <div key={x.id} className="q-row">
               <Icon n={x.dir === 'up' ? 'upload' : x.dir === 'copy' ? 'copy' : 'download'} s={14} c={x.dir === 'up' ? 'var(--info)' : 'var(--ok)'} />
-              <span className="ellipsis" title={x.name}>{x.name}{x.error && <span style={{ color: 'var(--err)' }}> — {x.error}</span>}</span>
+              <span className="ellipsis" title={x.name}>{x.name}{x.error && <span style={{ color: 'var(--err)' }}> — {x.error}</span>}{x.note && !x.error && <span style={{ color: 'var(--warn, #e6a23c)' }} title={x.note}> — {x.note}</span>}</span>
               <div><div className="progress"><div style={{ width: (x.state === 'done' ? 100 : x.total ? (x.done / x.total) * 100 : 0) + '%', background: x.state === 'error' ? 'var(--err)' : x.state === 'done' ? 'var(--ok)' : undefined }} /></div></div>
               <span className="muted" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>{x.state === 'running' ? `${fmtBytes(x.done)}${x.total ? ' / ' + fmtBytes(x.total) : ''}` : x.state === 'done' ? fmtBytes(x.total || x.done) : x.state}{x.state === 'running' && x.speed ? ` · ${fmtBytes(x.speed)}/s` : ''}</span>
               <span style={{ textAlign: 'right' }}>{['queued', 'running'].includes(x.state) && <button className="btn sm ghost" onClick={() => cancel(x)}>Cancel</button>}</span>

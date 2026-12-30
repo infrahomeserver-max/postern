@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.44
+
+- **Security, redirects**: when a server redirects a request to another site, headers that hold secrets (`X-API-Key` and the like, not only `Authorization` and `Cookie`) are no longer sent there. The answer says which ones were held back. With `DEVHUB_BLOCK_PRIVATE=1` every redirect is checked again, so it cannot lead to an address inside the network.
+- **Security, local folder in Transfer**: nothing can be written, made or sent through a link that leads out of the allowed folder, and a server cannot place files elsewhere with a file name that is really a path. A folder upload leaves such links out and says how many.
+- **Security, shared servers**: before sign-in only small requests are read, and one address can make at most 20 accounts an hour. A mistyped `DEVHUB_MASTER_KEY` now stops the start with an explanation instead of protecting data with a weak key.
+- **Transfer**: a refused rename, delete, new folder or rights change says why (for example “Permission denied”) instead of “Internal server error”.
+- **Requests**: answers in other character sets are readable (ISO-8859-1, Shift_JIS, UTF-16 and others). A binary answer of any size up to your download limit can be saved, under the name the server gives it.
+- **Mocks**: placeholders give only what the call holds, never internals of the program. A route that is not a proper route is refused.
+- **Settings and forms**: clicking the text beside a box now works like clicking the box, and screen readers say it. Faint grey text is easier to read.
+- **Releases**: both kinds of Mac app are built on one Intel Mac, so a release no longer waits for an Apple silicon machine.
+- Every push now also runs a code check, basic accessibility rules and the desktop window tests. Electron 45.8.3; the two build tools with known problems are updated.
+
+
 ## 0.2.43
 
 - **Forgot password**: the sign-in page has a *Forgot password?* link. It takes your recovery code (shown when you make an account; make one for an existing account in Settings → Account & security), a one-time code from the first account, or a one-time code made on the computer itself with `postern --reset-password <username>`. No e-mail, and nothing you saved is lost.

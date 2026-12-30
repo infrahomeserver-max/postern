@@ -95,7 +95,7 @@ test('release notes for the update dialog: plain, short, never markdown or links
   assert.ok(u.formatNotes('- ' + 'word '.repeat(80)).length < 200, 'long lines are cut');
   assert.equal(u.formatNotes('Just a sentence about this release.'), '• Just a sentence about this release.');
   assert.equal(u.formatNotes(''), ''); assert.equal(u.formatNotes(null), ''); assert.equal(u.formatNotes({ x: 1 }), '');
-  assert.ok(!/[*`\[\]]/.test(u.formatNotes('- **b** `c` [d](e)')));
+  assert.ok(!/[*`[\]]/.test(u.formatNotes('- **b** `c` [d](e)')));
 });
 test('a rejected or unavailable password is explained honestly', () => {
   assert.match(u.explainInstall({ code: 127 }), /password was not accepted, or .* could not show a password window/);

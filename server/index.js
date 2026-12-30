@@ -54,14 +54,18 @@ app.use('/sample/workday', workdayRouter); // dummy ERP for testing extractors (
 app.use('/mock', mockRouter); // public, unguessable-URL mock endpoints (no session, no CSRF header)
 
 const api = express.Router();
+const KNOWN = /^\/(docs|http|sites|sftp|local|mocks|public|usage)(\/|$)/;
 // Liveness ping (no session). In desktop mode the page pings while it is open; see the idle exit below.
 let lastPing = Date.now();
 api.get('/ping', (_req, res) => { lastPing = Date.now(); res.set('Cache-Control', 'no-store').json({ app: 'postern' }); });
 api.use(csrfGuard);
 api.use('/backup', requireAuth, backupRouter);   // before the 25 MB parser: a backup file can be larger
-// Raw streaming upload must bypass the JSON parser.
-api.use(express.json({ limit: '25mb' }));
-api.use('/auth', authRouter);
+// Before sign-in only small bodies are read; the large limit is for people who are signed in.
+const bodyOrEmpty = (req, _res, next) => { req.noBody = req.body === undefined; req.body ??= {}; next(); };
+api.use('/auth', express.json({ limit: '20kb' }), bodyOrEmpty, authRouter);
+api.use((req, res, next) => (KNOWN.test(req.path) ? requireAuth(req, res, next) : next(Object.assign(new Error('Not found'), { status: 404 }))));
+// Raw streaming uploads are not JSON, so this parser leaves them alone.
+api.use(express.json({ limit: '25mb' }), bodyOrEmpty);
 api.use('/docs', requireAuth, docsRouter);
 api.use('/http', requireAuth, httpRouter);
 api.use('/sites', requireAuth, sitesRouter);

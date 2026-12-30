@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { analyse, build, fieldsOf, previewValue, tokenFor, TYPES, fillTemplate } from './samplegen.js';
+import { analyse, build, previewValue, tokenFor, TYPES, fillTemplate } from './samplegen.js';
 import { inferRules, suggest, schemaOf, RULE_TYPES } from './rules.js';
 import DateRule from './DateRule.jsx';
 import { NumBox } from '../../ui.jsx';

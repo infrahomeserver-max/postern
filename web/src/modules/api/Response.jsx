@@ -55,7 +55,7 @@ function BodyView({ resp }) {
   const save = () => {
     const ext = isJson ? 'json' : isHtml ? 'html' : isXml || /xml/.test(ct) ? 'xml' : 'txt';
     if (resp.isText) download('response.' + ext, resp.bodyText, ct || 'text/plain');
-    else if (resp.bodyBase64) { const a = document.createElement('a'); a.href = `data:${ct || 'application/octet-stream'};base64,${resp.bodyBase64}`; a.download = 'response.bin'; a.click(); }
+    else if (resp.bodyBase64 !== undefined) download(fileNameOf(resp), bytesOf(resp.bodyBase64), ct || 'application/octet-stream');
   };
   return (
     <div className="col" style={{ flex: 1, minHeight: 0 }}>
@@ -86,6 +86,13 @@ function BodyView({ resp }) {
   );
 }
 
+const bytesOf = (b64) => { const t = atob(b64); const out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out; };
+/** The name the server gives the file, else the last part of the address. */
+export function fileNameOf(resp) {
+  const cd = (resp.headers || []).find(([k]) => /^content-disposition$/i.test(k))?.[1] || ''; let n = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(cd)?.[1]; try { if (n) n = decodeURIComponent(n); } catch { n = ''; }
+  n ||= /filename\s*=\s*"?([^";]+)"?/i.exec(cd)?.[1]; if (!n) { try { n = decodeURIComponent(new URL(resp.url).pathname.split('/').pop()); } catch { /* none */ } }
+  n = String(n || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(-120).replace(/^\.+/, ''); return /\.\w{1,8}$/.test(n) ? n : 'response.bin';
+}
 export default function Response({ tab, onExample, onClear, onMock }) {
   const [sub, setSub] = useState('body'); const [back, setBack] = useState(0);
   // the last few responses of this request tab are kept in memory (not saved anywhere) so two sends can be compared
@@ -106,6 +113,7 @@ export default function Response({ tab, onExample, onClear, onMock }) {
         <span className="muted" title={`Time to first byte: ${r.ttfbMs} ms`}>{r.timeMs} ms</span>
         <span className="muted">{fmtBytes(r.size)}</span>
         {r.redirected && <span className="chip info" title={r.url}>redirected</span>}
+        {r.notForwarded && <span className="chip warn" data-testid="not-forwarded" title={`The redirect went to another site (${r.url}). These headers hold secrets, so they were not sent there: ${r.notForwarded.join(', ')}. To call that site with them, use its address directly.`}>{r.notForwarded.length === 1 ? r.notForwarded[0] : `${r.notForwarded.length} secret headers`} not sent on</span>}
         {past.length > 0 && <select className="sm" data-testid="past-responses" value={back} onChange={(e) => setBack(Number(e.target.value))} aria-label="Earlier responses" title="Responses you got earlier from this request (kept only while the app is open)">
           <option value={0}>Latest response</option>{past.map((p, i) => <option key={i} value={i + 1}>{`${i + 1} send${i ? 's' : ''} ago · ${p.status} · ${p.timeMs} ms · ${fmtBytes(p.size)}`}</option>)}</select>}
         <span className="grow" />

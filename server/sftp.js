@@ -79,7 +79,7 @@ sitesRouter.put('/:id', (req, res) => {
 sitesRouter.post('/bulk', (req, res) => {
   const items = req.body?.items;
   if (!Array.isArray(items) || items.length > 2000) throw httpError(400, 'items must be an array');
-  docs.tx(() => items.forEach(it => storeSite(req.user.id, String(it.id || crypto.randomUUID()), it, null)));
+  docs.tx(() => items.forEach(it => { if (!it || typeof it !== 'object') throw httpError(400, 'Every site must be an object'); storeSite(req.user.id, String(it.id || crypto.randomUUID()), it, null); }));
   res.json({ ok: true, count: items.length });
 });
 sitesRouter.delete('/:id', (req, res) => { docs.del(req.user.id, 'site', req.params.id); res.json({ ok: true }); });
@@ -101,7 +101,6 @@ function sess(req) {
   return s;
 }
 const rpath = (p) => posix.normalize('/' + String(p ?? '/')).replace(/\/+$/, '') || '/';
-const rpathKeepRel = (p) => { p = String(p ?? '.'); return p.includes('\0') ? (() => { throw httpError(400, 'Bad path'); })() : p; };
 
 function friendly(e) {
   const m = String(e.message || e);
@@ -117,6 +116,17 @@ function friendly(e) {
   return m;
 }
 
+/** Runs one step on a server or in the local folder; a refusal becomes a plain sentence instead of "Internal server error". */
+const op = async (step) => {
+  try { return await step; } catch (e) {
+    if (e.status) throw e; const c = e.code;
+    if (c === 'ENOENT' || c === 2) throw httpError(404, 'It no longer exists there'); if (c === 'EACCES' || c === 'EPERM' || c === 3) throw httpError(403, 'Permission denied');
+    if (c === 'EEXIST' || c === 'ENOTEMPTY') throw httpError(409, 'Something with that name already exists there'); if (c === 'ENOTDIR' || c === 'EISDIR') throw httpError(400, 'A file is where a folder is needed, or the other way round'); if (c === 'ENOSPC') throw httpError(507, 'The disk is full'); if (c === 'ENAMETOOLONG' || c === 'EINVAL' || c === 'ERR_INVALID_ARG_VALUE') throw httpError(400, 'That name cannot be used');
+    if (c === 4) throw httpError(502, 'The server refused this. The name may already be in use, or the folder is not empty.');
+    throw httpError(502, ftpFriendly(e) || friendly(e));
+  }
+};
+
 export const sftpRouter = Router();
 
 sftpRouter.get('/config', (_req, res) => res.json({ localEnabled: !!LOCAL_ROOT }));
@@ -129,7 +139,7 @@ sftpRouter.post('/connect', async (req, res) => {
   connectLog.set(uid, [...recent, now]);
   if ([...sessions.values()].filter(s => s.uid === uid).length >= MAX_SESSIONS) throw httpError(429, 'Too many open connections');
   let site = null, cfg;
-  if (req.body.siteId) { site = loadSite(uid, req.body.siteId); cfg = { ...site, ...site.sec }; }
+  if (req.body.siteId) { site = loadSite(uid, String(req.body.siteId)); cfg = { ...site, ...site.sec }; }
   else cfg = req.body.adhoc || {};
   const protocol = proto(cfg.protocol);
   const anon = protocol !== 'sftp' && !!cfg.anonymous;
@@ -229,12 +239,12 @@ sftpRouter.get('/:sid/list', async (req, res) => {
   res.json({ path: p, items });
 });
 
-sftpRouter.post('/:sid/mkdir', async (req, res) => { await sess(req).client.mkdir(rpath(req.body.path), true); res.json({ ok: true }); });
-sftpRouter.post('/:sid/rename', async (req, res) => { await sess(req).client.rename(rpath(req.body.from), rpath(req.body.to)); res.json({ ok: true }); });
+sftpRouter.post('/:sid/mkdir', async (req, res) => { await op(sess(req).client.mkdir(rpath(req.body.path), true)); res.json({ ok: true }); });
+sftpRouter.post('/:sid/rename', async (req, res) => { await op(sess(req).client.rename(rpath(req.body.from), rpath(req.body.to))); res.json({ ok: true }); });
 sftpRouter.post('/:sid/chmod', async (req, res) => {
   const mode = String(req.body.mode || '');
   if (!/^[0-7]{3,4}$/.test(mode)) throw httpError(400, 'Mode must be octal, e.g. 644');
-  await sess(req).client.chmod(rpath(req.body.path), parseInt(mode, 8));
+  await op(sess(req).client.chmod(rpath(req.body.path), parseInt(mode, 8)));
   res.json({ ok: true });
 });
 sftpRouter.post('/:sid/delete', async (req, res) => {
@@ -243,7 +253,7 @@ sftpRouter.post('/:sid/delete', async (req, res) => {
   for (const raw of paths) {
     const p = rpath(raw); if (p === '/') throw httpError(400, 'Refusing to delete root');
     const t = await s.client.exists(p);
-    if (t === 'd') await s.client.rmdir(p, true); else if (t) await s.client.delete(p);
+    if (t === 'd') await op(s.client.rmdir(p, true)); else if (t) await op(s.client.delete(p));
   }
   res.json({ ok: true });
 });
@@ -312,12 +322,22 @@ function localAbs(p) {
   if (abs !== LOCAL_ROOT && !abs.startsWith(LOCAL_ROOT + path.sep)) throw httpError(403, 'Outside the allowed folder');
   return abs;
 }
-async function localSafe(p) { // also defeats symlink escapes
-  const abs = localAbs(p);
-  const real = await fsp.realpath(abs).catch(() => abs);
-  if (real !== LOCAL_ROOT && !real.startsWith(LOCAL_ROOT + path.sep)) throw httpError(403, 'Outside the allowed folder');
-  return abs;
+const LOCAL_REAL = LOCAL_ROOT ? await fsp.realpath(LOCAL_ROOT).catch(() => LOCAL_ROOT) : null;
+const inside = (real) => real === LOCAL_REAL || real.startsWith(LOCAL_REAL.endsWith(path.sep) ? LOCAL_REAL : LOCAL_REAL + path.sep);
+/** Where a path really leads, following links. The part that does not exist yet is checked through the folder it would be made in. */
+async function realTarget(abs) {
+  const rest = [];
+  for (let cur = abs; ;) {
+    try { return path.join(await fsp.realpath(cur), ...rest); }
+    catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw httpError(403, 'Permission denied');
+      if (await fsp.lstat(cur).catch(() => null)) throw httpError(403, 'This link leads nowhere, so nothing is written through it');
+      rest.unshift(path.basename(cur)); const up = path.dirname(cur); if (up === cur) return abs; cur = up;
+    }
+  }
 }
+const mustBeInside = async (abs) => { if (!inside(await realTarget(abs))) throw httpError(403, 'Outside the allowed folder'); return abs; };
+const localSafe = (p) => mustBeInside(localAbs(p)); // also defeats links that lead out of the folder
 export const localRouter = Router();
 localRouter.get('/list', async (req, res) => {
   const abs = await localSafe(req.query.path);
@@ -340,19 +360,20 @@ localRouter.get('/text', async (req, res) => {
 });
 localRouter.put('/text', async (req, res) => {
   if (typeof req.body?.text !== 'string') throw httpError(400, 'text required');
-  await fsp.writeFile(await localSafe(req.query.path), req.body.text, 'utf8'); res.json({ ok: true });
+  await op(fsp.writeFile(await localSafe(req.query.path), req.body.text, 'utf8')); res.json({ ok: true });
 });
 localRouter.get('/sheet', async (req, res) => {
   const abs = await localSafe(req.query.path); const st = await fsp.stat(abs).catch(() => { throw httpError(404, 'File not found'); });
   if (!st.isFile() || st.size > SHEET_MAX) throw httpError(413, 'Not a file, or larger than 12 MB');
   try { res.json(readXlsx(await fsp.readFile(abs))); } catch (e) { throw httpError(415, e.message); }
 });
-localRouter.post('/mkdir', async (req, res) => { await fsp.mkdir(await localSafe(req.body.path), { recursive: true }); res.json({ ok: true }); });
-localRouter.post('/rename', async (req, res) => { await fsp.rename(await localSafe(req.body.from), await localSafe(req.body.to)); res.json({ ok: true }); });
+localRouter.post('/mkdir', async (req, res) => { await op(fsp.mkdir(await localSafe(req.body.path), { recursive: true })); res.json({ ok: true }); });
+localRouter.post('/rename', async (req, res) => { await op(fsp.rename(await localSafe(req.body.from), await localSafe(req.body.to))); res.json({ ok: true }); });
 localRouter.post('/delete', async (req, res) => {
-  for (const p of req.body.paths || []) {
+  if (!Array.isArray(req.body.paths)) throw httpError(400, 'paths must be a list');
+  for (const p of req.body.paths) {
     const abs = await localSafe(p); if (abs === LOCAL_ROOT) throw httpError(400, 'Refusing to delete the root');
-    await fsp.rm(abs, { recursive: true, force: true });
+    await op(fsp.rm(abs, { recursive: true, force: true }));
   }
   res.json({ ok: true });
 });
@@ -411,16 +432,23 @@ localRouter.get('/view', async (req, res) => {
   fs.createReadStream(abs, { start: a, end: b }).on('error', () => res.destroy()).pipe(res);
 });
 
-async function walkLocal(abs, rel = '') {
+/** Everything in a folder. A link that leads out of the allowed folder, or back to a folder it is in, is left out and counted in `skip`. */
+async function walkLocal(abs, rel = '', skip = { n: 0 }, above = []) {
+  const real = await fsp.realpath(abs).catch(() => null);
+  if (rel && (!real || !inside(real) || above.includes(real))) { skip.n++; return []; }
   const st = await fsp.stat(abs);
-  if (!st.isDirectory()) return [{ rel, abs, size: st.size }];
+  if (!st.isDirectory()) return st.isFile() ? [{ rel, abs, size: st.size }] : (skip.n++, []);
   const out = [{ rel, dir: true }];
-  for (const d of await fsp.readdir(abs)) out.push(...await walkLocal(path.join(abs, d), posix.join(rel, d)));
+  for (const d of await fsp.readdir(abs)) out.push(...await walkLocal(path.join(abs, d), posix.join(rel, d), skip, [...above, real]));
   return out;
 }
+/** A file name from a server is used to make a file here: a name that is really a path ("../x") could land anywhere. */
+export const badName = (n, win = process.platform === 'win32') => !n || n === '.' || n === '..' || n.includes('/') || n.includes('\0') || (win && /[\\:]/.test(n));
 async function walkRemote(client, p, rel = '', w = null) {
   const out = [{ rel, dir: true }];
   for (const f of await (w ? w.run(client.list(p)) : client.list(p))) {
+    if (f.name === '.' || f.name === '..') continue;
+    if (badName(f.name)) throw new Error(`The server sent a file name that is not safe to use here: ${JSON.stringify(String(f.name)).slice(0, 80)}`);
     if (f.type === 'd') out.push(...await walkRemote(client, posix.join(p, f.name), posix.join(rel, f.name), w));
     else if (f.type === '-') out.push({ rel: posix.join(rel, f.name), size: f.size });
   }
@@ -453,7 +481,8 @@ async function runJob(job, s) {
   try {
     const { client } = s;
     if (job.dir === 'up') {
-      const base = await localSafe(job.local); const entries = await walkLocal(base);
+      const base = await localSafe(job.local); const skip = { n: 0 }; const entries = await walkLocal(base, '', skip);
+      if (skip.n) job.note = `${skip.n} link${skip.n === 1 ? '' : 's'} left out: they lead out of this folder, in a circle or nowhere`;
       job.total = entries.reduce((a, e) => a + (e.size || 0), 0);
       const root = job.remote;
       for (const e of entries) {
@@ -489,7 +518,7 @@ async function runJob(job, s) {
       const base = await localSafe(job.local);
       for (const e of entries) {
         if (job.cancel) throw new Error('cancelled');
-        const target = e.rel ? path.join(base, ...e.rel.split('/')) : base;
+        const target = await mustBeInside(e.rel ? path.join(base, ...e.rel.split('/')) : base);
         if (e.dir) { await fsp.mkdir(target, { recursive: true }); continue; }
         await fsp.mkdir(path.dirname(target), { recursive: true });
         const from = e.rel ? posix.join(job.remote, e.rel) : job.remote;

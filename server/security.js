@@ -8,7 +8,12 @@ import { DATA_DIR } from './config.js';
 const scrypt = promisify(crypto.scrypt);
 
 function loadMaster() {
-  if (process.env.DEVHUB_MASTER_KEY) return Buffer.from(process.env.DEVHUB_MASTER_KEY, 'hex');
+  const env = process.env.DEVHUB_MASTER_KEY;
+  if (env) { // Buffer.from(…, 'hex') silently drops what is not hexadecimal: a mistyped key would be short or even empty, and easy to guess
+    const k = Buffer.from(env, 'hex'); if (/^[0-9a-f]{32,}$/i.test(env.trim()) && env.trim().length % 2 === 0) return Buffer.from(env.trim(), 'hex');
+    if (process.env.DEVHUB_ALLOW_WEAK_KEY === '1') { console.error('DEVHUB_MASTER_KEY is not a proper key. Everything saved is only weakly protected.'); return k; }
+    throw new Error('DEVHUB_MASTER_KEY must be at least 32 hexadecimal characters (openssl rand -hex 32). If this server already has data saved with the current value, start it with DEVHUB_ALLOW_WEAK_KEY=1, make a backup file, then set a proper key on a fresh data folder and restore the file.');
+  }
   const f = path.join(DATA_DIR, 'master.key'), spare = path.join(DATA_DIR, 'backups', 'master.key');
   const read = (p) => { try { const t = fs.readFileSync(p, 'utf8').trim(); return /^[0-9a-f]{32,}$/i.test(t) && t.length % 2 === 0 ? Buffer.from(t, 'hex') : null; } catch { return null; } };
   const k0 = read(f); if (k0) return k0;

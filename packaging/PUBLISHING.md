@@ -7,7 +7,7 @@ Repository: `infrahomeserver-max/postern` (public). Releases are built by `.gith
 2. Commit and push `main`; wait for the **CI** workflow to go green.
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. The **Release** workflow checks the tag matches `package.json`, builds the source tarball, the lite `.deb` files, the lite portable bundles and the desktop installers for Linux, macOS and Windows, then **publish** writes `SHA256SUMS` and attaches everything to the GitHub release. It takes about 6 minutes.
-   The Apple silicon Mac files have their own job and are attached afterwards by **add-mac-arm64**, because GitHub often has no free machine for them. If they are missing, `scripts/release.sh --resume` adds them later. *Actions → Test, Apple silicon app built on an Intel Mac* checks whether they could be built on the Intel machine instead.
+   Both kinds of Mac app are built on one Intel Mac, so no Apple silicon machine is needed.
 5. Open Actions → Release and confirm every job is green. If one job fails on an artifact upload timeout, use **Re-run failed jobs** (not a full re-run).
 6. Smoke-test: `bash packaging/install.sh vX.Y.Z --purge` (the workflow also attaches it to the release as `install.sh`).
 

@@ -43,7 +43,7 @@ docsRouter.put('/:kind/:id', (req, res) => {
     if (!/^[\w-]{20,64}$/.test(id)) throw httpError(400, 'Mock ids must be 20-64 random characters');
     const other = store.getAny('mock', id); if (other && other.uid !== req.user.id) throw httpError(409, 'Mock id already in use');
   }
-  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw httpError(400, 'Body must be an object');
+  if (req.noBody || !req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw httpError(400, 'Body must be an object');
   let { _updated, ...data } = req.body;
   if (kind === 'mock') data = checkMockDoc(data, req.user.id, id);
   if (kind === 'settings') { const prev = docs.get(req.user.id, 'settings', id) || {}; for (const f of SECRET_FIELDS) if (data[f] === '__keep__') data[f] = prev[f] || ''; }

@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { Modal, Tabs, KVEditor, Icon, useToast, Spinner } from '../../ui.jsx';
-import { uid, download, pickFile, api } from '../../api.js';
+import { uid, download, pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
-import { execute, flatRequests, prepare, envToVars } from './engine.js';
+import { execute, flatRequests, envToVars } from './engine.js';
 
 /* ---------- Environments ---------- */
 export function EnvModal({ envs, globals, setGlobals, onSave, onRemove, onClose, activeEnvId, setActiveEnvId }) {

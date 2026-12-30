@@ -181,7 +181,7 @@ export function useSidePanel(_key, def = 340, active = true) {
   };
   return { w: st.w, collapsed: st.c, toggle, startDrag, onKey };
 }
-export const SideResizer = ({ p }) => <div className="side-resizer" onMouseDown={p.startDrag} onDoubleClick={p.toggle} onKeyDown={p.onKey} tabIndex={0} role="separator" aria-orientation="vertical" aria-label="Resize side panel" title="Drag to resize · double-click to hide" />;
+export const SideResizer = ({ p }) => <div className="side-resizer" onMouseDown={p.startDrag} onDoubleClick={p.toggle} onKeyDown={p.onKey} tabIndex={0} role="separator" aria-orientation="vertical" aria-valuenow={Math.round(p.w || 0)} aria-label="Resize side panel" title="Drag to resize · double-click to hide" />;
 export const SideRestore = ({ p }) => <div className="side-collapsed"><button className="icon-btn" onClick={p.toggle} title="Show side panel (Ctrl+B)" aria-label="Show side panel"><Icon n="panel" /></button></div>;
 
 // A password field with a show / hide (eye) button. Takes the same props as <input>; the value is only revealed while the eye is on.

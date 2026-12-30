@@ -31,7 +31,7 @@ case "$1 $2" in
    [ $w = ci ] && echo "tags:$(git -C "$ORIGIN" tag -l | paste -sd,)" >>"$GH_LOG"; [ "$con" = "-" ] && con=""
    if [ $w = ci ]; then echo "101 $st $con"; else echo "202 $st $con"; fi ;;
  "run view") w=ci; [ "$3" = 202 ] && w=rel; read -r st con tot fin real att q <"$GH_DIR/$w.cur"; a="$*"
-   case "$a" in *verify-release*) echo "\${GH_VERIFY:-}" ;; *attempt*) echo 'Unknown JSON field: "attempt"' >&2; exit 1 ;; *'| .name'*) echo build ;; *'steps[]'*) echo "\${real:-0}" ;; *queued*) echo "\${q:-0}" ;; *'select(.status'*) echo "$fin" ;; *length*) echo "$tot" ;; esac ;;
+   case "$a" in *attempt*) echo 'Unknown JSON field: "attempt"' >&2; exit 1 ;; *'| .name'*) echo build ;; *'steps[]'*) echo "\${real:-0}" ;; *queued*) echo "\${q:-0}" ;; *'select(.status'*) echo "$fin" ;; *length*) echo "$tot" ;; esac ;;
  "run rerun") echo "rerun $3" >>"$GH_LOG" ;;
 esac
 `); chmodSync(join(bin, 'gh'), 0o755); mkdirSync(join(d, 'gh'));
@@ -238,11 +238,4 @@ test('an already applied patch is recognised even in a long history (git log | g
   const p = s.patchFor('0.2.10'); s.seq(['completed failure 3 3']);
   let r = s.run(`scripts/apply-update.sh --release "${p}"`); assert.notEqual(r.status, 0); assert.match(out(r), /CI ended with 'failure'/);
   s.seq(['completed success 3 3']); r = s.run(`scripts/apply-update.sh --release "${p}"`); assert.equal(r.status, 0, out(r)); assert.match(out(r), /already applied/); assert.equal(s.tags(), 'v0.2.10');
-});
-
-test('only the Apple silicon Mac files missing: the release counts as released, and --resume tries to add them', () => {
-  const s = scratch(); s.env.GH_VERIFY = 'success'; s.seq(['completed success 3 3']); s.rel(['completed failure 9 9 0 1']);
-  let r = s.run('scripts/release.sh patch'); assert.equal(r.status, 0, out(r)); assert.match(out(r), /Mac files for Apple silicon are missing/); assert.match(out(r), /is released/); assert.doesNotMatch(s.log('ghlog'), /rerun/);
-  s.rel(['completed failure 9 9 0 1', 'in_progress - 9 3 0 2', 'completed success 9 9 0 2']); r = s.run('scripts/release.sh --resume'); assert.equal(r.status, 0, out(r)); assert.match(s.log('ghlog'), /rerun/); assert.doesNotMatch(out(r), /are missing/);
-  s.rel(['completed failure 9 9 0 1', 'in_progress - 9 3 0 2', 'completed failure 9 9 0 2', 'in_progress - 9 3 0 3', 'completed failure 9 9 0 3']); r = s.run('scripts/release.sh --resume'); assert.equal(r.status, 3, out(r)); assert.match(out(r), /are missing/);
 });

@@ -4,7 +4,7 @@ const NS = { env11: 'http://schemas.xmlsoap.org/soap/envelope/', env12: 'http://
 const TOKEN = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![^>]*>|<\/?[^>]+>|[^<]+/g;
 export function prettyXml(xml, indent = '  ') {
   const toks = xml.match(TOKEN) || [xml]; const out = []; let depth = 0;
-  const isOpen = (t) => /^<[^!?\/][^>]*[^\/]>$|^<[^!?\/>]>$/.test(t), isClose = (t) => /^<\//.test(t);
+  const isOpen = (t) => /^<[^!?/][^>]*[^/]>$|^<[^!?/>]>$/.test(t), isClose = (t) => /^<\//.test(t);
   for (let i = 0; i < toks.length; i++) {
     let t = toks[i];
     if (!t.startsWith('<')) { t = t.trim(); if (t) out.push(indent.repeat(depth) + t); continue; }

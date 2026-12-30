@@ -8,7 +8,7 @@ import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { parseChallenge, digestHeader } from '../server/authsig.js';
+import { digestHeader } from '../server/authsig.js';
 
 let proc, dir, api, cookie, echo, echoPort; const seen = [];
 const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });

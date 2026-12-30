@@ -69,7 +69,8 @@ jobs:
           # because the publish job merges all artifacts into one folder and same-named files would overwrite each other
           - { name: linux-x64,   runner: ubuntu-24.04,     args: "--linux --x64",   deb: amd64, ai: x86_64 }
           - { name: linux-arm64, runner: ubuntu-24.04-arm, args: "--linux --arm64", deb: arm64, ai: arm64 }
-          - { name: macos-x64,   runner: macos-15-intel,   args: "--mac --x64",     deb: none,  ai: none }
+          # builds BOTH kinds of Mac app (package.json, build.mac.target lists x64 and arm64), so no Apple silicon machine is needed; GitHub often has none free
+          - { name: macos,       runner: macos-15-intel,   args: "--mac",           deb: none,  ai: none }
           - { name: windows-x64, runner: windows-2022,     args: "--win --x64",     deb: none,  ai: none }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -99,6 +100,16 @@ jobs:
           if [ "${{ matrix.name }}" = linux-arm64 ]; then arch=arm64; dir=dist-electron/linux-arm64-unpacked; else arch=amd64; dir=dist-electron/linux-unpacked; fi
           bash packaging/build-desktop-deb.sh "$dir" "$arch" dist-electron
           (cd dist-electron && sha256sum "Postern-$(node -p "require('../package.json').version")-linux-$arch.deb" > "verify-${{ matrix.name }}.sha256" && cat "verify-${{ matrix.name }}.sha256")
+      - name: Both Mac apps are there, each for its own processor and signed at least by itself (macOS refuses an unsigned Apple silicon app)
+        if: matrix.name == 'macos'
+        run: |
+          v=$(node -p "require('./package.json').version")
+          for a in x64 arm64; do
+            test -s "dist-electron/Postern-$v-macos-$a.dmg"; rm -rf t && mkdir t && unzip -q "dist-electron/Postern-$v-macos-$a.zip" -d t
+            bin=$(find t -path '*Contents/MacOS/Postern' | head -n 1); want=$a; [ "$a" = x64 ] && want=x86_64
+            echo "$a: $(lipo -archs "$bin")"; lipo "$bin" -verify_arch "$want"
+            if [ "$a" = arm64 ]; then codesign -dv "$bin"; fi
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-${{ matrix.name }}
@@ -110,26 +121,6 @@ jobs:
             dist-electron/Postern-*.dmg
             dist-electron/Postern-*.zip
             dist-electron/Postern-*.exe
-  # The Apple silicon build has its own job, because GitHub often has no free machine for it for hours. The release does not wait for it:
-  # "publish" goes ahead with everything else, and "add-mac-arm64" attaches these files when they are ready.
-  desktop-mac-arm64:
-    name: desktop (macos-arm64)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm }
-      - run: npm ci --no-audit --no-fund && npx vite build web
-      - name: Build installers (unsigned)
-        run: npx electron-builder --mac --arm64 --publish never
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: late-macos-arm64
-          compression-level: 0
-          path: |
-            dist-electron/Postern-*.dmg
-            dist-electron/Postern-*.zip
   publish:
     needs: [tarball, deb, portable, desktop]
     permissions:
@@ -180,24 +171,6 @@ jobs:
             dpkg-deb --fsys-tarfile "$f" | tar -t >/dev/null
             echo "ok $f"
           done
-  add-mac-arm64:
-    needs: [publish, desktop-mac-arm64]
-    permissions:
-      contents: write
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { path: mac, name: late-macos-arm64 }
-      - name: Attach the Apple silicon files and add them to SHA256SUMS (safe to run again)
-        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-        run: |
-          test "$(ls mac | wc -l)" = 2
-          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS --dir sums
-          (cd mac && sha256sum Postern-*) > new.txt
-          { awk 'NR==FNR { late[$2] = 1; next } !($2 in late)' new.txt sums/SHA256SUMS; cat new.txt; } > SHA256SUMS
-          cat SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" mac/Postern-* --clobber
-          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --clobber
   # Publishes a signed apt repository on GitHub Pages (branch gh-pages) so `sudo apt update && sudo apt upgrade` keeps Postern current.
   # Off until the repository secret APT_GPG_PRIVATE_KEY exists (see packaging/PUBLISHING.md); the release itself never depends on it.
   apt-repo:

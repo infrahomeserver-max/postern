@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Icon, Tabs, KVEditor, MethodSelect, useToast, PasswordInput } from '../../ui.jsx';
-import { METHODS, urlFromParams, paramsFromUrl, resolve, fetchOAuthToken, SOAP_NS } from './engine.js';
+import { METHODS, urlFromParams, paramsFromUrl, fetchOAuthToken, SOAP_NS } from './engine.js';
 import { uid } from '../../api.js';
 import { pickFile, readBase64 } from '../../api.js';
 import { BigText } from '../mock/ui.jsx';

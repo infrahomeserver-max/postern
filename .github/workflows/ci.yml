@@ -12,9 +12,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npm run lint
       - run: npx vite build web
       - run: npm test
       - name: Server boots
         run: |
           DEVHUB_DATA=$(mktemp -d) NODE_ENV=production PORT=3999 node server/index.js & sleep 3
           curl -fsS http://127.0.0.1:3999/ | grep -qi "<div id"
+  shell: # the desktop window: refuses other programs, other sites and forged addresses, and works from sign-in to update
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npx vite build web
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgbm1 libasound2t64
+      - run: |
+          npx electron-builder --linux dir --x64 --publish never
+          EL_BIN="$PWD/dist-electron/linux-unpacked/postern" xvfb-run -a node tests/electron-shell.mjs | tee shell-test.out
+          awk '/^RESULT /{split($2,a,"/"); ok=(a[1]==a[2])} END{exit !ok}' shell-test.out
+          ! grep -q "^FAIL" shell-test.out

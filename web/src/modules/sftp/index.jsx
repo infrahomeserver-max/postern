@@ -1,7 +1,7 @@
 import { useSidePanel, SideResizer, SideRestore, boxOf, uiZoom } from '../../ui.jsx';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, uid, download, pickFile } from '../../api.js';
-import { Icon, Modal, useToast, Spinner, PasswordInput } from '../../ui.jsx';
+import { Icon, useToast, Spinner, PasswordInput } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
 import Session from './Session.jsx';
 import { Fold } from '../mock/ui.jsx';

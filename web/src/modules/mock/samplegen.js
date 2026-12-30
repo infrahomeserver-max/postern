@@ -158,10 +158,6 @@ function jsonColumns(rows, base) {
   rows.forEach((r) => walk(r, ''));
   return [...cols.values()];
 }
-function getAt(root, path) { // absolute path with [] (first element) to the array
-  if (path === '$') return root;
-  let v = root; for (const seg of path.replace(/\[\]/g, '.[]').split('.')) { if (seg === '' ) continue; v = seg === '[]' ? (Array.isArray(v) ? v[0] : undefined) : v?.[seg]; } return v;
-}
 function arrayAt(root, path) { // the array itself (path ends where the array sits)
   if (path === '$') return root;
   const segs = path.split('.'); let v = root;

@@ -64,7 +64,6 @@ export function fxRates() {
 const avgRate = (cur, pk) => { if (cur === 'USD') return 1; const r = fxRates().find(x => x.rate_type === 'Average' && x.quote_currency === cur && x.period === pk); return r ? r.rate : 1; };
 
 /* ---- journals ---- */
-const SOURCES = ['Manual Journal', 'Supplier Invoice', 'Customer Invoice', 'Payroll', 'Expense Report', 'Asset Depreciation', 'Accrual', 'Intercompany'];
 const TEMPLATES = [
   { memo: 'Customer invoice', src: 'Customer Invoice', w: 24, lines: (a) => [['1100', a, 0], ['4000', 0, a * 0.7], ['4100', 0, a * 0.2], ['2200', 0, a * 0.1]] },
   { memo: 'Customer receipt', src: 'Customer Invoice', w: 14, lines: (a) => [['1000', a, 0], ['1100', 0, a]] },

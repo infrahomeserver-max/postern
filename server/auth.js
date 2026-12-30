@@ -40,10 +40,10 @@ export function csrfGuard(req, _res, next) {
 
 const attempts = new Map(); // ip|user -> {n, until}
 /** Counts the attempt before the password is checked, so many guesses sent at the same moment cannot slip through together. A correct password clears it. */
-function throttle(key) {
+function throttle(key, max = 5, ms = 10 * 60 * 1000, msg = 'Too many failed attempts. Try again in a few minutes.') {
   const now = Date.now(); const a = attempts.get(key); const n = a && a.until > now ? a.n : 0;
-  if (n >= 5) throw httpError(429, 'Too many failed attempts. Try again in a few minutes.');
-  attempts.set(key, { n: n + 1, until: now + 10 * 60 * 1000 });
+  if (n >= max) throw httpError(429, msg);
+  attempts.set(key, { n: n + 1, until: n ? Math.max(a.until, now + (max === 5 ? ms : 0)) : now + ms });
   if (attempts.size > 10000) for (const [k, v] of attempts) if (v.until <= now) attempts.delete(k);
 }
 
@@ -68,6 +68,7 @@ authRouter.post('/register', async (req, res) => {
   const { username, password } = req.body || {};
   if (!validName(username)) throw httpError(400, 'Username must be 3-32 characters (letters, numbers, . _ -)');
   if (typeof password !== 'string' || password.length < 8 || password.length > 200) throw httpError(400, 'Password must be at least 8 characters');
+  throttle('new|' + req.ip, 20, 60 * 60 * 1000, 'Too many new accounts from this address. Try again in an hour.');
   const { salt, hash } = await hashPassword(password);
   try {
     const r = db.prepare('INSERT INTO users(username,salt,hash,created) VALUES(?,?,?,?)').run(username, salt, hash, Date.now());

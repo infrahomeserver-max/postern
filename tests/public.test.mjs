@@ -315,7 +315,7 @@ test('peers: add by address, mock:// reaches a shared mock on another machine, c
 });
 
 test('peers: hostile peer answers are contained', async () => {
-  const mk = (handler) => new Promise(async (res) => { const s = http.createServer(handler); const p = await freePort(); s.listen(p, '127.0.0.1', () => { cleanups.push(() => new Promise((r) => { s.closeAllConnections?.(); s.close(r); })); res(`http://127.0.0.1:${p}`); }); });
+  const mk = async (handler) => { const s = http.createServer(handler); const p = await freePort(); await new Promise((r) => s.listen(p, '127.0.0.1', r)); cleanups.push(() => new Promise((r) => { s.closeAllConnections?.(); s.close(r); })); return `http://127.0.0.1:${p}`; };
   const notPostern = await mk((q, s) => s.end('{"hello":"world"}'));
   const redirect = await mk((q, s) => { s.statusCode = 302; s.setHeader('location', 'http://127.0.0.1:1/'); s.end(); });
   const huge = await mk((q, s) => { s.setHeader('content-type', 'application/json'); s.end('{"app":"postern","mocks":[],"pad":"' + 'x'.repeat(400000) + '"}'); });
@@ -422,7 +422,7 @@ test('activity feed: counts for the indicator, privacy between accounts, nothing
   let act = (await a.req('GET', '/public/activity')).json; assert.equal(act.mode, 'local'); assert.equal(act.listening, true); assert.equal(act.exposed, 0); assert.equal(act.recent.calls, 0); assert.equal(act.recent.last, null); assert.equal(act.isAdmin, true); assert.equal((await b.req('GET', '/public/activity')).json.isAdmin, false);
   const mk = async (c, path, o) => { const id = rid(); assert.equal((await c.req('PUT', '/docs/mock/' + id, mockDoc({ publicPath: path, shared: true, ...o }))).status, 200); return id; };
   const keyed = await mk(a, 'act/keyed', { requireKey: true }); await a.req('POST', `/mocks/${keyed}/keys`, { label: 'carol' }); const k = (await a.req('POST', `/mocks/${keyed}/keys`, { label: 'dave' })).json.key;
-  await mk(a, 'act/open', {}); await mk(a, 'act/private', { shared: false }); await mk(a, 'act/off', { enabled: false }); const bid = await mk(b, 'act/bobs', {});
+  await mk(a, 'act/open', {}); await mk(a, 'act/private', { shared: false }); await mk(a, 'act/off', { enabled: false }); await mk(b, 'act/bobs', {});
   await a.req('PUT', '/public/settings', { shareOnLan: true, trustProxy: ['127.0.0.1'] }); const mb = `http://127.0.0.1:${(await a.req('GET', '/public/settings')).json.status.port}`;
   act = (await a.req('GET', '/public/activity')).json; assert.equal(act.mode, 'lan'); assert.equal(act.shared, 2, 'mine: keyed + open; private and disabled do not count; bob\'s are his');
   assert.equal((await b.req('GET', '/public/activity')).json.shared, 1, "each account counts its own mocks");

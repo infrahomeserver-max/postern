@@ -1,8 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { api } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
 import { parseCsv, toCsv, detectDelim, colName } from './csv.js';
-import { extOf } from './prefs.js';
 
 const base = (kind, sid) => kind === 'local' ? '/local' : `/sftp/${sid}`;
 const q = (p) => encodeURIComponent(p);
@@ -74,7 +73,7 @@ export function Editor(props) { return /\.(csv|tsv|xlsx|xlsm)$/i.test(props.path
 
 /* ---- in-app preview (a new browser tab is blocked in the desktop app, and would escape our sandbox) ---- */
 export function Preview({ kind, sid, path, onClose }) {
-  const [state, setState] = useState({ loading: true }); const name = path.split('/').pop(); const ext = extOf(name);
+  const [state, setState] = useState({ loading: true }); const name = path.split('/').pop();
   useEffect(() => {
     let url, dead = false;
     (async () => {

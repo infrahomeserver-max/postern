@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const PORT = 3341; const B = `http://127.0.0.1:${PORT}`;
-let proc, dir, cookie = '', csrf = {};
+let proc, dir, cookie = '';
 const api = async (m, u, b) => { const r = await fetch(B + '/api' + u, { method: m, headers: { 'content-type': 'application/json', 'x-requested-with': 'devhub', cookie }, body: b ? JSON.stringify(b) : undefined }); const sc = r.headers.getSetCookie?.(); if (sc?.length) cookie = sc.map((c) => c.split(';')[0]).join('; '); return [r.status, await r.json().catch(() => null)]; };
 test.before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pst-sc-'));

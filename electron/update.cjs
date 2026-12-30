@@ -91,7 +91,7 @@ async function fetchPackage({ fetchFn, base, tag, arch, onProgress, signal, stal
 // Packages from 0.1.4 on ship a small root-owned helper and a polkit entry, so the password prompt reads "Postern needs your
 // permission to install an update" instead of a long command line. Older installs fall back to calling apt-get directly.
 const HELPER = '/usr/lib/postern/postern-update';
-const DEB_PATH = /^\/(var\/)?tmp\/postern-update-[A-Za-z0-9]+\/Postern-[0-9][0-9A-Za-z.\-]*-linux-(amd64|arm64)\.deb$/;
+const DEB_PATH = /^\/(var\/)?tmp\/postern-update-[A-Za-z0-9]+\/Postern-[0-9][0-9A-Za-z.-]*-linux-(amd64|arm64)\.deb$/;
 function installCommand(deb, { sha, helper = HELPER, exists = fs.existsSync } = {}) {
   if (sha && /^[0-9a-f]{64}$/.test(sha) && DEB_PATH.test(deb) && exists(helper)) return ['/usr/bin/pkexec', helper, deb, sha];
   return ['/usr/bin/pkexec', '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive', '/usr/bin/apt-get', 'install', '-y', deb];

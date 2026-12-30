@@ -1,6 +1,6 @@
 import { MockNetBadge, useNet } from '../../net.jsx';
 import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
-import { api, useDocs, fmtBytes, download } from '../../api.js';
+import { api, useDocs, download } from '../../api.js';
 import { Icon, Modal, useToast, Spinner, useSidePanel, SideResizer, SideRestore, NumBox, uiZoom } from '../../ui.jsx';
 import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
@@ -300,11 +300,11 @@ function Preview({ res, original }) {
 }
 
 function FromSample({ onClose, onCreate, mocks = [], preset, initial }) {
-  const [text, setText] = useState(initial?.text || ''); const [gen, setGen] = useState(null); const [typed, setTyped] = useState(false); const [keep, setKeep] = useState(''); const [items, setItems] = useState(3);
+  const [text, setText] = useState(initial?.text || ''); const [gen, setGen] = useState(null); const [typed, setTyped] = useState(false); const [keep, setKeep] = useState(''); const items = 3;
   const [method, setMethod] = useState(initial?.method || 'GET'); const [path, setPath] = useState(initial?.path || '/records'); const [status, setStatus] = useState(initial?.status || 200); const [target, setTarget] = useState(preset?.target || 'new'); const [mockId, setMockId] = useState(preset?.mockId || mocks[0]?.id || ''); const rebuild = target === 'rebuild' && !!preset?.routeId;
   const tm = mocks.find((m) => m.id === mockId); const done = (o) => onCreate({ ...o, target, mockId, routeId: preset?.routeId });
   const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [tpl, setTpl] = useState(null); const [asIs, setAsIs] = useState(true);
-  const useTemplate = (id) => { const t = FORMATS.flatMap(g => g.items).find(x => x.id === id); if (!t) { setTpl(null); return; } setTpl(t); setAsIs(true); setText(t.body); setMethod(t.method); setPath(t.path); setStatus(t.status); setKeep(''); };
+  const fromTemplate = (id) => { const t = FORMATS.flatMap(g => g.items).find(x => x.id === id); if (!t) { setTpl(null); return; } setTpl(t); setAsIs(true); setText(t.body); setMethod(t.method); setPath(t.path); setStatus(t.status); setKeep(''); };
   const run = () => { setErr(''); if (!(tpl && asIs && text === tpl.body)) { setTyped(true); return; } try { setRes(anonymize(text, { keep: keep.split(/[,\s]+/), maxItems: items, verbatim: !!tpl && asIs && text === tpl.body })); } catch (e) { setRes(null); setErr(e.message); } };
   return (
     <Modal title="Create a mock from a sample" onClose={onClose} expandable wide={!!res || typed} footer={typed
@@ -315,7 +315,7 @@ function FromSample({ onClose, onCreate, mocks = [], preset, initial }) {
       {typed ? <SampleStep text={text} onChange={setGen} /> : !res ? <>
         <p className="muted" style={{ marginTop: 0 }}>Paste or choose a real JSON or XML response. You get the <b>same structure with fake values</b>, and a list becomes as many records as you want. You review every field before anything is created. Nothing from your sample is stored or sent anywhere.</p>
         <div className="row" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-          <select value={tpl?.id || ''} onChange={(e) => useTemplate(e.target.value)} aria-label="Start from a known system" style={{ maxWidth: 260 }}>
+          <select value={tpl?.id || ''} onChange={(e) => fromTemplate(e.target.value)} aria-label="Start from a known system" style={{ maxWidth: 260 }}>
             <option value="">Start from a known system…</option>
             {FORMATS.map(g => <optgroup key={g.group} label={g.group}>{g.items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>)}
           </select><span className="muted" style={{ fontSize: 12 }}>realistic response shapes with fictional values</span></div>
@@ -424,7 +424,7 @@ export default function MockModule({ active }) {
   const toggleLog = () => setLogOpen((o) => { try { localStorage.setItem('dh.fold.log', o ? '0' : '1'); } catch { /* ignore */ } return !o; });
   const [split, setSplit] = useState(() => lsn('mockSplit', 62, 20, 85)); const panel = useSidePanel('mock', 340, active); const rightBox = useRef();
   const dragY = (e) => { e.preventDefault(); const r = rightBox.current.getBoundingClientRect(); let v = split; const mv = (ev) => { v = Math.round(Math.min(85, Math.max(20, ((ev.clientY - r.top) / r.height) * 100))); setSplit(v); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-y'); try { localStorage.setItem('mockSplit', String(v)); } catch { /* ignore */ } }; document.body.classList.add('resizing-y'); addEventListener('mousemove', mv); addEventListener('mouseup', up); };
-  const [renId, setRenId] = useState(null); const [sel, setSel] = useState(null); const [rsel, setRsel] = useState(null); const [pick, setPick] = useState(false); const [smp, setSmp] = useState(false); const [wsdl, setWsdl] = useState(false);
+  const [sel, setSel] = useState(null); const [rsel, setRsel] = useState(null); const [pick, setPick] = useState(false); const [smp, setSmp] = useState(false); const [wsdl, setWsdl] = useState(false);
   const mock = mocks.items?.find(m => m.id === sel) || null;
   // Clicking Mocks in the sidebar always lands on the overview, also when a mock was open before.
   // No mock is opened by itself: the Mocks button lands on the overview (sel null); a mock that was deleted sends you back to it.
@@ -502,7 +502,6 @@ export default function MockModule({ active }) {
   const shared = mock ? sharedUrl(mock, shInfo) : '';
   const url = mock ? base(mock.id) : '';
   const copy = (t, msg = 'Copied') => copyWithToast(t, toast, msg);
-  const rotate = async () => { if (!(await dlg.confirm('Generate a new access key?', 'Clients using the old key will get 401 until updated.', false))) return; await mocks.server(mock.id, () => api(`/mocks/${mock.id}/rotate-key`, { method: 'POST' }), (m, r) => ({ ...m, key: r.key })); toast('New key generated', 'success'); };
   const ordered = useMemo(() => mock?.routes || [], [mock]); const clash = useMemo(() => clashes(ordered), [ordered]);
 
   return (
@@ -570,7 +569,7 @@ export default function MockModule({ active }) {
           }
         }
         else if (o.target === 'add' && tgt) { await mocks.save({ ...tgt, routes: [...(tgt.routes || []), r] }, { immediate: true }); setSel(tgt.id); setRsel(r.id); toast('Route added with fake data', 'success'); }
-        else { const m = await create('Mock from sample', [r], wantFolder.current); wantFolder.current = ''; toast('Mock server created with fake data', 'success'); }
+        else { await create('Mock from sample', [r], wantFolder.current); wantFolder.current = ''; toast('Mock server created with fake data', 'success'); }
       }} />}
       {pick && <FromCollection onClose={() => setPick(false)} onCreate={async (c) => { setPick(false); const m = await create(c.name + ' (mock)', routesFromCollection(c)); toast(`Created ${m.routes.length} routes from “${c.name}”`, 'success'); }} />}
       <DocNotices docs={mocks} what="mock" />

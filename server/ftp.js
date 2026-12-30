@@ -2,7 +2,6 @@
 // so listing, upload, download, preview, editing and folder transfers work the same for every protocol.
 import { Client } from 'basic-ftp';
 import { Writable, PassThrough, Transform } from 'node:stream';
-import fs from 'node:fs';
 import path from 'node:path';
 
 const posix = path.posix;

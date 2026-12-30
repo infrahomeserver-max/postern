@@ -325,7 +325,7 @@ export function resolveMock(user, raw) {
 export const publicApi = Router();
 const mustAdmin = (req) => { if (req.user.id !== adminId()) throw httpError(403, 'Only the first account on this machine can change sharing settings'); };
 publicApi.get('/settings', (req, res) => res.json({ mode: modeOf(), internetUntil, settings: getSettings(), status, isAdmin: req.user.id === adminId(), mdnsError, defaults: DEFAULTS, appPort: APP_PORT }));
-publicApi.put('/settings', async (req, res) => { mustAdmin(req); const r = await applySettings(req.body); res.json({ ...r, mode: modeOf(), internetUntil, isAdmin: true, mdnsError }); });
+publicApi.put('/settings', async (req, res) => { mustAdmin(req); const r = await applySettings(req.noBody ? undefined : req.body); res.json({ ...r, mode: modeOf(), internetUntil, isAdmin: true, mdnsError }); });
 /* ---- live activity for the status indicator (counts only; callers' names only for your own mocks, or all for the admin) ---- */
 const ring = [], blocked = [];
 calls.on('call', (e) => { if (e.scope === 'app' || isLoopback(e.ip)) return; ring.push(e); if (ring.length > 300) ring.shift(); });

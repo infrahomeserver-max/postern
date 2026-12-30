@@ -96,7 +96,7 @@ function cleanSchema(s) {
 }
 const bodyOf = (b, name) => { const t = String(b ?? ''); if (t.length > 5_000_000) throw httpError(400, `The body of the example “${name}” is larger than 5 MB`); return t; };   // refused, never cut
 function cleanRoute(rt) {
-  if (!rt || typeof rt !== 'object') return rt;
+  if (!rt || typeof rt !== 'object' || Array.isArray(rt)) throw httpError(400, 'Every route must be an object');
   const out = { ...rt };
   if (rt.scenarios !== undefined) {
     if (!Array.isArray(rt.scenarios) || rt.scenarios.length > 20) throw httpError(400, 'At most 20 scenarios per route');
@@ -178,7 +178,7 @@ function soapInfo(req, raw) {
   const action = (hdrAct != null ? hdrAct : ctAct ? ctAct[1] : '').replace(/^"|"$/g, '').trim();
   const version = head.includes(E12) ? '1.2' : head.includes(E11) ? '1.1' : /soap\+xml/i.test(ct) ? '1.2' : '1.1';
   let operation = '';
-  const bm = /<(?:[\w.-]+:)?Body[\s>\/]/.exec(head);
+  const bm = /<(?:[\w.-]+:)?Body[\s>/]/.exec(head);
   if (bm) {
     let i = head.indexOf('>', bm.index) + 1;
     for (let guard = 0; guard < 50 && i > 0 && i < head.length; guard++) {
@@ -201,7 +201,8 @@ const escXml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 import { seeded, dynamic, cryptoRand, callerDates, DATE_STOP } from './fakedata.js';
 import { cleanFilters, checkFilters, applyFilters } from './mockfilters.js';
 export { seeded };
-function path(obj, p) { return p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
+/** Follows a.b.0.c. Only values the object really holds: never JavaScript's own (constructor, toString, …). */
+function path(obj, p) { return p.split('.').reduce((o, k) => (o != null && Object.hasOwn(Object(o), k) ? o[k] : undefined), obj); }
 /** Decodes a Bearer token that looks like a JWT so it can be shown and echoed. It is only DECODED: the signature is never checked, so nothing here proves the token is genuine. */
 export function decodeJwt(auth) {
   const m = /^Bearer\s+([\w-]+)\.([\w-]+)\.([\w-]*)$/i.exec(String(auth || '').trim());
@@ -348,7 +349,6 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   const status = clampStatus(req.query?.mockStatus ?? req.get('x-mock-status')) ?? Math.min(599, Math.max(100, Number(resp.status) || 200));
   const bodyText = resp.body ?? '';
   const seedBase = route?.repeatable === true ? `${mock.id}:${route.id}` : '';
-  const isJson = /^\s*[{[]/.test(bodyText) || /json/i.test(JSON.stringify(resp.headers || [])) || !resp.headers?.length;
 
   const callDelay = Number(req.query?.mockDelay ?? req.get('x-mock-delay'));
   const delay = Number.isFinite(callDelay) && callDelay >= 0 ? callDelay : Number(resp.delay) || 0;

@@ -1,7 +1,7 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import http from 'node:http'; import { execSync, spawn } from 'node:child_process';
 const R = []; const check = (n, ok, d = '') => { R.push(!!ok); console.log((ok ? 'PASS' : 'FAIL') + ' - ' + n + (!ok && d ? ' | ' + String(typeof d === 'string' ? d : JSON.stringify(d)).slice(0, 220) : '')); };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); const DATA = path.join(os.tmpdir(), 'postern-shell-test'); const CDP = 9333;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); const DATA = path.join(os.tmpdir(), 'postern-shell-test');
 fs.rmSync(DATA, { recursive: true, force: true });
 // a fake GitHub for the update flow: /latest, /download/<tag>/SHA256SUMS and the .deb
 import crypto from 'node:crypto';
@@ -16,7 +16,7 @@ const upSrv = http.createServer((q, r) => {
 const DLOG = path.join(os.tmpdir(), 'postern-shell-dialogs.log'), DRY = path.join(os.tmpdir(), 'postern-shell-dryrun.txt'); fs.rmSync(DLOG, { force: true }); fs.rmSync(DRY, { force: true });
 const el = spawn(process.env.EL_BIN || path.join(ROOT, 'node_modules/electron/dist/electron'), [...(process.env.EL_BIN ? [] : [ROOT]), '--no-sandbox', '--remote-debugging-port=9333'], { env: { ...process.env, POSTERN_DATA: DATA, POSTERN_MENU_DUMP: path.join(DATA, 'menu.json'), POSTERN_UPDATE_BASE: 'http://127.0.0.1:9444', POSTERN_TEST_DIALOG: DLOG, POSTERN_TEST_ANSWER: '0', POSTERN_UPDATE_DRYRUN: DRY, POSTERN_TEST_SELF: '1', POSTERN_NO_UPDATE_CHECK: '1' }, stdio: process.env.EL_DEBUG ? ['ignore', 'inherit', 'inherit'] : 'ignore' });
 const jget = (u) => new Promise((res, rej) => http.get(u, (x) => { let b = ''; x.on('data', d => b += d); x.on('end', () => { try { res(JSON.parse(b)); } catch (e) { rej(e); } }); }).on('error', rej));
-let targets = []; for (let i = 0; i < 60; i++) { try { targets = (await jget('http://127.0.0.1:9333/json')).filter(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1')); if (targets.length) break; } catch {} await sleep(300); }
+let targets = []; for (let i = 0; i < 60; i++) { try { targets = (await jget('http://127.0.0.1:9333/json')).filter(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1')); if (targets.length) break; } catch { /* not up yet */ } await sleep(300); }
 const ws = new WebSocket(targets[0].webSocketDebuggerUrl); await new Promise(r => ws.addEventListener('open', r));
 let id = 0; const pend = new Map(); ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.id && pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); } });
 const ctxs = []; ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.method === 'Runtime.executionContextCreated') ctxs.push(d.params.context); if (d.method === 'Runtime.executionContextsCleared') ctxs.length = 0; });
