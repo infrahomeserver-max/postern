@@ -55,3 +55,21 @@ export function tableOf(v) {
   if (v && typeof v === 'object' && !Array.isArray(v)) for (const x of Object.values(v)) if (isRows(x)) return x;
   return null;
 }
+
+/** How many records of a list are in the first `limit` characters, for the "369 of 500 records shown" line. Null when the text is not clearly one list. */
+export function countRecords(text, limit, kind) {
+  const count = (re, s) => { let n = 0; re.lastIndex = 0; while (re.exec(s)) n++; return n; };
+  if (kind === 'xml') { // the element that repeats directly under the root (or under a single wrapper such as a SOAP body)
+    const head = text.slice(0, 20000); const tags = [...head.matchAll(/<([A-Za-z_][\w:.-]*)(?=[\s>/])/g)].slice(0, 12).map((m) => m[1]);
+    for (const t of tags) { const esc = t.replace(/[.]/g, '\\$&'); const total = count(new RegExp(`<${esc}(?=[\\s>/])`, 'g'), text); if (total > 1) return { shown: count(new RegExp(`</${esc}>`, 'g'), text.slice(0, limit)), total }; }
+    return null;
+  }
+  if (kind === 'json') {
+    let v; try { v = JSON.parse(text); } catch { return null; }
+    const list = Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v).filter(Array.isArray).sort((a, b) => b.length - a.length)[0] : null;
+    const first = list?.[0]; if (!first || typeof first !== 'object' || Array.isArray(first)) return null; const k = Object.keys(first)[0]; if (!k) return null;
+    const re = new RegExp(`${JSON.stringify(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'g'); const total = count(re, text); if (total !== list.length) return null;   // the name is also used elsewhere: no claim
+    return { shown: Math.max(0, count(re, text.slice(0, limit)) - 1), total };   // the last one is cut off
+  }
+  return null;
+}

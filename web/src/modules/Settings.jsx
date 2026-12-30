@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
-import { api, download, pickFile, useDocs } from '../api.js';
-import { Icon, useToast, PasswordInput } from '../ui.jsx';
+import { api, pickFile, useDocs } from '../api.js';
+import { Icon, useToast, PasswordInput, NumBox } from '../ui.jsx';
 import { useDialogs } from '../dialogs.jsx';
 import { usePrefs, ACTIONS } from './sftp/prefs.js';
 import { useAppearance, BRANDS, DEFAULTS } from '../theme.js';
-import { PARTS, applyBackup, countText, downloadBackup, readBackupFile } from '../backup.js';
+import Backups from './Backups.jsx';
 import { useUi, UI_DEFAULTS } from '../prefs.js';
 import PublicServer from './PublicServer.jsx';
 import { REGIONS } from './mock/regions.js';
@@ -49,7 +49,7 @@ function FileTypes() {
         <select value={a} onChange={(e) => setAssoc(x, e.target.value)} aria-label={'Action for .' + x}>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <button className="btn sm ghost" onClick={() => setAssoc(x, null)}>Remove</button></div>)}
       <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); const v = ext.trim().replace(/^\./, '').toLowerCase(); if (/^[\w+-]{1,16}$/.test(v)) { setAssoc(v, prefs.default === 'edit' ? 'preview' : 'edit'); setExt(''); } }}>
-        <input placeholder="Add file type, e.g. log" value={ext} onChange={(e) => setExt(e.target.value)} style={{ width: 200 }} aria-label="New file type" /><button className="btn sm">Add</button></form>
+        <input placeholder="Add file type, e.g. log" value={ext} onChange={(e) => setExt(e.target.value)} style={{ width: 200 }} aria-label="New file type" /><button className="btn">Add</button></form>
     </div>);
 }
 
@@ -86,7 +86,7 @@ function Network() {
   useEffect(() => { if (docs.items && !n) setN({ ...NET_DEFAULTS, ...(saved || {}), id: 'network' }); }, [docs.items]); // eslint-disable-line
   if (!n) return <div className="skeleton" style={{ height: 120 }} />;
   const set = (p) => { const next = { ...n, ...p }; setN(next); docs.save(next); };
-  const num = (k, lo, hi) => (e) => set({ [k]: e.target.value === '' ? NET_DEFAULTS[k] : Math.min(hi, Math.max(lo, Number(e.target.value))) });
+  const Num = (k, lo, hi) => <NumBox id={'net-' + k} min={lo} max={hi} empty={NET_DEFAULTS[k]} value={n[k]} onChange={(v) => set({ [k]: v })} />;
   const Sub = ({ children }) => <div style={{ gridColumn: '1 / -1', fontWeight: 650, marginTop: 2 }}>{children}</div>;
   const File = ({ k, label }) => <><label>{label}</label><div className="row" style={{ gap: 8 }}><button className="btn sm" type="button" onClick={async () => { const f = await pickFile('.pem,.crt,.cer,.key,.txt'); if (f) set({ [k]: await f.text() }); }}>Choose file…</button><span className="muted">{n[k] ? (n[k] === '__keep__' ? 'saved' : 'loaded') : 'none'}</span>{n[k] && <button className="btn sm ghost" type="button" onClick={() => set({ [k]: '' })}>Remove</button>}</div></>;
   const SUBS = [['requests', 'Requests'], ['proxy', 'Proxy'], ['certs', 'Certificates'], ['sftp', 'SFTP'], ['server', 'Local server']];
@@ -96,19 +96,19 @@ function Network() {
     <div className="subtabs" role="tablist" aria-label="Network sections">{SUBS.map(([id, t]) => <button key={id} type="button" role="tab" aria-selected={sub === id} className={'subtab' + (sub === id ? ' on' : '')} onClick={() => pickSub(id)}>{t}</button>)}</div>
     <div style={{ maxWidth: 640 }}><div className="form" {...only('requests')}>
       <Sub>Requests (REST &amp; SOAP): defaults, each request can override</Sub>
-      <label>Timeout (ms)</label><input type="number" min="100" max="300000" value={n.timeoutMs} onChange={num('timeoutMs', 100, 300000)} />
-      <label>Follow redirects</label><input type="checkbox" checked={n.followRedirects} onChange={(e) => set({ followRedirects: e.target.checked })} />
-      <label>Verify SSL certificates</label><input type="checkbox" checked={n.verifySsl} onChange={(e) => set({ verifySsl: e.target.checked })} />
-      <label title="The most a request downloads. Anything larger is cut off.">Max download size (MB)</label><input type="number" min="1" max="200" value={n.maxResponseMB} onChange={num('maxResponseMB', 1, 200)} />
-      <label>User-Agent</label><input value={n.userAgent} placeholder="(default)" onChange={(e) => set({ userAgent: e.target.value })} />
+      <label htmlFor="net-timeoutMs">Timeout (ms)</label>{Num('timeoutMs', 100, 300000)}
+      <label htmlFor="net-followRedirects">Follow redirects</label><input id="net-followRedirects" type="checkbox" checked={n.followRedirects} onChange={(e) => set({ followRedirects: e.target.checked })} />
+      <label htmlFor="net-verifySsl">Verify SSL certificates</label><input id="net-verifySsl" type="checkbox" checked={n.verifySsl} onChange={(e) => set({ verifySsl: e.target.checked })} />
+      <label htmlFor="net-maxResponseMB" title="The most a request downloads. Anything larger is cut off.">Max download size (MB)</label>{Num('maxResponseMB', 1, 200)}
+      <label htmlFor="net-userAgent">User-Agent</label><input id="net-userAgent" value={n.userAgent} placeholder="(default)" onChange={(e) => set({ userAgent: e.target.value })} />
     </div><div className="form" {...only('proxy')}>
       <Sub>Proxy</Sub>
       <label>Use proxy</label><Seg label="Proxy" value={n.proxyMode} onChange={(proxyMode) => set({ proxyMode })} options={[['none', 'None'], ['system', 'System (env)'], ['custom', 'Custom']]} />
       {n.proxyMode === 'custom' && <>
-        <label>Proxy URL</label><input value={n.proxyUrl} placeholder="http://proxy.corp:8080" onChange={(e) => set({ proxyUrl: e.target.value })} />
-        <label>Username</label><input value={n.proxyUser} autoComplete="off" onChange={(e) => set({ proxyUser: e.target.value })} />
+        <label htmlFor="net-proxyUrl">Proxy URL</label><input id="net-proxyUrl" value={n.proxyUrl} placeholder="http://proxy.corp:8080" onChange={(e) => set({ proxyUrl: e.target.value })} />
+        <label htmlFor="net-proxyUser">Username</label><input id="net-proxyUser" value={n.proxyUser} autoComplete="off" onChange={(e) => set({ proxyUser: e.target.value })} />
         <label>Password</label><PasswordInput autoComplete="new-password" value={n.proxyPass === '__keep__' ? '' : n.proxyPass} placeholder={n.proxyPass === '__keep__' ? '(saved — type to replace)' : ''} onChange={(e) => set({ proxyPass: e.target.value })} />
-        <label>No proxy for</label><input value={n.proxyBypass} placeholder="localhost,127.0.0.1,.internal" onChange={(e) => set({ proxyBypass: e.target.value })} />
+        <label htmlFor="net-proxyBypass">No proxy for</label><input id="net-proxyBypass" value={n.proxyBypass} placeholder="localhost,127.0.0.1,.internal" onChange={(e) => set({ proxyBypass: e.target.value })} />
       </>}
       {n.proxyMode === 'system' && <><span /><span className="muted">Uses HTTP_PROXY / HTTPS_PROXY / NO_PROXY from the environment Postern was started in.</span></>}
     </div><div className="form" {...only('certs')}>
@@ -119,11 +119,11 @@ function Network() {
       {n.clientKeyPem && <><label>Key passphrase</label><PasswordInput autoComplete="new-password" value={n.clientKeyPass === '__keep__' ? '' : n.clientKeyPass} placeholder={n.clientKeyPass === '__keep__' ? '(saved)' : '(none)'} onChange={(e) => set({ clientKeyPass: e.target.value })} /></>}
     </div><div className="form" {...only('sftp')}>
       <Sub>SFTP</Sub>
-      <label>Connect timeout (s)</label><input type="number" min="3" max="120" value={n.sftpConnectTimeoutSec} onChange={num('sftpConnectTimeoutSec', 3, 120)} />
-      <label>Keep-alive every (s, 0 = off)</label><input type="number" min="0" max="300" value={n.sftpKeepaliveSec} onChange={num('sftpKeepaliveSec', 0, 300)} />
-      <label>Connect retries</label><input type="number" min="0" max="5" value={n.sftpRetries} onChange={num('sftpRetries', 0, 5)} />
-      <label>Parallel transfer requests</label><input type="number" min="1" max="128" value={n.sftpConcurrency} onChange={num('sftpConcurrency', 1, 128)} />
-      <label>Transfer chunk size (KB)</label><input type="number" min="16" max="1024" value={n.sftpChunkKB} onChange={num('sftpChunkKB', 16, 1024)} />
+      <label htmlFor="net-sftpConnectTimeoutSec">Connect timeout (s)</label>{Num('sftpConnectTimeoutSec', 3, 120)}
+      <label htmlFor="net-sftpKeepaliveSec">Keep-alive every (s, 0 = off)</label>{Num('sftpKeepaliveSec', 0, 300)}
+      <label htmlFor="net-sftpRetries">Connect retries</label>{Num('sftpRetries', 0, 5)}
+      <label htmlFor="net-sftpConcurrency">Parallel transfer requests</label>{Num('sftpConcurrency', 1, 128)}
+      <label htmlFor="net-sftpChunkKB">Transfer chunk size (KB)</label>{Num('sftpChunkKB', 16, 1024)}
     </div><div className="form" {...only('server')}><LocalServer /></div>
     <p className="muted" style={{ marginTop: 18 }}>Changes apply to the next request or connection. Proxy passwords and keys are stored encrypted on the server and never shown again. Certificates apply to all hosts.</p>
     </div></div>
@@ -160,21 +160,21 @@ function RequestPrefs() {
       <div className="col" style={{ gap: 6 }}>
         <Toggle label="Ask before sending when an environment is active" hint="(a Cancel / Send now bar appears above the request)" checked={u.confirmSend} onChange={(confirmSend) => set({ confirmSend })} />
         <label className="row" style={{ gap: 8, marginLeft: 26, opacity: u.confirmSend ? 1 : .5 }}>Send automatically after
-          <input type="number" min="0" max="60" step="1" value={u.confirmSendSecs} disabled={!u.confirmSend} onChange={(e) => set({ confirmSendSecs: Math.max(0, Math.min(60, Math.floor(+e.target.value || 0))) })} style={{ width: 64 }} aria-label="Seconds before the request is sent automatically" />
+          <NumBox min={0} max={60} empty={0} value={u.confirmSendSecs} disabled={!u.confirmSend} onChange={(confirmSendSecs) => set({ confirmSendSecs })} style={{ width: 64 }} aria-label="Seconds before the request is sent automatically" />
           seconds <span className="muted">(0 = wait until I confirm)</span></label>
       </div>
       <Toggle label="Warn before closing a tab with unsaved changes" checked={u.confirmClose} onChange={(confirmClose) => set({ confirmClose })} />
       <Toggle label="Wrap long lines in responses" hint="(JSON, XML and text bodies)" checked={u.wrapLines} onChange={(wrapLines) => set({ wrapLines })} />
-      <label className="row" style={{ gap: 8 }}>Response viewer limit
-        <select value={u.viewerKB} onChange={(e) => set({ viewerKB: Number(e.target.value) })} data-testid="viewer-limit" aria-label="Response viewer limit">
-          <option value={512}>512 KB (default)</option><option value={5120}>5 MB</option><option value={51200}>50 MB</option><option value={0}>No limit</option></select>
-        <span className="muted">How much of a response the screen shows at once. The rest is only hidden: Show all loads it. Very large responses can slow the app.</span></label>
+      <div className="col" style={{ gap: 4 }}><div className="row" style={{ gap: 8 }}><label htmlFor="viewer-limit"><b>Response viewer limit</b></label>
+        <select id="viewer-limit" value={u.viewerKB} onChange={(e) => set({ viewerKB: Number(e.target.value) })} data-testid="viewer-limit" style={{ flex: 'none', width: 170 }}>
+          <option value={512}>512 KB (default)</option><option value={5120}>5 MB</option><option value={51200}>50 MB</option><option value={0}>No limit</option></select></div>
+        <span className="muted">How much of a response the screen shows at once. Nothing is lost: Show all loads the rest. Very large responses can slow the app.</span></div>
       <Toggle label="Keep request history" hint="(every sent request is listed under History)" checked={u.keepHistory} onChange={(keepHistory) => set({ keepHistory })} />
       <div className="row" style={{ gap: 8 }}><button className="btn sm" disabled={!hist.items?.length} onClick={async () => { await hist.clear(); toast('History cleared', 'success'); }}>Clear history{hist.items?.length ? ` (${hist.items.length})` : ''}</button>
         <span className="muted">Timeouts, redirects, proxy and certificates are under Network.</span></div>
     </div>);
 }
-const SHORTCUTS = [['Ctrl/⌘ + Enter', 'Send the request'], ['Ctrl/⌘ + S', 'Save the request to a collection'], ['Ctrl/⌘ + T', 'New request tab'], ['Middle-click a tab', 'Close the tab'], ['Drag a tab', 'Reorder tabs'], ['Esc', 'Close a menu or dialog'], ['Double-click a file (SFTP)', 'Run its default action (see File types)'], ['Right-click', 'Context menu on collections, requests and files']];
+const SHORTCUTS = [['Ctrl/⌘ + Enter', 'Send the request'], ['Ctrl/⌘ + S', 'Save the request to a collection'], ['Ctrl/⌘ + T', 'New request tab'], ['Middle-click a tab', 'Close the tab'], ['Drag a tab', 'Reorder tabs'], ['Ctrl/⌘ + F', 'Find in the response (uses the selected text)'], ['Ctrl/⌘ + A', 'Select the whole response'], ['Middle-click a route tab (Mocks)', 'Close the tab'], ['Esc', 'Close a menu or dialog'], ['Double-click a file (SFTP)', 'Run its default action (see File types)'], ['Right-click', 'Context menu on collections, requests and files']];
 const Shortcuts = () => (<table className="kv" style={{ maxWidth: 560 }}><tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td style={{ width: 230 }}><code className="mono">{k}</code></td><td>{d}</td></tr>)}</tbody></table>);
 const REPO_URL = 'https://github.com/infrahomeserver-max/postern/releases/latest/download';
 export const INSTALL_CMDS = {
@@ -239,20 +239,6 @@ export default function Settings({ user }) {
   useEffect(() => { const h = (e) => setTab(e.detail); addEventListener('postern:settings-tab', h); return () => removeEventListener('postern:settings-tab', h); }, []);
   const [pw, setPw] = useState({ current: '', next: '' }); const [busy, setBusy] = useState(false);
 
-  const [bk, setBk] = useState(() => PARTS.map((p) => p.id)); // what to include in a backup
-  const toggleBk = (id) => setBk((x) => (x.includes(id) ? x.filter((i) => i !== id) : [...x, id]));
-  const backup = async () => {
-    try { const b = await downloadBackup(bk); toast(`Backup downloaded: ${countText(b)}. Secrets are not included.`, 'success'); } catch (e) { toast(e.message, 'error'); }
-  };
-  const restore = async () => {
-    try {
-      const b = await readBackupFile(); if (!b) return;
-      if (b.devhub !== 'backup') throw new Error('Not a Postern backup file');
-      if (!(await dlg.confirm('Restore this backup?', `The file holds ${countText(b)}. Items with the same name or id are replaced; nothing else is deleted. Restored mocks start private.`))) return;
-      await applyBackup(b);
-      toast(`Restored ${countText(b)}. Reload to see them.`, 'success');
-    } catch (e) { toast(e.message, 'error'); }
-  };
   const changePw = async (e) => {
     e.preventDefault(); setBusy(true);
     try { await api('/auth/password', { method: 'POST', body: pw }); setPw({ current: '', next: '' }); toast('Password updated', 'success'); }
@@ -279,11 +265,7 @@ export default function Settings({ user }) {
         <Card icon="file" title="Double-click action in Transfer"><FileTypes /></Card>
         </>)}
         {tab === 'backup' && (<>
-      <Card icon="save" title="Backup & restore">
-          <p className="muted" style={{ marginTop: 0 }}>One JSON file with what you choose below. Saved passwords, private keys and mock access keys are <b>never</b> written to it, and restored mocks start private.</p>
-          <div className="col" style={{ gap: 6, margin: '10px 0 14px' }}>{PARTS.map((p) => <Toggle key={p.id} label={p.label} hint={p.hint} checked={bk.includes(p.id)} onChange={() => toggleBk(p.id)} />)}</div>
-          <div className="row"><button className="btn primary" onClick={backup} disabled={!bk.length}><Icon n="download" s={14} />Download backup</button><button className="btn" onClick={restore}><Icon n="upload" s={14} />Restore from file</button></div>
-        </Card>
+        <Backups dlg={dlg} toast={toast} />
         <Card icon="link" title="Use with other tools">
           <p className="muted" style={{ marginTop: 0 }}>The backup is Postern's own format, for moving everything between Postern installs. For other tools use standard files:</p>
           <ul className="muted" style={{ margin: '0 0 0 18px', padding: 0, lineHeight: 1.7 }}>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { boxOf, uiZoom } from './ui.jsx';
 import { TOUR, WALKTHROUGHS } from './guide/content.js';
 import { loadUi, setUi } from './prefs.js';
 
@@ -28,7 +29,7 @@ export default function Coach({ ready, go, openNet }) {
     setRect(null); let el = null;
     const tp = setTimeout(() => window.dispatchEvent(new CustomEvent('postern:open-pop', { detail: step.open || 'close' })), step.go ? 250 : 0); // steps can open a drop-down panel (open: name); others close it
     const tick = () => { const f = step.target ? find(step.target) : null;
-      if (f) { if (f !== el) { el = f; f.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } const b = f.getBoundingClientRect(); const n = { x: b.left, y: b.top, w: b.width, h: b.height }; setRect((p) => (same(p, n) ? p : n)); }
+      if (f) { if (f !== el) { el = f; f.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } const b = boxOf(f); const n = { x: b.left, y: b.top, w: b.width, h: b.height }; setRect((p) => (same(p, n) ? p : n)); }
       else { el = null; setRect((p) => (p ? null : p)); } };
     const t0 = setTimeout(tick, 60); const iv = setInterval(tick, 150);
     return () => { clearTimeout(t0); clearTimeout(tp); clearInterval(iv); };
@@ -41,7 +42,7 @@ export default function Coach({ ready, go, openNet }) {
   }, [step]);
   if (!run || !step) return null;
   const last = run.i === run.steps.length - 1;
-  const vw = window.innerWidth, vh = window.innerHeight, W = 340, H = 250;
+  const vw = window.innerWidth / uiZoom(), vh = window.innerHeight / uiZoom(), W = 340, H = 250;
   // The card never travels with the spotlight: it sits in a bottom corner and only switches sides when the ringed control is under it.
   const hit = (l) => rect && rect.x < l + W + 12 && rect.x + rect.w > l - 12 && rect.y + rect.h > vh - H - 40;
   const centre = !rect && !step.target;

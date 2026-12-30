@@ -1,49 +1,34 @@
-/* Backup and restore of everything you saved: requests (collections), environments, Transfer sites and mocks.
-   One JSON file in Postern's own format. Secrets stay out: saved SFTP passwords/keys and mock access keys are never written,
-   and restored mocks start private (sharing is switched on again by you). */
+/* Backup file: requests, environments, transfer sites, mocks and settings in one JSON file. The server builds and reads it (server/backups.js):
+   without a password every secret is left out; with one, everything is in it and the whole file is encrypted. */
 import { api, download, pickFile } from './api.js';
 
 export const PARTS = [
   { id: 'collections', label: 'Requests', hint: 'collections and their requests' },
-  { id: 'environments', label: 'Environments', hint: 'variables such as server address or token' },
-  { id: 'sites', label: 'Transfer sites', hint: 'SFTP servers (no passwords or keys)' },
-  { id: 'mocks', label: 'Mocks', hint: 'routes, examples and rules (no access keys, sharing off)' },
+  { id: 'environments', label: 'Environments', hint: 'variables such as a server address' },
+  { id: 'sites', label: 'Transfer sites', hint: 'saved servers' },
+  { id: 'mocks', label: 'Mocks', hint: 'routes, examples and rules; sharing is off after a restore' },
+  { id: 'settings', label: 'Settings', hint: 'look, request and network settings, global variables' },
 ];
-
-const strip = ({ _updated, ...x }) => x;
-const cleanSite = ({ hasPassword, hasKey, hasPassphrase, _updated, hostKey, ...s }) => s;
-const cleanMock = ({ _updated, keys, key, requireKey, ...m }) => ({ ...m, reach: 'me', shared: false });
-
-/** Build the backup object for the chosen parts (default: all). */
-export async function buildBackup(parts = PARTS.map((p) => p.id)) {
-  const want = new Set(parts);
-  const [collections, environments, sites, mocks] = await Promise.all([
-    want.has('collections') ? api('/docs/collection') : [], want.has('environments') ? api('/docs/environment') : [],
-    want.has('sites') ? api('/sites') : [], want.has('mocks') ? api('/docs/mock') : []]);
-  const out = { devhub: 'backup', version: 2, app: 'Postern', exported: new Date().toISOString() };
-  if (want.has('collections')) out.collections = collections.map(strip);
-  if (want.has('environments')) out.environments = environments.map(strip);
-  if (want.has('sites')) out.sites = sites.map(cleanSite);
-  if (want.has('mocks')) out.mocks = mocks.map(strip).map(cleanMock);
-  return out;
+const PREFS = ['dh.ui', 'dh.appearance', 'dh.theme', 'dh.mockRegion', 'dh.mockTree', 'dh.siteTree', 'dh.globals', 'dh.txView', 'dh.txHidden'];
+const readPrefs = () => { const o = {}; for (const k of PREFS) { try { const v = localStorage.getItem(k); if (v !== null) o[k] = v; } catch { /* private mode */ } } return o; };
+const MARK = '__secret_removed__';
+function writePrefs(p) {
+  for (const [k, v] of Object.entries(p || {})) {
+    if (!PREFS.includes(k) || typeof v !== 'string') continue;
+    try {
+      if (k === 'dh.globals') { const now = JSON.parse(localStorage.getItem(k) || '{}'); const next = JSON.parse(v); for (const g of Object.keys(next)) if (next[g] === MARK) next[g] = now[g] ?? ''; localStorage.setItem(k, JSON.stringify({ ...now, ...next })); } else localStorage.setItem(k, v);
+    } catch { /* leave that one as it is */ }
+  }
 }
-export async function downloadBackup(parts) {
-  const b = await buildBackup(parts);
-  download(`postern-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(b, null, 2));
-  return b;
+export async function downloadBackup(parts, password) {
+  const b = await api('/backup/export', { method: 'POST', body: { parts, password, prefs: readPrefs() } });
+  download(`postern-backup-${new Date().toISOString().slice(0, 10)}${b.locked ? '-locked' : ''}.json`, b.locked ? JSON.stringify(b) : JSON.stringify(b, null, 2));
+  return { counts: b.locked ? b.counts : countsOf(b) };
 }
-export const countsOf = (b) => PARTS.map((p) => ({ ...p, n: Array.isArray(b?.[p.id]) ? b[p.id].length : 0 })).filter((p) => p.n);
+export const countsOf = (b) => Object.fromEntries(PARTS.map((p) => [p.id, Array.isArray(b?.[p.id]) ? b[p.id].length : 0]));
 const ONE = { collections: 'request collection', environments: 'environment', sites: 'transfer site', mocks: 'mock' };
-export const countText = (b) => countsOf(b).map((p) => `${p.n} ${ONE[p.id]}${p.n === 1 ? '' : 's'}`).join(', ') || 'nothing';
-
-/** Put a backup's contents back. Items with the same id are replaced. */
-export async function applyBackup(b, parts) {
-  const want = new Set(parts || PARTS.map((p) => p.id));
-  if (!b || b.devhub !== 'backup') throw new Error('Not a Postern backup file');
-  const post = (path, items) => items?.length ? api(path, { method: 'POST', body: { items } }) : null;
-  if (want.has('collections')) await post('/docs/collection/bulk', b.collections);
-  if (want.has('environments')) await post('/docs/environment/bulk', b.environments);
-  if (want.has('sites')) await post('/sites/bulk', b.sites);
-  if (want.has('mocks')) await post('/docs/mock/bulk', (b.mocks || []).map(cleanMock));
-}
-export async function readBackupFile() { const f = await pickFile('.json'); if (!f) return null; try { return JSON.parse(await f.text()); } catch { throw new Error('That file is not valid JSON'); } }
+/** "2 mocks, 1 environment" from { counts } */
+export const countText = (b) => { const c = b?.counts || countsOf(b); return [...Object.keys(ONE).filter((k) => c[k]).map((k) => `${c[k]} ${ONE[k]}${c[k] === 1 ? '' : 's'}`), ...(c.settings ? ['settings'] : [])].join(', ') || 'nothing'; };
+export const previewBackup = (file, password) => api('/backup/import', { method: 'POST', body: { file, password, preview: true } });
+export async function applyBackup(file, password) { const r = await api('/backup/import', { method: 'POST', body: { file, password } }); writePrefs(r.prefs); return { ...r, prefs: Object.keys(r.prefs || {}).length > 0 }; }
+export async function readBackupFile() { const f = await pickFile('.json'); if (!f) return null; let b; try { b = JSON.parse(await f.text()); } catch { throw new Error('That file is not valid JSON'); } if (b?.devhub !== 'backup') throw new Error('Not a Postern backup file'); return b; }

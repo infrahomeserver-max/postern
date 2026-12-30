@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.42
+
+- **Mocks**: routes open in tabs, so several can stay open at once. Middle-click or × closes a tab, dragging reorders, right-click closes others or all. Your place in each route is kept, and the tabs are remembered after a restart.
+- **Backups**: a backup file no longer contains passwords, keys, tokens or secret variables, unless you choose to include them. Then the whole file is encrypted with a password you type. Settings and global variables are part of a backup now, and restoring a file without secrets keeps the ones saved on this computer. **Files made with older versions can hold tokens in plain text: delete them or keep them private.**
+- **Backups**: Postern makes an encrypted copy of everything once a day and keeps the last 7 (Settings → Backup & restore). Each account can go back to its own items in any copy.
+- **Data safety**: one damaged item no longer hides the others or stops Postern from starting. It is reported and can be brought back from a copy. A damaged database is replaced by the newest good copy, and a missing or empty key file never leads to a new key while there is data.
+- **Transfer**: a file that is replaced stays complete until the new one has arrived in full, on the server and on this computer. A server that stops answering ends the transfer after 90 seconds instead of blocking the queue. Many small files are far quicker.
+- **Shared servers**: password guesses sent at the same moment are now counted, a forged address header no longer resets the limit (`DEVHUB_TRUST_PROXY` is the number of proxies in front of Postern, normally 1), and only the owner of a mock can read its request log.
+- **Settings**: number boxes keep what you type; a value outside the limits is not used and the limits are shown. Clicking a label ticks its box.
+- **Mocks**: up to 10,000 records per call (was 1,000) and answers up to 50 MB (was cut off at 5 MB). An answer that would be larger says so instead of arriving broken.
+- **Responses**: the line under a cut-off response says how many records are shown, for example "388 of 500 records shown".
+- **Look**: menus and tooltips open in the right place at every zoom level, the Response viewer limit box shows its whole text, and the route line fits a small window.
+
+
 ## 0.2.41
 
 - **Mocks**: right-click (or the ⋯ button) on a route in the left panel gives *Rebuild body from a sample…*, *Duplicate route*, *Rename route* and *Delete route*. Mocks and folders also open their menu on right-click.

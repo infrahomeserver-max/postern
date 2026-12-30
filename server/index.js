@@ -13,11 +13,13 @@ import { sftpRouter, sitesRouter, localRouter } from './sftp.js';
 import { mockRouter, mockApi, rebuildIndex } from './mock.js';
 import { publicApi, usageApi, startPublic, stopPublic } from './publicsrv.js';
 import * as usage from './usage.js';
+import { backupRouter, scheduleCopies } from './backups.js';
 import { workdayRouter } from './samples/workday.js';
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', process.env.DEVHUB_TRUST_PROXY === '1');
+// The number of reverse proxies in front of Postern (normally 1). Only the address the nearest proxies added is believed; anything a caller puts in X-Forwarded-For is ignored.
+const hops = Math.trunc(Number(process.env.DEVHUB_TRUST_PROXY)); app.set('trust proxy', hops >= 1 && hops <= 5 ? hops : false);
 
 // Desktop-app hardening: only the app window (which holds a random per-launch token) may use the UI/API, and the
 // Host header must be loopback (blocks DNS-rebinding). Mocks, sample ERP and /api/ping stay open for test clients.
@@ -56,6 +58,7 @@ const api = express.Router();
 let lastPing = Date.now();
 api.get('/ping', (_req, res) => { lastPing = Date.now(); res.set('Cache-Control', 'no-store').json({ app: 'postern' }); });
 api.use(csrfGuard);
+api.use('/backup', requireAuth, backupRouter);   // before the 25 MB parser: a backup file can be larger
 // Raw streaming upload must bypass the JSON parser.
 api.use(express.json({ limit: '25mb' }));
 api.use('/auth', authRouter);
@@ -91,7 +94,7 @@ app.use((err, req, res, _next) => {
   res.status(status).json({ error: status === 500 ? 'Internal server error' : err.message, code: err.code });
 });
 
-rebuildIndex();
+rebuildIndex(); scheduleCopies();
 const host = process.env.HOST || '127.0.0.1';
 const server = app.listen(PORT, host, () => console.log(`Postern listening on http://${host}:${server.address().port}`));
 const shutdown = () => { try { usage.flush(); } catch { /* ignore */ } stopPublic().catch(() => {}); server.close(() => process.exit(0)); server.closeAllConnections?.(); setTimeout(() => process.exit(0), 1500).unref(); };

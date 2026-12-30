@@ -38,11 +38,13 @@ export function csrfGuard(req, _res, next) {
 }
 
 const attempts = new Map(); // ip|user -> {n, until}
+/** Counts the attempt before the password is checked, so many guesses sent at the same moment cannot slip through together. A correct password clears it. */
 function throttle(key) {
-  const a = attempts.get(key);
-  if (a && a.n >= 5 && a.until > Date.now()) throw httpError(429, 'Too many failed attempts. Try again in a few minutes.');
+  const now = Date.now(); const a = attempts.get(key); const n = a && a.until > now ? a.n : 0;
+  if (n >= 5) throw httpError(429, 'Too many failed attempts. Try again in a few minutes.');
+  attempts.set(key, { n: n + 1, until: now + 10 * 60 * 1000 });
+  if (attempts.size > 10000) for (const [k, v] of attempts) if (v.until <= now) attempts.delete(k);
 }
-const fail = (key) => { const a = attempts.get(key); const n = (a && a.until > Date.now() ? a.n : 0) + 1; attempts.set(key, { n, until: Date.now() + 10 * 60 * 1000 }); };
 
 const validName = (s) => typeof s === 'string' && /^[a-zA-Z0-9_.-]{3,32}$/.test(s);
 
@@ -67,12 +69,12 @@ authRouter.post('/register', async (req, res) => {
 
 authRouter.post('/login', async (req, res) => {
   const { username, password } = req.body || {};
-  const key = req.ip + '|' + String(username).toLowerCase();
+  const key = req.ip + '|' + String(username).toLowerCase().slice(0, 64);
   throttle(key);
   const row = typeof username === 'string' ? db.prepare('SELECT * FROM users WHERE username=?').get(username) : null;
   // always run a hash to keep timing similar for unknown users
   const ok = row ? await checkPassword(String(password), row.salt, row.hash) : (await hashPassword(String(password)), false);
-  if (!ok) { fail(key); throw httpError(401, 'Invalid username or password'); }
+  if (!ok) { throw httpError(401, 'Invalid username or password'); }
   attempts.delete(key);
   issue(res, { id: Number(row.id), username: row.username });
   res.json({ user: { username: row.username } });

@@ -5,7 +5,7 @@ import { fmtBytes, download } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { prettyXml } from './xml.js';
 import CodeView from './CodeView.jsx';
-import { jsonPath, xmlPath, tableOf } from './filterlib.js';
+import { jsonPath, xmlPath, tableOf, countRecords } from './filterlib.js';
 
 
 const cellText = (v) => (v === null ? 'null' : typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -48,6 +48,7 @@ function BodyView({ resp }) {
   const bigRaw = mode === 'pretty' && isJson && (resp.bodyText || '').length >= PRETTY_LIMIT && !forcePretty;
   const cut = !full && shown.length > SHOW_LIMIT;
   const text = cut ? shown.slice(0, SHOW_LIMIT) : shown;
+  const recs = useMemo(() => (cut ? countRecords(shown, SHOW_LIMIT, isXml ? 'xml' : isJson ? 'json' : '') : null), [cut, shown, SHOW_LIMIT, isXml, isJson]);
   const [cmd, setCmd] = useState({ n: 0, type: '' }); const send = (type) => setCmd((c) => ({ n: c.n + 1, type }));
   const foldable = mode === 'pretty' && (isJson || isXml) && text.length < PRETTY_LIMIT;
   const copy = () => copyWithToast(resp.bodyText || '', toast);
@@ -80,7 +81,7 @@ function BodyView({ resp }) {
         : mode === 'table' && tableRows ? <TableView rows={tableRows} all={allRows} onAll={() => setAllRows(true)} />
         : mode === 'preview' ? <iframe title="preview" sandbox="" srcDoc={resp.bodyText} style={{ flex: 1, border: 0, background: '#fff' }} />
         : <><CodeView text={text} kind={isJson ? 'json' : isXml ? 'xml' : 'text'} fold={foldable} cmd={cmd} wrap={wrap} />
-          {cut && <div className="row" style={{ padding: 8, borderTop: '1px solid var(--line)' }}><span className="muted">Showing the first {fmtBytes(SHOW_LIMIT)} of {fmtBytes(shown.length)} ({Math.round(SHOW_LIMIT / shown.length * 100)}%). Counts and Find cover only this part. The limit is in Settings → Requests &amp; history.</span><button className="btn sm" onClick={() => setFull(true)}>Show all</button></div>}</>}
+          {cut && <div className="row" style={{ padding: 8, borderTop: '1px solid var(--line)' }}><span className="muted">{recs ? <b data-testid="rec-count">{recs.shown.toLocaleString('en-US')} of {recs.total.toLocaleString('en-US')} records shown</b> : 'Only part is shown'} ({fmtBytes(SHOW_LIMIT)} of {fmtBytes(shown.length)}). Find covers only this part. The limit is in Settings → Requests &amp; history.</span><button className="btn sm" onClick={() => setFull(true)}>Show all</button></div>}</>}
     </div>
   );
 }

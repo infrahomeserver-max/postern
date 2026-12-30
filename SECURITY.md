@@ -16,6 +16,7 @@ Only the latest release receives security fixes. Dependency alerts are handled t
 - Desktop mode (`postern`) listens on **127.0.0.1 only**, on a free port chosen at launch, and exits when the window closes.
 - Accounts use scrypt-hashed passwords and HttpOnly, SameSite cookie sessions with a CSRF header on every write.
 - Saved SFTP/API secrets are encrypted at rest (AES-256-GCM); `DEVHUB_MASTER_KEY` can supply the key.
+- Backup files leave secrets out, or are encrypted as a whole with your password (scrypt, AES-256-GCM). A secret typed inside a request body, script, example or mock answer cannot be recognised. Daily copies in `backups/` are encrypted like the database and sit next to a copy of `master.key`.
 - Outgoing requests can be restricted from private networks (`DEVHUB_BLOCK_PRIVATE=1`).
 - The UI loads no external resources and Postern sends no telemetry.
 - **Mock servers** answer without sign-in at an unguessable URL (`/mock/<random id>`), rate-limited per mock, with an optional access key. Treat a mock URL like a link anyone can open. The anonymised-sample generator runs in the browser and never uploads the sample.

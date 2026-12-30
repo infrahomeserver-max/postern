@@ -78,6 +78,7 @@ export function checkMockDoc(data, uid, id, { onConflict = 'fail' } = {}) {
    A route's own status/headers/body is its default answer ("Data"). Extra scenarios (No data, 429, 500, ...) can be chosen
    per call, by a condition on the request, or as the route's active scenario. Paging repeats {{#each records}}...{{/each}}. */
 const WHEN_SRC = ['query', 'header', 'body', 'xml', 'param'], WHEN_OP = ['equals', 'not', 'contains', 'exists', 'missing'];
+export const PAGE_MAX = 10000, OUT_MAX = 50_000_000;   // records per call, and characters per answer
 const clampInt = (v, lo, hi, d) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 /* ---- field rules (0.2.21): what the sample's fields should look like; checked in the web app, kept with the route ---- */
 const RULE_TYPES = ['text', 'integer', 'decimal', 'boolean', 'date', 'datetime'];
@@ -93,6 +94,7 @@ function cleanSchema(s) {
     })).filter((f) => f.path),
   };
 }
+const bodyOf = (b, name) => { const t = String(b ?? ''); if (t.length > 5_000_000) throw httpError(400, `The body of the example “${name}” is larger than 5 MB`); return t; };   // refused, never cut
 function cleanRoute(rt) {
   if (!rt || typeof rt !== 'object') return rt;
   const out = { ...rt };
@@ -105,7 +107,7 @@ function cleanRoute(rt) {
       const when = Array.isArray(sc.when) ? sc.when.slice(0, 8).filter((c) => c && WHEN_SRC.includes(c.src) && WHEN_OP.includes(c.op) && String(c.name || '').trim())
         .map((c) => ({ src: c.src, name: String(c.name).trim().slice(0, 80), op: c.op, value: String(c.value ?? '').slice(0, 200) })) : [];
       return { id: String(sc.id || name).slice(0, 40), name, status: clampInt(sc.status, 100, 599, 200), headers: Array.isArray(sc.headers) ? sc.headers.slice(0, 30) : [],
-        body: String(sc.body ?? '').slice(0, 5_000_000), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when };
+        body: bodyOf(sc.body, name), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when };
     });
   }
   if (rt.schema !== undefined) { const sc = cleanSchema(rt.schema); if (sc) out.schema = sc; else delete out.schema; }
@@ -113,7 +115,7 @@ function cleanRoute(rt) {
   if (rt.repeatable !== undefined) out.repeatable = rt.repeatable === true;
   if (rt.activeScenario !== undefined) out.activeScenario = String(rt.activeScenario || '').slice(0, 60);
   if (rt.paging !== undefined && rt.paging !== null) {
-    const g = rt.paging; out.paging = { enabled: g.enabled === true, style: g.style === 'page' ? 'page' : 'offset', total: clampInt(g.total, 0, 100000, 100), size: clampInt(g.size, 1, 1000, 100) };
+    const g = rt.paging; out.paging = { enabled: g.enabled === true, style: g.style === 'page' ? 'page' : 'offset', total: clampInt(g.total, 0, 100000, 100), size: clampInt(g.size, 1, PAGE_MAX, 100) };
   }
   return out;
 }
@@ -145,7 +147,7 @@ function pickScenario(rt, req, ctx, rawBody) {
 function pageOf(rt, req) {
   const g = rt.paging; if (!g?.enabled) return null;
   const q = req.query || {}; const num = (...ks) => { for (const k of ks) { const n = Math.trunc(Number(Array.isArray(q[k]) ? q[k][0] : q[k])); if (q[k] !== undefined && Number.isFinite(n) && n >= 0) return n; } return null; };
-  const size = Math.min(1000, Math.max(1, num('limit', 'pageSize', 'page_size', 'per_page', 'count', '$top') ?? g.size));
+  const size = Math.min(PAGE_MAX, Math.max(1, num('limit', 'pageSize', 'page_size', 'per_page', 'count', '$top') ?? g.size));
   const offset = g.style === 'page' ? Math.max(0, ((num('page', 'pageNumber') ?? 1) - 1)) * size : (num('offset', 'start', '$skip') ?? 0);
   const count = Math.max(0, Math.min(size, g.total - offset));
   return { offset, limit: size, total: g.total, count, number: Math.floor(offset / size) + 1, hasMore: offset + count < g.total, nextOffset: offset + count, pages: Math.ceil(g.total / size) };
@@ -230,6 +232,7 @@ function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodi
   return (mode === 'json' ? out.replace(/"\uE000"/g, 'null').replace(/([:[,]\s*)\uE000(?=\s*[,}\]])/g, '$1null') : out).replace(/\uE000/g, '');
 }
 /** Fills a body: {{#each records}}…{{/each}} is repeated for this page (its own random source per record, so a repeatable route gives the same record n every time), then the rest is rendered once. */
+const tooBig = () => Object.assign(new Error(`This answer would be larger than ${OUT_MAX / 1e6} MB. Ask for fewer records (limit), or lower Total records or Default page size of the route.`), { tooBig: true });
 function renderBody(tpl, ctx, mode, page, seedBase) {
   const chunks = [];
   const withRecords = String(tpl ?? '').replace(EACH, (all, inner, at, whole) => {
@@ -240,7 +243,7 @@ function renderBody(tpl, ctx, mode, page, seedBase) {
       let one = render(rec, { ...ctx, __n: n - 1, __rnd: seedBase ? seeded(`${seedBase}:${n}`) : cryptoRand }, mode);
       if (one.includes(DATE_STOP)) { out = out.replace(/,\s*$/, '\n').replace(/^\n$/, ''); break; }   // a no-repeat date rule ran out of dates: the list ends here
       if ((i === 0 ? lineBefore : out.endsWith('\n')) && one.startsWith('\n')) one = one.slice(1);   // the loop's own line breaks must not add an empty line between records
-      out += one;
+      out += one; if (out.length > OUT_MAX) throw tooBig();
     }
     if (whole[at + all.length] === '\n' && out.endsWith('\n')) out = out.slice(0, -1);
     chunks.push(out); return `\u0000${chunks.length - 1}\u0000`;
@@ -341,6 +344,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   let forced = null;   // a request that breaks a request filter (value not allowed, missing, not a date)
   if (route?.filters?.length) { const bad = checkFilters(route.filters, req.query); if (bad) { const sc = (route.scenarios || []).find((x) => sameCI(x.name, bad.otherwise)); if (sc) scenario = sc; else forced = { status: 400, headers: [{ key: 'Content-Type', value: 'application/json' }], body: JSON.stringify({ error: bad.message }), delay: 0 }; } }
   const resp = forced ? forced : scenario ? { ...route, ...scenario } : route || (unmatchedSoap ? { status: 500, headers: [{ key: 'Content-Type', value: soap.version === '1.2' ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8' }], body: soapFault(soap.version, `No mock operation matches ${soap.operation ? escXml(soap.operation) : 'this request'}`) } : mock.fallback || { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' });
+  if (page && Number(req.query?.limit) > PAGE_MAX) res.set('X-Mock-Note', `At most ${PAGE_MAX} records per call`);
   const status = clampStatus(req.query?.mockStatus ?? req.get('x-mock-status')) ?? Math.min(599, Math.max(100, Number(resp.status) || 200));
   const bodyText = resp.body ?? '';
   const seedBase = route?.repeatable === true ? `${mock.id}:${route.id}` : '';
@@ -358,9 +362,8 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   }
   const mode = /^\s*</.test(bodyText) ? 'xml' : /^\s*[{[]/.test(bodyText) ? 'json' : false;
   if (!hasCt) res.type(mode === 'json' ? 'application/json; charset=utf-8' : mode === 'xml' ? 'text/xml; charset=utf-8' : 'text/plain; charset=utf-8');
-  let out = renderBody(bodyText, ctx, mode, page, seedBase);
+  let out; try { out = renderBody(bodyText, ctx, mode, page, seedBase); if (out.length > OUT_MAX) throw tooBig(); } catch (e) { if (!e.tooBig) throw e; record(id, { t: t0, method: req.method, path: maskPath(sub), status: 500, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: {}, body: '', ip, caller: caller || null, error: e.message }); return res.status(500).type('json').send(JSON.stringify({ error: e.message })); }
   if (route?.filters?.length && !forced) out = applyFilters(out, route.filters, req.query, mode, `${mock.id}:${route.id}`);
-  out = out.slice(0, 5_000_000);
   res.status(status).send(req.method === 'HEAD' ? undefined : out);
   const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
 
@@ -375,7 +378,8 @@ mockRouter.all(['/:id', '/:id/*rest'], (req, res) => serveMock(req, res, { id: r
 
 /* ---------------- owner API (authenticated) ---------------- */
 export const mockApi = Router();
-const owned = (req) => { const m = docs.get(req.user.id, 'mock', req.params.id); if (!m) throw httpError(404, 'Mock not found'); return m; };
+// the log and the keys belong to the account that answers at this address, not to another account that saved an item with the same id
+const owned = (req) => { const m = docs.get(req.user.id, 'mock', req.params.id); if (!m || docs.getAny('mock', req.params.id)?.uid !== req.user.id) throw httpError(404, 'Mock not found'); return m; };
 mockApi.get('/:id/logs', (req, res) => { owned(req); res.json(logs.get(req.params.id) || []); });
 mockApi.delete('/:id/logs', (req, res) => { owned(req); logs.delete(req.params.id); res.json({ ok: true }); });
 mockApi.post('/:id/keys', (req, res) => {

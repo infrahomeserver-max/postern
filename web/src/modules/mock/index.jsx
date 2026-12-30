@@ -1,7 +1,7 @@
 import { MockNetBadge, useNet } from '../../net.jsx';
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import { api, useDocs, fmtBytes, download } from '../../api.js';
-import { Icon, Modal, useToast, Spinner, useSidePanel, SideResizer, SideRestore } from '../../ui.jsx';
+import { Icon, Modal, useToast, Spinner, useSidePanel, SideResizer, SideRestore, NumBox } from '../../ui.jsx';
 import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
@@ -10,6 +10,8 @@ import { Sharing, OnNetwork, reachOf, reachActive, sharedUrl } from './Sharing.j
 import { FORMATS } from './formats.js';
 import { anonymize } from './anonymize.js';
 import SampleStep from './SampleStep.jsx';
+import MockTabs from './MockTabs.jsx';
+import { loadTabs, saveTabs, openTab, closeTab, pruneTabs } from './tabs.js';
 import FieldRules from './FieldRules.jsx';
 import { Fold, BigText } from './ui.jsx';
 import MockTree from './Tree.jsx';
@@ -95,8 +97,11 @@ function RouteCopy({ route, mock, base, copy }) {
     <button role="menuitem" className="mi" data-testid="open-in-requests" onClick={open}><Icon n="send" s={13} /><span className="grow"><span style={{ display: 'block' }}>Open in Requests</span><span className="muted" style={{ fontSize: 11 }}>a new request tab, ready to send</span></span></button>
   </>;
 }
+const places = new Map();   // where you were in each open route (scroll position, chosen example), so switching tabs does not lose it
 function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, ask }) {
-  const scs = route.scenarios || []; const [view, setView] = useState('');
+  const scs = route.scenarios || []; const place = places.get(route.id) || {}; const [view, setView] = useState(place.view || ''); const pageRef = useRef(null);
+  useLayoutEffect(() => { if (pageRef.current && place.top) pageRef.current.scrollTop = place.top; }, []); // eslint-disable-line
+  useEffect(() => { places.set(route.id, { ...places.get(route.id), view }); }, [view, route.id]);
   const sc = scs.find((x) => x.id === view); const cur = sc || route;
   useEffect(() => { if (view && !scs.some((x) => x.id === view)) setView(''); }, [route.id, scs.length]); // eslint-disable-line
   const set = (p) => onChange({ ...route, ...p });
@@ -122,13 +127,13 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, a
   const when = sc?.when || [];
   const setWhen = (i, p) => setCur({ when: when.map((c, j) => (j === i ? { ...c, ...p } : c)) });
   return (
-    <div className="col" style={{ gap: 10, padding: 14, overflow: 'auto', flex: 1 }}>
+    <div className="col" ref={pageRef} onScroll={(e) => places.set(route.id, { ...places.get(route.id), top: e.currentTarget.scrollTop })} style={{ gap: 10, padding: 14, overflow: 'auto', flex: 1 }}>
       <input value={route.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="Name (optional): shown in the list on the left" aria-label="Route name" data-testid="route-name" style={{ fontWeight: 600 }} />
-      <div className="row"><select value={route.method} onChange={(e) => set({ method: e.target.value })} className={'m-' + route.method} style={{ fontWeight: 700, width: 100 }} aria-label="Route method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
+      <div className="row route-line"><select value={route.method} onChange={(e) => set({ method: e.target.value })} className={'m-' + route.method} style={{ fontWeight: 700, width: 100 }} aria-label="Route method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
         <input className="grow mono" value={route.path} onChange={(e) => set({ path: e.target.value })} placeholder="/users/:id   or   /files/*" aria-label="Route path" />
-        <label className="row" title="Status code"><span className="muted">Status</span><input type="number" min="100" max="599" value={cur.status} onChange={(e) => setCur({ status: +e.target.value })} style={{ width: 74 }} aria-label="Status" /></label>
-        <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><input type="number" min="0" max="10000" value={cur.delay || 0} onChange={(e) => setCur({ delay: +e.target.value })} style={{ width: 80 }} aria-label="Delay" /></label>
-        <button className="btn sm ghost" data-testid="route-delete" onClick={onDelete} title="Delete this route" aria-label="Delete route"><Icon n="trash" s={13} />Delete</button>
+        <label className="row" title="Status code"><span className="muted">Status</span><NumBox min={100} max={599} value={cur.status} onChange={(status) => setCur({ status })} style={{ width: 74 }} aria-label="Status" /></label>
+        <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><NumBox min={0} max={10000} empty={0} value={cur.delay || 0} onChange={(delay) => setCur({ delay })} style={{ width: 80 }} aria-label="Delay" /></label>
+        <button className="btn ghost" data-testid="route-delete" onClick={onDelete} title="Delete this route" aria-label="Delete route"><Icon n="trash" s={13} />Delete</button>
         <Pop name="route-copy" label="Copy" icon="copy" right tour="mock-copy" title="Copy the address of this route: full address, cURL, mock:// or open it in Requests"><RouteCopy route={route} mock={mock} base={base} copy={copy} /></Pop></div>
       <Fold id="examples" title="Example responses" hint={`${scs.length + 1} answer${scs.length ? "s" : ""} · the dot marks the one that answers calls`}>
       <div className="scn" data-tour="mock-scenarios" data-testid="scenarios">
@@ -190,8 +195,8 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, a
         {pg.enabled && <>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <label className="row" style={{ gap: 4 }}><span className="muted">Style</span><select value={pg.style} onChange={(e) => setPg({ style: e.target.value })} aria-label="Paging style"><option value="offset">Offset and limit</option><option value="page">Page number</option></select></label>
-            <label className="row" style={{ gap: 4 }}><span className="muted">Total records</span><input type="number" min="0" max="100000" value={pg.total} onChange={(e) => setPg({ total: +e.target.value })} style={{ width: 90 }} aria-label="Total records" /></label>
-            <label className="row" style={{ gap: 4 }}><span className="muted">Default page size</span><input type="number" min="1" max="1000" value={pg.size} onChange={(e) => setPg({ size: +e.target.value })} style={{ width: 80 }} aria-label="Default page size" /></label></div>
+            <label className="row" style={{ gap: 4 }}><span className="muted">Total records</span><NumBox min={0} max={100000} value={pg.total} onChange={(total) => setPg({ total })} style={{ width: 90 }} aria-label="Total records" /></label>
+            <label className="row" style={{ gap: 4 }}><span className="muted">Default page size</span><NumBox min={1} max={10000} value={pg.size} onChange={(size) => setPg({ size })} style={{ width: 80 }} aria-label="Default page size" /></label></div>
           <div className="muted" style={{ fontSize: 12 }}>Callers send <code>{pg.style === 'page' ? '?page=2&pageSize=100' : '?offset=100&limit=100'}</code>. In the body, wrap one record in <code>{'{{#each records}} … {{/each}}'}</code>; inside it <code>{'{{@n}}'}</code> is the record number. Also <code>{'{{page.total}} {{page.count}} {{page.hasMore}} {{page.number}} {{page.nextOffset}}'}</code>. Past the last record the scenario marked “Empty result” answers.</div>
           <div className="muted mono" style={{ fontSize: 12 }}>{[0, 1, 2, 3].map((i) => { const size = Math.max(1, pg.size); const off = pg.style === 'page' ? i * size : i * size; const n = Math.max(0, Math.min(size, pg.total - off)); return (pg.style === 'page' ? `?page=${i + 1}` : `?offset=${off}&limit=${size}`) + ' → ' + (n ? n + ' records' : 'empty'); }).join('   ·   ')}</div>
         </>}
@@ -295,7 +300,7 @@ function FromSample({ onClose, onCreate, mocks = [], preset, initial }) {
         <div className="row" style={{ marginBottom: 8 }}><button className="btn sm" onClick={async () => { const f = await pickFile('.json,.xml,.txt'); if (f) setText(await f.text()); }}>Choose a file…</button><span className="muted">or paste below</span></div>
         <BigText value={text} onChange={setText} minHeight={150} noFile label="Sample response" placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' style={{ height: 150 }} />
         {!rebuild && <><div className="row" style={{ flexWrap: 'wrap' }}><span className="muted" title="The mock answers this method + path">Route</span><select value={method} onChange={(e) => setMethod(e.target.value)} style={{ width: 96 }} aria-label="Method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
-          <input className="grow mono" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Route path" /><input type="number" value={status} onChange={(e) => setStatus(+e.target.value)} style={{ width: 70 }} aria-label="Status" title="HTTP status the mock returns (200 = OK, 201 = created, 404 = not found, 500 = server error)" /></div>
+          <input className="grow mono" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Route path" /><NumBox min={100} max={599} value={status} onChange={setStatus} style={{ width: 70 }} aria-label="Status" title="HTTP status the mock returns (200 = OK, 201 = created, 404 = not found, 500 = server error)" /></div>
         <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>The route is what a client calls (method + path); the number on the right is the HTTP status the mock replies with (200 = OK).</div></>}
         <div className="row" style={{ marginTop: 8, flexWrap: 'wrap', gap: 14 }} data-testid="smp-target">
           {preset?.routeId && <label className="row"><input type="radio" data-testid="smp-rebuild" checked={target === 'rebuild'} onChange={() => setTarget('rebuild')} />Replace the body of this route <span className="muted">(name, path, status and examples stay)</span></label>}
@@ -398,7 +403,19 @@ export default function MockModule({ active }) {
   // No mock is opened by itself: the Mocks button lands on the overview (sel null); a mock that was deleted sends you back to it.
   useEffect(() => { if (sel && sel !== '__samples' && sel !== '__network' && mocks.items && !mocks.items.some((m) => m.id === sel)) setSel(null); }, [mocks.items, sel]);
   const wantRoute = useRef(null);
-  useEffect(() => { setRsel(wantRoute.current || mock?.routes?.[0]?.id || null); wantRoute.current = null; }, [sel]); // eslint-disable-line
+  const [tabs, setTabsRaw] = useState(loadTabs); const setTabs = (f) => setTabsRaw((p) => { const n = typeof f === 'function' ? f(p) : f; if (n !== p) saveTabs(n); return n; });
+  const lastOf = useRef({}); const shownSel = useRef(undefined);   // the route each mock was last left on
+  useEffect(() => {
+    const has = (id) => (mock?.routes || []).some((r) => r.id === id);
+    if (shownSel.current !== sel) { shownSel.current = sel; const w = wantRoute.current; wantRoute.current = null; setRsel(w || (has(lastOf.current[sel]) ? lastOf.current[sel] : mock?.routes?.[0]?.id) || null); return; }
+    if (mock && rsel && has(rsel)) { lastOf.current[sel] = rsel; setTabs((p) => openTab(p, { m: sel, r: rsel })); return; }
+    if (mock && rsel) { // the open route was deleted or moved away: show the tab next to it, else another route of this mock
+      const gone = { m: sel, r: rsel }; const isGone = (t) => t.m === sel && t.r === rsel;
+      const near = tabs.filter((t) => isGone(t) || pruneTabs([t], mocks.items).length); const next = near.some(isGone) ? closeTab(near, gone, gone).next : null;
+      if (next) openRoute(next.m, next.r); else setRsel(mock.routes?.[0]?.id || null);
+    }
+  }, [sel, rsel, mock]); // eslint-disable-line
+  useEffect(() => { if (mocks.items) setTabs((p) => pruneTabs(p, mocks.items)); }, [mocks.items]); // eslint-disable-line
   const save = (m) => mocks.save(m);
   const uniqueName = (base) => { const have = new Set((mocks.items || []).map((x) => (x.name || '').toLowerCase())); if (!have.has(String(base).toLowerCase())) return base; let n = 2; while (have.has((base + ' ' + n).toLowerCase())) n++; return base + ' ' + n; };
   const [smpPreset, setSmpPreset] = useState({ target: 'new' });   // what the sample dialog starts on: new mock (from + or a folder), add to a mock, or replace a route's body. The dialog always offers all of them
@@ -455,16 +472,17 @@ export default function MockModule({ active }) {
         <SideResizer p={panel} />
       </>}
       <div className="col grow" style={{ minWidth: 0 }}>
+      <MockTabs tabs={tabs} setTabs={setTabs} mocks={mocks.items || []} sel={sel} rsel={rsel} saveState={mocks.saveState} onOpen={openRoute} onNone={() => openMock(null)} />
       {sel === '__samples' ? <Samples onClose={() => openMock(null)} /> : sel === '__network' ? <OnNetwork toast={toast} onClose={() => openMock(null)} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
-        <div className="col grow" style={{ minWidth: 0 }}>
+        <div className="col grow mock-page" style={{ minWidth: 0 }}>
           <div className="row mock-head" data-testid="mock-head" style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn sm ghost" data-testid="page-close" onClick={() => openMock(null)} title="Back to the overview of all mock servers" aria-label="Back to overview"><Icon n="chevl" s={13} />Overview</button>
-            <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, width: 190 }} aria-label="Mock name" />
+            <input value={mock.name} onChange={(e) => save({ ...mock, name: e.target.value })} style={{ fontWeight: 650, fontSize: 14, flex: '0 1 190px', minWidth: 110 }} aria-label="Mock name" />
             <SaveInd st={mocks.saveState} />
             <span className={'reach-pill ' + (mock.enabled !== false ? 'on' : 'paused')} data-testid="run-pill" title={mock.enabled !== false ? 'Answering calls' : 'Paused: untick Enabled in Settings to resume'}>{mock.enabled !== false ? 'Running' : 'Paused'}</span>
             <ReachPill mock={mock} />
-            <span className="muted" style={{ fontSize: 12 }} title="The address a client calls">Mock URL</span>
-            <code className="mono grow ellipsis" data-testid="mock-url" role="button" tabIndex={0} onClick={() => copy(shared || url, 'Mock URL copied')} onKeyDown={(e) => { if (e.key === 'Enter') copy(shared || url, 'Mock URL copied'); }} style={{ fontSize: 12.5, minWidth: 140, cursor: 'copy' }} title="Click to copy the base address. A client adds a route path to the end: use Copy on a route for the full address, a cURL command or the mock:// address.">{shared || url}</code>
+            <span className="muted url-label" style={{ fontSize: 12 }} title="The address a client calls">Mock URL</span>
+            <code className="mono grow ellipsis" data-testid="mock-url" role="button" tabIndex={0} onClick={() => copy(shared || url, 'Mock URL copied')} onKeyDown={(e) => { if (e.key === 'Enter') copy(shared || url, 'Mock URL copied'); }} style={{ fontSize: 12.5, flex: '1 1 120px', minWidth: 120, cursor: 'copy' }} title="Click to copy the base address. A client adds a route path to the end: use Copy on a route for the full address, a cURL command or the mock:// address.">{shared || url}</code>
             {ordered.some(r => r.soapOperation || r.soapAction) && <span className="chip" style={{ background: 'rgba(167,139,250,.16)', color: '#a78bfa' }} title="POST SOAP requests to the Mock URL itself">SOAP endpoint</span>}
             {shared && <button className="btn sm ghost" data-testid="copy-local" onClick={() => copy(url, 'Local address copied')} title={'Only works on this computer: ' + url}>Local</button>}
             <Pop name="mock-sharing" label="Share" icon="globe" tour="mock-sharing" keepOpen right panel><Sharing mock={mock} mocks={mocks} toast={toast} dlg={dlg} /></Pop>
@@ -474,11 +492,11 @@ export default function MockModule({ active }) {
               <div className="mpop-sep" />
               <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={async () => { if (await dlg.confirm('Delete mock server?', `“${mock.name}” and its URL will stop working.`)) { await mocks.remove(mock.id); setSel(null); } }}><Icon n="trash" s={13} />Delete this mock</button>
             </Pop>
-            <button className="btn sm" data-testid="logs-btn" onClick={() => { setSplit(35); try { localStorage.setItem('dh.fold.log', '1'); } catch { /* ignore */ } setLogOpen(true); try { localStorage.setItem('mockSplit', '35'); } catch { /* ignore */ } }} title="Show the request log larger">Logs</button>
+            <button className="btn" data-testid="logs-btn" onClick={() => { setSplit(35); try { localStorage.setItem('dh.fold.log', '1'); } catch { /* ignore */ } setLogOpen(true); try { localStorage.setItem('mockSplit', '35'); } catch { /* ignore */ } }} title="Show the request log larger">Logs</button>
           </div>
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
             <div className="col grow" style={{ minWidth: 0 }} ref={rightBox}>
-              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={async () => { if (await dlg.confirm('Delete this route?', `${route.method} ${route.path} will stop answering.`, false)) { const rest = ordered.filter((x) => x.id !== route.id); save({ ...mock, routes: rest }); setRsel(rest[0]?.id || null); } }} mock={mock} base={shared || url} copy={copy} ask={dlg.confirm} onRebuild={() => actions.rebuildSample(mock.id, route.id)} /> : <div className="empty">Select a route to edit its response</div>}</div>
+              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={async () => { if (await dlg.confirm('Delete this route?', `${route.method} ${route.path} will stop answering.`, false)) { const rest = ordered.filter((x) => x.id !== route.id); save({ ...mock, routes: rest }); } }} mock={mock} base={shared || url} copy={copy} ask={dlg.confirm} onRebuild={() => actions.rebuildSample(mock.id, route.id)} /> : <div className="empty">Select a route to edit its response</div>}</div>
               <div className="resizer" onMouseDown={dragY} onDoubleClick={() => { setSplit(62); try { localStorage.removeItem('mockSplit'); } catch { /* ignore */ } }} role="separator" aria-orientation="horizontal" aria-label="Resize request log" title="Drag to resize, double-click to reset" />
               <div style={{ height: logOpen ? (100 - split) + '%' : 36, minHeight: 0 }} className="col"><Logs mock={mock} active={active} show={logOpen} onToggle={toggleLog} /></div>
             </div>

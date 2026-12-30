@@ -1,4 +1,4 @@
-import { useSidePanel, SideResizer, SideRestore } from '../../ui.jsx';
+import { useSidePanel, SideResizer, SideRestore, boxOf, uiZoom } from '../../ui.jsx';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, uid, download, pickFile } from '../../api.js';
 import { Icon, Modal, useToast, Spinner, PasswordInput } from '../../ui.jsx';
@@ -172,7 +172,7 @@ function SitesSidebar({ panel, sites, editing, setEditing, connect, busy, reload
             <div className={'tree-item mt-folder' + (over === n ? ' drop' : '')} onClick={() => flip(n)} onDragOver={(e) => { if ([...e.dataTransfer.types].includes(T_SITE)) { e.preventDefault(); setOver(n); } }} onDragLeave={() => setOver('')}
               onDrop={(e) => { e.preventDefault(); setOver(''); moveSite(e.dataTransfer.getData(T_SITE), n); }}>
               <span className="muted" style={{ width: 12 }}>{isOpen(n) ? '▾' : '▸'}</span><Icon n="folder" s={14} c="var(--accent2)" /><b className="grow ellipsis">{n}</b><span className="muted" style={{ fontSize: 10.5 }}>{shown.filter(s => s.folder === n).length}</span>
-              <button type="button" className="icon-btn tree-more" aria-label={'Menu for folder ' + n} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ n, x: r.left, y: r.bottom + 2 }); }}><Icon n="dots" s={14} /></button>
+              <button type="button" className="icon-btn tree-more" aria-label={'Menu for folder ' + n} onClick={(e) => { e.stopPropagation(); const r = boxOf(e.currentTarget); setMenu({ n, x: r.left, y: r.bottom + 2 }); }}><Icon n="dots" s={14} /></button>
             </div>
             {isOpen(n) && shown.filter(s => s.folder === n).map(s => row(s, true))}
             {isOpen(n) && !shown.some(s => s.folder === n) && <div className="muted" style={{ fontSize: 11.5, padding: '3px 22px' }}>Empty. Drag a site here.</div>}
@@ -182,7 +182,7 @@ function SitesSidebar({ panel, sites, editing, setEditing, connect, busy, reload
           {q && !shown.length && <div className="muted" style={{ padding: 10 }}>No match.</div>}
         </>}
       </div>
-      {menu && <div className="tree-menu" role="menu" style={{ left: Math.min(menu.x, innerWidth - 230), top: menu.y }}>
+      {menu && <div className="tree-menu" role="menu" style={{ left: Math.min(menu.x, innerWidth / uiZoom() - 230), top: menu.y }}>
         <button role="menuitem" className="mi" onClick={() => { const n = menu.n; setMenu(null); renameFolder(n); }}><Icon n="edit" s={13} />Rename folder…</button>
         <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={() => { const n = menu.n; setMenu(null); deleteFolder(n); }}><Icon n="trash" s={13} />Delete folder</button></div>}
       {dlg.el}
@@ -209,7 +209,7 @@ export default function Sftp({ active }) {
   const [quick, setQuick] = useState({ protocol: 'sftp', host: '', port: 22, username: '', password: '' }); const [saveQuick, setSaveQuick] = useState(false);
 
   const reload = useCallback(() => api('/sites').then(setSites), []);
-  useEffect(() => { reload().catch(() => setSites([])); api('/sftp/config').then(setCfg).catch(() => {}); }, [reload]);
+  useEffect(() => { reload().catch(() => setSites([])); api('/sftp/config').then(setCfg).catch(() => {}); const h = (e) => { if (e.detail === 'site') reload().catch(() => {}); }; addEventListener('postern:docs-changed', h); return () => removeEventListener('postern:docs-changed', h); }, [reload]);
 
   const connect = async (siteId, adhoc, retry = true) => {
     setBusy(true);

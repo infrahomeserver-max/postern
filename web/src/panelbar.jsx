@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Icon } from './ui.jsx';
+import { Icon, boxOf, uiZoom } from './ui.jsx';
 
 /** A small dropdown for the side panels: `items` = [{ label, icon, run, danger, disabled } | '-']. Opens under the button, closes on a click elsewhere or Escape. */
 export function PanelMenu({ icon, title, items, primary, testid, tour }) {
@@ -11,8 +11,8 @@ export function PanelMenu({ icon, title, items, primary, testid, tour }) {
   }, [at]);
   return (<>
     <button type="button" className={'icon-btn' + (primary ? ' pb-primary' : '')} title={title} aria-label={title} aria-haspopup="menu" aria-expanded={!!at} data-testid={testid} data-tour={tour}
-      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}><Icon n={icon} /></button>
-    {at && <div className="tree-menu" role="menu" style={{ left: Math.min(at.x, innerWidth - 240), top: at.y }}>
+      onClick={(e) => { const r = boxOf(e.currentTarget); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}><Icon n={icon} /></button>
+    {at && <div className="tree-menu" role="menu" style={{ left: Math.min(at.x, innerWidth / uiZoom() - 240), top: at.y }}>
       {items.map((it, i) => (it === '-' ? <div key={i} className="mpop-sep" /> : it.heading ? <div key={i} className="muted" style={{ fontSize: 11, padding: i ? '8px 10px 2px' : '4px 10px 2px' }}>{it.heading}</div> :
         <button key={i} role="menuitem" className="mi" disabled={it.disabled} style={it.danger ? { color: 'var(--err)' } : undefined} onClick={() => { setAt(null); it.run(); }}>{it.icon && <Icon n={it.icon} s={13} />}{it.label}</button>))}
     </div>}

@@ -4,6 +4,7 @@ import { dropNetCache } from './netconf.js';
 import { httpError } from './auth.js';
 import { checkMockDoc, refreshIndex } from './mock.js';
 import { docs as store } from './db.js';
+import crypto from 'node:crypto';
 
 const KINDS = new Set(['collection', 'environment', 'history', 'settings', 'mock']);
 const LIMITS = { history: 200 };
@@ -22,7 +23,7 @@ const SECRET_FIELDS = ['proxyPass', 'clientKeyPem', 'clientKeyPass']; // never s
 const maskSettings = (d) => { const o = { ...d }; for (const f of SECRET_FIELDS) if (o[f]) o[f] = '__keep__'; return o; };
 docsRouter.get('/:kind', (req, res) => {
   if (req.params.kind === 'settings') return res.json(docs.list(req.user.id, 'settings').map(maskSettings));
-  res.type('json').send(docs.listJson(req.user.id, req.params.kind, LIMITS[req.params.kind] || 5000));
+  res.type('json').send(docs.listJson(req.user.id, req.params.kind, LIMITS[req.params.kind]));
 });
 
 docsRouter.put('/:kind/:id', (req, res) => {
@@ -45,8 +46,10 @@ docsRouter.post('/:kind/bulk', (req, res) => {
   const items = req.body?.items;
   if (!Array.isArray(items) || items.length > 5000) throw httpError(400, 'items must be an array (max 5000)');
   const seenPaths = new Set();
-  docs.tx(() => items.forEach(({ _updated, ...it }) => {
-    if (!ID.test(String(it.id))) throw httpError(400, 'Bad id in bulk import');
+  docs.tx(() => items.forEach((x) => {
+    const { _updated, ...it } = x && typeof x === 'object' ? x : {};
+    if (!ID.test(String(it.id ?? ''))) throw httpError(400, 'Bad id in bulk import');
+    if (req.params.kind === 'mock') { const o = store.getAny('mock', it.id); if (!/^[\w-]{20,64}$/.test(it.id) || (o && o.uid !== req.user.id)) it.id = crypto.randomBytes(16).toString('base64url'); }   // never a guessable address, never someone else's
     docs.put(req.user.id, req.params.kind, it.id, req.params.kind === 'mock' ? dedupe(checkMockDoc(it, req.user.id, it.id, { onConflict: 'drop' }), seenPaths) : it);
   }));
   if (req.params.kind === 'mock') refreshIndex(req.user.id);

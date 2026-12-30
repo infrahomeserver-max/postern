@@ -13,6 +13,7 @@ import { httpError } from './auth.js';
 import { LOCAL_ROOT } from './config.js';
 import { createHash } from 'node:crypto';
 import { pipelinedDownload, pipelinedUpload } from './transfer.js';
+import { safePut, safeGet, watch } from './safeput.js';
 import { readXlsx } from './sheet.js';
 import { FtpAdapter, ftpFriendly } from './ftp.js';
 
@@ -61,6 +62,12 @@ function storeSite(uid, id, input, prev) {
   docs.put(uid, 'site', id, rec);
 }
 
+/** For backups. Passwords and keys are only included when the file is going to be locked. */
+export const exportSites = (uid, withSecrets) => docs.list(uid, 'site').map(({ _updated, secrets, sec, ...s }) => { let x = {}; if (withSecrets && secrets) { try { x = JSON.parse(decrypt(uid, secrets)); } catch { /* unreadable: leave them out */ } } const { hostKey, jumpHostKey, ...rest } = s; return withSecrets ? { ...s, ...x } : rest; });
+export function importSite(uid, s) { // a file without passwords keeps the ones that are saved now
+  const prev = docs.get(uid, 'site', s.id); if (prev?.secrets) { try { prev.sec = JSON.parse(decrypt(uid, prev.secrets)); } catch { /* unreadable */ } }
+  storeSite(uid, s.id, s, prev);
+}
 sitesRouter.get('/', (req, res) => res.json(docs.list(req.user.id, 'site').map(s => publicSite({ ...s, _uid: req.user.id }))));
 sitesRouter.put('/:id', (req, res) => {
   if (!/^[\w.-]{1,64}$/.test(req.params.id)) throw httpError(400, 'Bad id');
@@ -86,6 +93,7 @@ setInterval(() => {
   for (const [id, j] of jobs) if (j.finished && Date.now() - j.finished > 10 * 60 * 1000) jobs.delete(id);
 }, 60 * 1000).unref();
 
+const dropSession = (sid, s) => { sessions.delete(sid); s.client.end().catch(() => {}); };
 function sess(req) {
   const s = sessions.get(req.params.sid);
   if (!s || s.uid !== req.user.id) throw httpError(404, 'Session expired — reconnect');
@@ -97,6 +105,8 @@ const rpathKeepRel = (p) => { p = String(p ?? '.'); return p.includes('\0') ? ((
 
 function friendly(e) {
   const m = String(e.message || e);
+  if (e.lost) return m;
+  if (e.code === 4 || /: Failure\b/.test(m)) return 'The server refused to store the file. Its disk may be full, or a limit was reached. The old file, if there was one, was kept.';
   if (e.level === 'client-authentication' || /All configured authentication methods failed/i.test(m)) return 'Authentication failed — check username and password/key';
   if (e.code === 'ENOTFOUND') return 'Host not found';
   if (e.code === 'ECONNREFUSED') return 'Connection refused — is the server running on that port?';
@@ -188,6 +198,7 @@ sftpRouter.post('/connect', async (req, res) => {
   if (site && ((!site.hostKey && seen) || (jumpSeen && !site.jumpHostKey))) { // trust on first use
     storeSite(uid, site.id, { ...site, ...site.sec, hostKey: site.hostKey || seen, jumpHostKey: site.jumpHostKey || jumpSeen }, site); newHostKey = !!seen && !site.hostKey;
   }
+  if (protocol === 'sftp') { try { client.client.setNoDelay(true); jump?.setNoDelay(true); } catch { /* keep the default */ } }   // without this every small step waits about 40 ms
   const sid = crypto.randomUUID();
   const s = { uid, client, last: Date.now(), chain: Promise.resolve(), protocol, name: site?.name || `${cfg.username || 'anonymous'}@${cfg.host}` };
   sessions.set(sid, s);
@@ -240,12 +251,13 @@ sftpRouter.post('/:sid/delete', async (req, res) => {
 /* Browser <-> server streaming (no temp files, constant memory) */
 sftpRouter.put('/:sid/upload', async (req, res) => {
   const s = sess(req); const p = rpath(req.query.path);
-  s.busy = true;
+  s.busy = true; const w = watch(s.client);
   try {
-    const sent = s.client.isFtp ? await s.client.upload(p, req) : await pipelinedUpload(s.client.sftp, p, req);
-    const st = await s.client.stat(p); // data-quality guard: what the server stored must equal what we streamed
-    if (st.size !== sent) throw httpError(502, `Upload verification failed (sent ${sent} bytes, server has ${st.size})`);
-  } finally { s.busy = false; }
+    let sent = 0; const body = req[Symbol.asyncIterator] && !s.client.isFtp ? (async function* () { for await (const c of req) { w.tick(); yield c; } })() : req;
+    await safePut(s.client, p, async (to) => { sent = s.client.isFtp ? await s.client.upload(to, req) : await pipelinedUpload(s.client.sftp, to, body); }, { run: w.run,
+      check: async (to) => { const st = await s.client.stat(to); if (st.size !== sent) throw httpError(502, `Upload verification failed (sent ${sent} bytes, server has ${st.size})`); } }); // data-quality guard: what the server stored must equal what we streamed
+  } catch (e) { if (e.lost) { dropSession(req.params.sid, s); throw httpError(502, e.message); } throw e.status ? e : httpError(502, friendly(e)); }
+  finally { w.stop(); s.busy = false; }
   res.json({ ok: true });
 });
 sftpRouter.get('/:sid/download', async (req, res) => {
@@ -287,7 +299,9 @@ sftpRouter.get('/:sid/sheet', async (req, res) => {
 sftpRouter.put('/:sid/text', async (req, res) => {
   const s = sess(req);
   if (typeof req.body?.text !== 'string') throw httpError(400, 'text required');
-  await s.client.put(Buffer.from(req.body.text, 'utf8'), rpath(req.query.path));
+  const buf = Buffer.from(req.body.text, 'utf8'); const w = watch(s.client);
+  try { await safePut(s.client, rpath(req.query.path), (to) => s.client.put(buf, to), { run: w.run, check: async (to) => { if ((await s.client.stat(to)).size !== buf.length) throw httpError(502, 'The server did not store the whole file. The old version was kept.'); } }); }
+  catch (e) { if (e.lost) { dropSession(req.params.sid, s); throw httpError(502, e.message); } throw e.status ? e : httpError(502, friendly(e)); } finally { w.stop(); }
   res.json({ ok: true });
 });
 
@@ -404,10 +418,10 @@ async function walkLocal(abs, rel = '') {
   for (const d of await fsp.readdir(abs)) out.push(...await walkLocal(path.join(abs, d), posix.join(rel, d)));
   return out;
 }
-async function walkRemote(client, p, rel = '') {
+async function walkRemote(client, p, rel = '', w = null) {
   const out = [{ rel, dir: true }];
-  for (const f of await client.list(p)) {
-    if (f.type === 'd') out.push(...await walkRemote(client, posix.join(p, f.name), posix.join(rel, f.name)));
+  for (const f of await (w ? w.run(client.list(p)) : client.list(p))) {
+    if (f.type === 'd') out.push(...await walkRemote(client, posix.join(p, f.name), posix.join(rel, f.name), w));
     else if (f.type === '-') out.push({ rel: posix.join(rel, f.name), size: f.size });
   }
   return out;
@@ -429,6 +443,13 @@ async function verifyTransfer(client, localFile, remoteFile, verify) {
 async function runJob(job, s) {
   const NC = getNet(job.uid);
   job.state = 'running'; job.started = Date.now();
+  if (s.lost) { job.state = 'error'; job.error = 'The connection to the server was lost. Reconnect and try again.'; job.finished = Date.now(); return; }
+  const w = watch(s.client); const step = (() => { let last = 0; return { reset() { last = 0; }, fn: (t) => { w.tick(); job.done += t - last; last = t; } }; })();
+  const opts = { concurrency: NC.sftpConcurrency, chunkSize: NC.sftpChunkKB * 1024, step: step.fn };
+  const dirs = new Map(); const there = async (target) => { // what a folder already holds, looked up once per folder and not once per file
+    const d = posix.dirname(target); if (!dirs.has(d)) { let names = null; try { names = new Set((await w.run(s.client.list(d))).map((f) => f.name)); } catch (e) { if (e.lost) throw e; } dirs.set(d, names); }
+    const names = dirs.get(d); return names ? names.has(posix.basename(target)) : undefined; };
+  const putFile = (abs, target, verify) => safePut(s.client, target, (to) => { step.reset(); return s.client.fastPut(abs, to, opts); }, { run: w.run, check: (to) => verifyTransfer(s.client, abs, to, verify) });
   try {
     const { client } = s;
     if (job.dir === 'up') {
@@ -438,33 +459,30 @@ async function runJob(job, s) {
       for (const e of entries) {
         if (job.cancel) throw new Error('cancelled');
         const target = e.rel ? posix.join(root, e.rel) : root;
-        if (e.dir) { await client.mkdir(target, true); continue; }
-        if (!entries[0].dir) { /* single file: remote is full target path */ }
-        let last = 0;
-        await client.fastPut(e.abs, target, { concurrency: NC.sftpConcurrency, chunkSize: NC.sftpChunkKB * 1024, step: (t) => { job.done += t - last; last = t; } });
-        await verifyTransfer(client, e.abs, target, job.verify);
+        if (e.dir) { await w.run(client.mkdir(target, true)); continue; }
+        const exists = entries.length > 1 ? await there(target) : undefined;
+        await safePut(client, target, (to) => { step.reset(); return client.fastPut(e.abs, to, opts); }, { exists, run: w.run, check: (to) => verifyTransfer(client, e.abs, to, job.verify) });
         job.files++;
       }
     } else if (job.dir === 'copy') {   // server → server inside one connection, via a temporary file
-      const st = await client.stat(job.remote);
-      const entries = st.isDirectory ? await walkRemote(client, job.remote) : [{ rel: '', size: st.size }];
+      const st = await w.run(client.stat(job.remote));
+      const entries = st.isDirectory ? await walkRemote(client, job.remote, '', w) : [{ rel: '', size: st.size }];
       job.total = entries.reduce((a, e) => a + (e.size || 0) * 2, 0);
       const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'postern-cp-'));
       try {
         for (const e of entries) {
           if (job.cancel) throw new Error('cancelled');
           const from = e.rel ? posix.join(job.remote, e.rel) : job.remote, to = e.rel ? posix.join(job.to, e.rel) : job.to;
-          if (e.dir) { await client.mkdir(to, true); continue; }
-          const f = path.join(tmp, 'f'); let a = 0, b = 0;
-          await client.fastGet(from, f, { concurrency: NC.sftpConcurrency, chunkSize: NC.sftpChunkKB * 1024, step: (t) => { job.done += t - a; a = t; } });
-          await client.fastPut(f, to, { concurrency: NC.sftpConcurrency, chunkSize: NC.sftpChunkKB * 1024, step: (t) => { job.done += t - b; b = t; } });
+          if (e.dir) { await w.run(client.mkdir(to, true)); continue; }
+          const f = path.join(tmp, 'f'); step.reset();
+          await w.run(client.fastGet(from, f, opts)); await putFile(f, to, job.verify);
           await fsp.rm(f, { force: true }); job.files++;
         }
       } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
     } else {
       const entries = await (async () => {
-        const st = await client.stat(job.remote);
-        if (st.isDirectory) return walkRemote(client, job.remote);
+        const st = await w.run(client.stat(job.remote));
+        if (st.isDirectory) return walkRemote(client, job.remote, '', w);
         return [{ rel: '', size: st.size }];
       })();
       job.total = entries.reduce((a, e) => a + (e.size || 0), 0);
@@ -474,16 +492,16 @@ async function runJob(job, s) {
         const target = e.rel ? path.join(base, ...e.rel.split('/')) : base;
         if (e.dir) { await fsp.mkdir(target, { recursive: true }); continue; }
         await fsp.mkdir(path.dirname(target), { recursive: true });
-        let last = 0;
-        await client.fastGet(e.rel ? posix.join(job.remote, e.rel) : job.remote, target, { concurrency: NC.sftpConcurrency, chunkSize: NC.sftpChunkKB * 1024, step: (t) => { job.done += t - last; last = t; } });
-        await verifyTransfer(client, target, e.rel ? posix.join(job.remote, e.rel) : job.remote, job.verify);
+        const from = e.rel ? posix.join(job.remote, e.rel) : job.remote;
+        await safeGet(target, async (to) => { step.reset(); await w.run(client.fastGet(from, to, opts)); await w.run(verifyTransfer(client, to, from, job.verify)); });
         job.files++;
       }
     }
     job.state = 'done';
   } catch (e) {
     job.state = job.cancel ? 'cancelled' : 'error'; job.error = job.cancel ? '' : friendly(e);
-  } finally { job.finished = Date.now(); }
+    if (e.lost) { s.lost = true; dropSession(job.sid, s); }   // later jobs in this queue end at once with the same reason instead of waiting
+  } finally { w.stop(); job.finished = Date.now(); }
 }
 
 sftpRouter.post('/:sid/transfer', (req, res) => {

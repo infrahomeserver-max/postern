@@ -226,9 +226,9 @@ export default function ApiTester({ active }) {
     else if (kind === 'environment') { await envs.save(data, { immediate: true }); toast(`Imported environment “${data.name}”`, 'success'); }
     else if (kind === 'request') { openTab(mkTab(data)); toast('cURL imported into a new tab', 'success'); }
     else if (kind === 'backup') {
-      const b = data; const { applyBackup } = await import('../../backup.js');
-      if (b.collections?.length) await coll.bulk(b.collections); if (b.environments?.length) await envs.bulk(b.environments);
-      await applyBackup(b, ['sites', 'mocks']);
+      if (data.locked) { toast('This backup is locked with a password. Open it in Settings → Backup & restore.', 'error'); return; }
+      const { applyBackup } = await import('../../backup.js'); await applyBackup(data);
+      for (const k of ['collection', 'environment', 'mock', 'settings', 'site']) dispatchEvent(new CustomEvent('postern:docs-changed', { detail: k }));
       toast('Backup restored', 'success');
     }
   };

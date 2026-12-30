@@ -69,7 +69,7 @@ export const WALKTHROUGHS = [
     { target: 'sftp-quick', title: 'Keep it as a site', text: 'Tick "Save as site" to reuse it. The password is stored encrypted, and Postern flags a server whose key changes.' },
   ] },
   { id: 'backup', group: 'Your data', title: 'Back up your work', time: '1 min', steps: [
-    { go: 'settings', target: 'set-backup', click: true, title: 'Open Backup & restore', text: 'Click it and download the backup file.' },
+    { go: 'settings', target: 'set-backup', click: true, title: 'Open Backup & restore', text: 'Click it. Copies are made every day; download a backup file to keep one somewhere else.' },
     { title: 'Keep it safe', text: 'It holds collections, environments and site definitions. Saved passwords and keys are not included.' },
   ] },
   { id: 'check-updates', group: 'Help', title: 'Check for updates', time: '1 min', steps: [
@@ -124,7 +124,7 @@ export const TOPICS = [
   ] },
   { id: 'data', group: 'Your data', title: 'Backups, security and updates', keys: 'backup restore encrypt password update security data folder', body: [
     'Everything you save is encrypted on this computer. Postern contacts only the servers you ask it to, plus github.com when you check for updates.',
-    'Settings → Backup & restore downloads one file with collections, environments and site definitions. Saved passwords and keys are not included. For a full copy, close Postern and copy the data folder (Settings → About shows where it is).',
+    'Settings → Backup & restore keeps an encrypted copy of everything once a day on this computer, and downloads a backup file to keep elsewhere. Passwords and tokens are left out of the file unless you include them; then the whole file is locked with a password you choose.',
     'Settings → About & updates checks for a new version at most once a day if you leave that on. The update is downloaded from GitHub, checked against its SHA-256 and installed with your system\'s package manager.',
   ] },
   { id: 'shortcuts', group: 'Getting started', title: 'Keyboard shortcuts', keys: 'keys shortcut hotkey ctrl', body: [

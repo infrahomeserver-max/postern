@@ -10,7 +10,7 @@ const P = {
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
   up: 'M12 19V5M5 12l7-7 7 7',
   down: 'M12 5v14M5 12l7 7 7-7',
-  collapse: 'M7 9l5-5 5 5M7 15l5 5 5-5', panel: 'M3 5h18v14H3zM9 5v14', expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', shrink: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5', search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5', chevl: 'M15 6l-6 6 6 6',
+  collapse: 'M7 9l5-5 5 5M7 15l5 5 5-5', panel: 'M3 5h18v14H3zM9 5v14', expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', shrink: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5', chevl: 'M15 6l-6 6 6 6',
   plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18',
   refresh: 'M20 11a8 8 0 10-2.3 5.7M20 4v7h-7',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
@@ -114,17 +114,35 @@ export function highlightJson(text) {
     (m, str, colon, lit) => str ? (colon ? `<span class="tok-k">${str}</span>${colon}` : `<span class="tok-s">${str}</span>`) : lit ? `<span class="tok-b">${m}</span>` : `<span class="tok-n">${m}</span>`);
 }
 
+/** The interface zoom (Settings → Interface) scales the page, but the mouse position is in screen pixels: divide by this to place something at the pointer. */
+export const boxOf = (el) => { const r = el.getBoundingClientRect(), z = uiZoom(); return { left: r.left / z, top: r.top / z, right: r.right / z, bottom: r.bottom / z, width: r.width / z, height: r.height / z }; };
+export const uiZoom = () => Number(document.documentElement.style.zoom) || 1;
+
+/** A number box that lets you type freely: a value outside min..max is not used until it fits, and the limits are shown. */
+export function NumBox({ value, min = 0, max = Infinity, empty, onChange, className, style, ...rest }) {
+  const [txt, setTxt] = useState(null); const [note, setNote] = useState(false); const t = useRef(0);
+  useEffect(() => () => clearTimeout(t.current), []);
+  const n = (x) => Number.isFinite(x) ? x.toLocaleString('en-US') : ''; const range = max === Infinity ? `${n(min)} or more` : `${n(min)} to ${n(max)}`;
+  const ok = (v) => Number.isFinite(v) && v >= min && v <= max;
+  const type = (e) => { const s = e.target.value; setTxt(s); clearTimeout(t.current); const v = Math.trunc(Number(s)); if (s !== '' && ok(v)) { setNote(false); if (v !== value) onChange(v); } else setNote(s !== '' && !ok(v) && v > max); };
+  const leave = () => { if (txt === null) return; const v = Math.trunc(Number(txt)); setTxt(null); if (txt === '') { if (empty !== undefined) onChange(empty); setNote(false); return; }
+    if (!ok(v)) { onChange(Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : value); setNote(true); clearTimeout(t.current); t.current = setTimeout(() => setNote(false), 6000); } };
+  return (<span className={'numbox' + (className ? ' ' + className : '')}>
+    <input type="number" inputMode="numeric" min={min} max={max === Infinity ? undefined : max} title={`Allowed: ${range}`} {...rest} style={style} value={txt ?? value ?? ''} onChange={type} onBlur={leave} onKeyDown={(e) => { if (e.key === 'Enter') leave(); rest.onKeyDown?.(e); }} />
+    {note && <span className="numbox-note" role="status">Allowed: {range}</span>}</span>);
+}
+
 export function useContextMenu() {
   const [menu, setMenu] = useState(null);
   useEffect(() => { if (!menu) return; const h = () => setMenu(null); addEventListener('click', h); addEventListener('blur', h); addEventListener('scroll', h, true); return () => { removeEventListener('click', h); removeEventListener('blur', h); removeEventListener('scroll', h, true); }; }, [menu]);
   const el = menu && (
-    <div className="ctx" style={{ left: Math.min(menu.x, innerWidth - 190), top: Math.max(4, Math.min(menu.y, innerHeight - menu.items.length * 30 - 20)) }} onClick={(e) => e.stopPropagation()}>
+    <div className="ctx" style={{ left: Math.min(menu.x, innerWidth / uiZoom() - 190), top: Math.max(4, Math.min(menu.y, innerHeight / uiZoom() - menu.items.length * 30 - 20)) }} onClick={(e) => e.stopPropagation()}>
       {menu.items.map((it, i) => it === '-' ? <hr key={i} /> : it.sub ? (
         <div key={i} className="has-sub"><button disabled={it.disabled}>{it.label}<span style={{ float: 'right', opacity: .6 }}>›</span></button>
           <div className={'ctx ctx-sub' + (menu.x > innerWidth - 400 ? ' flip' : '')}>{it.sub.map((s, j) => s === '-' ? <hr key={j} /> : <button key={j} disabled={s.disabled} onClick={() => { setMenu(null); s.run(); }}>{s.checked ? '✓ ' : '\u00a0\u00a0 '}{s.label}</button>)}</div></div>
       ) : <button key={i} disabled={it.disabled} onClick={() => { setMenu(null); it.run(); }}>{it.label}</button>)}
     </div>);
-  return [(e, items) => { e.preventDefault(); e.stopPropagation?.(); setMenu({ x: e.clientX, y: e.clientY, items }); }, el];
+  return [(e, items) => { e.preventDefault(); e.stopPropagation?.(); const z = uiZoom(); setMenu({ x: e.clientX / z, y: e.clientY / z, items }); }, el];
 }
 
 export function useDebounced(value, ms = 200) {
@@ -152,7 +170,7 @@ export function useSidePanel(_key, def = 340, active = true) {
   const clamp = (n) => Math.round(Math.min(Math.max(240, n), Math.min(700, innerWidth * 0.7)));
   const startDrag = (e) => {
     e.preventDefault(); const x0 = e.clientX, w0 = st.w; let last = st.w; document.body.classList.add('resizing-x');
-    const mv = (ev) => { last = clamp(w0 + ev.clientX - x0); setSt((x) => ({ ...x, w: last })); };
+    const mv = (ev) => { last = clamp(w0 + (ev.clientX - x0) / uiZoom()); setSt((x) => ({ ...x, w: last })); };
     const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing-x'); save(kw, String(last)); publish(); };
     addEventListener('mousemove', mv); addEventListener('mouseup', up);
   };

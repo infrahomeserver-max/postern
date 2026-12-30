@@ -9,8 +9,15 @@ const scrypt = promisify(crypto.scrypt);
 
 function loadMaster() {
   if (process.env.DEVHUB_MASTER_KEY) return Buffer.from(process.env.DEVHUB_MASTER_KEY, 'hex');
-  const f = path.join(DATA_DIR, 'master.key');
-  if (fs.existsSync(f)) return Buffer.from(fs.readFileSync(f, 'utf8').trim(), 'hex');
+  const f = path.join(DATA_DIR, 'master.key'), spare = path.join(DATA_DIR, 'backups', 'master.key');
+  const read = (p) => { try { const t = fs.readFileSync(p, 'utf8').trim(); return /^[0-9a-f]{32,}$/i.test(t) && t.length % 2 === 0 ? Buffer.from(t, 'hex') : null; } catch { return null; } };
+  const k0 = read(f); if (k0) return k0;
+  let hasData = false; try { hasData = fs.statSync(path.join(DATA_DIR, 'devhub.db')).size > 0; } catch { /* first start */ }
+  if (hasData) { // never make a new key while there is data: that would lock everything saved for good
+    const k1 = read(spare);
+    if (k1) { fs.writeFileSync(f, k1.toString('hex'), { mode: 0o600 }); console.error('The key file was missing or damaged and was brought back from the backups folder.'); return k1; }
+    throw new Error(`The key file ${f} is missing or damaged. Everything you saved is encrypted with it. Put the original master.key back (it is in any full copy of this folder), then start Postern again.`);
+  }
   const k = crypto.randomBytes(32);
   fs.writeFileSync(f, k.toString('hex'), { mode: 0o600 });
   return k;

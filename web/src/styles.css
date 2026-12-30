@@ -543,3 +543,19 @@ table.rt td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-spa
 .lv-row { position: absolute; left: 0; height: 18px; white-space: pre; padding-right: 12px; }
 .lv-n { display: inline-block; width: 44px; margin-right: 8px; padding-right: 8px; text-align: right; color: var(--muted); border-right: 1px solid var(--line); user-select: none; }
 .area-big .lineview { height: auto !important; flex: 1; min-height: 0; }
+
+/* ---- 0.2.42 ---- */
+.numbox { position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.form > .numbox { display: flex; } .form > .numbox > input { flex: 1; }
+.numbox-note { color: var(--warn, #e6b450); font-size: 12px; white-space: nowrap; }
+.row .numbox .numbox-note, .kv .numbox .numbox-note { position: absolute; top: calc(100% + 3px); left: 0; z-index: 6; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
+.set-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+.set-card h3 { margin: 0 0 12px; display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.bk-list td { padding: 6px 10px; } .bk-list { max-width: 900px; } .bk-list td:last-child { text-align: right; }
+.netbanner.data { background: color-mix(in srgb, #e6b450 18%, var(--panel)); color: var(--text); border-bottom: 1px solid var(--line); }
+.route-line { flex-wrap: wrap; } .route-line > input.mono { flex: 1 1 200px; min-width: 160px; }
+.mock-tabs { background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
+.mock-tabs .tab { max-width: 300px; } .mock-tabs .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tab-x { background: none; border: 0; color: inherit; padding: 2px; border-radius: 4px; display: inline-flex; cursor: pointer; opacity: .55; } .tab-x:hover { background: var(--hover); opacity: 1; }
+.tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent2); flex: none; } .tab-dot.err { background: var(--err); }
+.mock-page { container-type: inline-size; } @container (max-width: 1060px) { .mock-head .url-label { display: none; } .mock-head > input { max-width: 150px; } .mock-head { gap: 6px !important; } }

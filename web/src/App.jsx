@@ -103,6 +103,16 @@ function StatusBar({ user, onNet }) {
     </footer>);
 }
 
+/** Told once per start: the database was put back from a copy, or some saved items cannot be read. */
+function DataNotice({ onOpen }) {
+  const [h, setH] = useState(null);
+  useEffect(() => { api('/backup/health').then(setH).catch(() => {}); }, []);
+  if (!h || (!h.damaged && !h.notice)) return null;
+  return <div className="netbanner data" role="alert" data-testid="data-notice"><b>{h.notice ? 'Your data was damaged and has been put back' : `${h.damaged} saved item${h.damaged === 1 ? '' : 's'} cannot be read`}</b>
+    <span>{h.notice ? `Postern went back to the copy of ${new Date(h.notice.from).toLocaleString()}. Changes made after that are missing.` : 'Everything else works. An automatic copy may still have them.'}</span>
+    <button className="btn sm" onClick={() => { setH(null); onOpen(); }}>{h.notice ? 'See copies' : 'Fix'}</button><button className="btn sm ghost" onClick={() => setH(null)}>Dismiss</button></div>;
+}
+
 export default function App() {
   const [user, setUser] = useState(undefined);
   const [registration, setReg] = useState(true);
@@ -138,6 +148,7 @@ export default function App() {
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); setVisited(new Set([active])); };
   const updSt = useUpdateState(); useUpdateTone(updSt);
   useEffect(() => { const go = (e) => open(String(e.detail || '')); addEventListener('postern:goto', go); return () => removeEventListener('postern:goto', go); }, []); // eslint-disable-line
+  const openBackup = () => { try { localStorage.setItem('dh.settingsTab', 'backup'); } catch { /* private mode */ } open('settings'); setTimeout(() => dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'backup' })), 50); };
   const openAbout = () => { try { localStorage.setItem('dh.settingsTab', 'about'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'about' })); };
   // The first click on Settings after a new version is found goes straight to Settings > About; after that Settings opens where you left it.
   const openSettings = () => { let first = false; try { first = updSt.phase === 'available' && localStorage.getItem('dh.updSeen') !== updSt.version; if (first) localStorage.setItem('dh.updSeen', updSt.version); } catch { /* private mode */ } if (first) openAbout(); else open('settings'); };
@@ -169,7 +180,7 @@ export default function App() {
           <Tooltips />
           <Coach ready={!!user} go={open} openNet={openNet} />
           <div className="main">
-            <NetBanner onOpen={openNet} />
+            <NetBanner onOpen={openNet} /><DataNotice onOpen={openBackup} />
             <div className="content">
               {MODULES.filter(m => visited.has(m.id)).map(m => (
                 <div key={m.id} className={'module' + (active === m.id ? '' : ' hidden')}>

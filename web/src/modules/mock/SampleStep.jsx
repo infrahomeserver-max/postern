@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { analyse, build, fieldsOf, previewValue, tokenFor, TYPES, fillTemplate } from './samplegen.js';
 import { inferRules, suggest, schemaOf, RULE_TYPES } from './rules.js';
 import DateRule from './DateRule.jsx';
+import { NumBox } from '../../ui.jsx';
 
 const short = (s, n = 26) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
@@ -35,8 +36,8 @@ export default function SampleStep({ text, onChange }) {
         {an.lists.length > 1 && <select value={listIndex} onChange={(e) => setLi(+e.target.value)} aria-label="Which list repeats"><option value={-1}>No list</option>{an.lists.slice(0, 8).map((l, i) => <option key={i} value={i}>{l.name} ({l.count})</option>)}</select>}
       </div>
       {hasList && <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
-        <label className="row"><span className="muted">Records in total</span><input type="number" min="1" max="100000" value={total} onChange={(e) => setTotal(+e.target.value)} style={{ width: 80 }} aria-label="Records in total" /></label>
-        <label className="row"><span className="muted">Per page</span><input type="number" min="1" max="1000" value={size} onChange={(e) => setSize(+e.target.value)} style={{ width: 70 }} aria-label="Records per page" /></label>
+        <label className="row"><span className="muted">Records in total</span><NumBox min={1} max={100000} value={total} onChange={setTotal} style={{ width: 80 }} aria-label="Records in total" /></label>
+        <label className="row"><span className="muted">Per page</span><NumBox min={1} max={10000} value={size} onChange={setSize} style={{ width: 70 }} aria-label="Records per page" /></label>
         <label className="row" title="Same call, same data: handy for tests that compare results"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} />Same data every call</label>
       </div>}
       <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
