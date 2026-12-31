@@ -6,7 +6,7 @@ export const loadUi = () => { try { return { ...UI_DEFAULTS, ...JSON.parse(local
 export function applyUi(p = loadUi()) {
   const r = document.documentElement;
   const z = Math.min(150, Math.max(80, Number(p.zoom) || 100));
-  r.style.zoom = z === 100 ? '' : String(z / 100);
+  r.style.zoom = z === 100 ? '' : String(z / 100); r.style.setProperty('--uiz', String(z / 100));
   r.dataset.density = p.density === 'compact' ? 'compact' : 'comfortable';
   r.dataset.wrap = p.wrapLines ? '1' : '0';
   r.dataset.motion = p.reduceMotion ? 'reduce' : 'normal';

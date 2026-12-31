@@ -52,7 +52,7 @@ function storeSite(uid, id, input, prev) {
     name: String(input.name || input.host || 'Untitled').slice(0, 100), protocol: proto(input.protocol),
     host: String(input.host || '').trim(), port: Number(input.port) || DEFAULT_PORT[proto(input.protocol)],
     username: String(input.username || ''), authType: ['key', 'agent', 'interactive'].includes(input.authType) ? input.authType : 'password',
-    folder: String(input.folder || '').slice(0, 60), defaultPath: String(input.defaultPath || ''), compress: !!input.compress, askCode: input.askCode !== false,
+    folder: String(input.folder || '').trim().slice(0, 60), folderIcon: /^[a-z]{2,12}$/.test(String(input.folderIcon || '')) ? String(input.folderIcon) : '', defaultPath: String(input.defaultPath || ''), compress: !!input.compress, askCode: input.askCode !== false,
     // advanced (all optional; empty = use the network defaults from Settings)
     timeoutSec: num(input.timeoutSec, 0, 300, 0), keepaliveSec: num(input.keepaliveSec, 0, 600, -1), retries: num(input.retries, 0, 5, -1),
     insecureTls: !!input.insecureTls, encoding: input.encoding === 'latin1' ? 'latin1' : 'utf8', anonymous: !!input.anonymous, notes: String(input.notes || '').slice(0, 500),

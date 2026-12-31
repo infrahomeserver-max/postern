@@ -14,7 +14,7 @@ test('FTP adapter offers the calls the Transfer routes use', () => {
   assert.equal(a.isFtp, true);
 });
 test('site form offers all four protocols and the advanced section', () => {
-  const s = readFileSync(new URL('../web/src/modules/sftp/index.jsx', import.meta.url), 'utf8');
+  const s = readFileSync(new URL('../web/src/modules/sftp/SiteDialog.jsx', import.meta.url), 'utf8');
   for (const w of ["id: 'sftp'", "id: 'ftp'", "id: 'ftps'", "id: 'ftps-implicit'", 'tx-advanced', 'Jump host', 'Accept an untrusted certificate']) assert.ok(s.includes(w), w);
 });
 test('jump host password is a stored secret and the keys are pinned', () => {

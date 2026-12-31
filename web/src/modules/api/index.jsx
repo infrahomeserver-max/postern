@@ -248,8 +248,8 @@ export default function ApiTester({ active }) {
       <Sidebar panel={panel} collections={coll.items} history={hist.items} envs={envs.items} activeEnvId={activeEnvId} activeEnvTab={isEnvTab ? cur.envId : null} view={view} setView={setView} act={act} activeId={cur.src?.rid}
         onHistory={(h) => openTab(mkTab(clone(h.req)))} onClearHistory={() => hist.clear()} />
       <div className="col grow" style={{ minWidth: 0 }}>
-        <div className="row" style={{ borderBottom: '1px solid var(--line)', background: 'var(--panel)', paddingRight: 10 }}>
-          <div className="tabs tabstrip" style={{ borderBottom: 0 }}>
+        <div className="tabbar" style={{ paddingRight: 10 }}>
+          <div className="tabs tabstrip" data-testid="req-tabs">
             {tabs.map(t => (
               <div key={t.tid} draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.tid); dragTab.current = t.tid; }}
                 onDragOver={(e) => { if (!dragTab.current) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setDropAt({ tid: t.tid, after: e.clientX > r.left + r.width / 2 }); }}
@@ -261,9 +261,9 @@ export default function ApiTester({ active }) {
                 <span className={'method m-' + (t.req.soap ? 'SOAP' : t.req.method)} style={{ width: 'auto' }}>{t.req.soap ? 'SOAP' : t.req.method === 'DELETE' ? 'DEL' : t.req.method}</span>
                 <span className="ellipsis">{t.req.name === 'New Request' && t.req.url ? t.req.url.replace(/^https?:\/\//, '') : t.req.name}</span></>}
                 {t.running ? <Spinner /> : t.dirty ? <span className="dot" title="Unsaved" /> : null}
-                <button className="icon-btn" style={{ padding: 1 }} onClick={(e) => { e.stopPropagation(); closeTab(t.tid); }} aria-label="Close tab"><Icon n="x" s={12} /></button>
+                <button type="button" className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(t.tid); }} aria-label="Close tab"><Icon n="x" s={11} /></button>
               </div>))}
-            <button className="icon-btn" onClick={(e) => newMenu(e, [{ label: 'REST request', run: () => openTab(mkTab()) }, { label: 'SOAP request', run: () => openTab(mkTab(newSoapRequest())) }])} title="New tab (Ctrl+T)" aria-label="New tab"><Icon n="plus" /></button>{newMenuEl}
+            <button className="icon-btn tab-new" onClick={(e) => newMenu(e, [{ label: 'REST request', run: () => openTab(mkTab()) }, { label: 'SOAP request', run: () => openTab(mkTab(newSoapRequest())) }])} title="New tab (Ctrl+T)" aria-label="New tab"><Icon n="plus" /></button>{newMenuEl}
           </div>
           <div className="envbar" data-tour="req-env">{envs.items?.length > 0 && <select value={env ? activeEnvId : ''} onChange={(e) => { if (e.target.value === '__manage') { setView('environments'); act('openEnv', activeEnvId || envs.items?.[0]?.id || '__globals'); } else chooseEnv(e.target.value); }} aria-label="Environment" style={{ maxWidth: 190 }}>
             <option value="">No environment</option>{envs.items?.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}<option disabled>──────────</option><option value="__manage">Manage environments…</option></select>}</div>

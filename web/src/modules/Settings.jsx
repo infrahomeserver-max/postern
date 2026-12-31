@@ -150,10 +150,18 @@ function Interface() {
       <div className="row" style={{ gap: 10 }}><input type="range" min="80" max="150" step="5" value={u.zoom} onChange={(e) => set({ zoom: +e.target.value })} aria-label="Interface zoom" style={{ width: 220 }} /><b>{u.zoom}%</b><span className="muted">Scales the whole window.</span></div>
       <label>Density</label><div><Seg label="Density" value={u.density} onChange={(density) => set({ density })} options={[['comfortable', 'Comfortable'], ['compact', 'Compact']]} /></div>
       <label>When Postern starts</label><div><Seg label="Start page" value={u.startPage === 'last' ? 'last' : 'home'} onChange={(startPage) => set({ startPage })} options={[['home', 'Open Home'], ['last', 'Where I left off']]} /></div>
+      <WindowBar />
       <label>Motion</label><div><Toggle label="Reduce animations" hint="(spinners and transitions stay minimal)" checked={u.reduceMotion} onChange={(reduceMotion) => set({ reduceMotion })} /></div>
       <label>Updates</label><div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><Toggle label="Soft tone when a new version is found" checked={tone} onChange={(v) => { setTone(v); try { localStorage.setItem('dh.updTone', v ? '1' : '0'); } catch { /* private mode */ } if (v) chime(); }} /></div>
       <span /><div><button type="button" className="btn sm" onClick={() => set({ zoom: UI_DEFAULTS.zoom, density: UI_DEFAULTS.density, reduceMotion: UI_DEFAULTS.reduceMotion })}>Reset</button></div>
     </div>);
+}
+/** Desktop app on Linux and Windows: who draws the strip with the menu. */
+function WindowBar() {
+  const shell = window.posternShell; const [st, setSt] = useState(null);
+  useEffect(() => { shell?.getShellPrefs?.().then(setSt).catch(() => {}); }, []); // eslint-disable-line
+  if (!st?.canOwnBar) return null;
+  return <><label>Window bar</label><div><Seg label="Window bar" value={st.ownBar ? 'own' : 'system'} onChange={(v) => shell.setShellPrefs({ systemBar: v === 'system' })} options={[['own', 'Postern’s colours'], ['system', 'System']]} /><div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Choose System if the window buttons are missing or in the wrong place. Needs a restart.</div></div></>;
 }
 function RequestPrefs() {
   const [u, set] = useUi(); const hist = useDocs('history'); const toast = useToast();

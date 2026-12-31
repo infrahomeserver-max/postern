@@ -79,9 +79,10 @@ test('a missing or empty key file never leads to a new key while there is data',
   fs.rmSync(path.join(dir, 'master.key')); fs.rmSync(path.join(dir, 'backups', 'master.key')); S = await start(dir); assert.notEqual(S.dead, null); assert.match(S.log, /key file .* is missing or damaged/); assert.ok(!fs.existsSync(path.join(dir, 'master.key')));
 });
 test('daily copy: made once, kept to the number chosen, only the first account decides, and each account goes back alone', async () => {
-  const dir = tmpDir('a1'); const S = await start(dir, { POSTERN_BACKUP_DELAY_MS: '500' }); const A = client(S.base), B = client(S.base);
-  try {
-    await A.register('alice'); await B.register('bobby'); await seed(A); await B('PUT', '/api/docs/environment/b1', { name: 'Bob one' }); await sleep(900);
+  const dir = tmpDir('a1'); let S = await start(dir); let A = client(S.base), B = client(S.base);
+  try {   // the data is there before the server that makes the copy starts, however slow this machine is
+    await A.register('alice'); await B.register('bobby'); await seed(A); await B('PUT', '/api/docs/environment/b1', { name: 'Bob one' }); await S.stop();
+    S = await start(dir, { POSTERN_BACKUP_DELAY_MS: '50' }); A = client(S.base); B = client(S.base); await A.login('alice'); await B.login('bobby'); for (let i = 0; i < 200 && !(await A('GET', '/api/backup')).json.copies.length; i++) await sleep(100);
     const st = (await A('GET', '/api/backup')).json; assert.equal(st.copies.length, 1); assert.equal(st.copies[0].kind, 'auto'); assert.equal(fs.statSync(path.join(dir, 'backups', st.copies[0].name)).mode & 0o077, 0);
     assert.equal((await B('PUT', '/api/backup/settings', { keep: 1 })).status, 403); assert.equal((await B('POST', '/api/backup/now')).status, 403); assert.equal((await B('GET', '/api/backup')).json.folder, undefined);
     await A('DELETE', '/api/docs/collection'); await A('PUT', '/api/docs/environment/later', { name: 'x' }); await B('PUT', '/api/docs/environment/b1', { name: 'Bob two' });

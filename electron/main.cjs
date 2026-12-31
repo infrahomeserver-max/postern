@@ -1,6 +1,6 @@
 'use strict';
 // Postern desktop shell. The window is a locked-down Chromium that can only talk to the bundled local server.
-const { app, BrowserWindow, Menu, shell, session, dialog, powerMonitor, ipcMain, Notification, net: enet } = require('electron');
+const { app, BrowserWindow, Menu, nativeTheme, shell, session, dialog, powerMonitor, ipcMain, Notification, net: enet } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const net = require('node:net');
@@ -83,11 +83,17 @@ function hardenSession(ses) {
   ses.on('will-download', (_e, item) => { /* downloads stay user-initiated (Save As) */ item.setSaveDialogOptions?.({ title: 'Save file' }); });
 }
 
+// The strip with the menu. On Linux and Windows Postern draws it itself (web/src/WinBar.jsx), because the system's strip ignores the theme; the system only adds its window buttons.
+const BAR_H = 34; const HEX = /^#[0-9a-f]{6}$/i;
+const ownBar = process.platform !== 'darwin' && readConf().systemBar !== true;
+const barColors = () => { const t = readConf().theme || {}; return { color: HEX.test(t.bar) ? t.bar : '#16171c', symbolColor: HEX.test(t.text) ? t.text : '#eceef2', height: BAR_H - 1 }; };
 function createWindow() {
   const b = readConf().bounds || { width: 1360, height: 860 };
+  nativeTheme.themeSource = readConf().theme?.mode === 'light' ? 'light' : 'dark';
   win = new BrowserWindow({
-    ...b, minWidth: 900, minHeight: 600, title: 'Postern', backgroundColor: '#14161a', show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
+    ...b, minWidth: 900, minHeight: 600, title: 'Postern', backgroundColor: readConf().theme?.mode === 'light' ? '#eef0f4' : '#14161a', show: false,
+    ...(ownBar ? { titleBarStyle: 'hidden', titleBarOverlay: barColors() } : {}),
+    webPreferences: { additionalArguments: ownBar ? ['--postern-own-bar'] : [], preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
       allowRunningInsecureContent: false, spellcheck: false, devTools: !app.isPackaged || process.env.POSTERN_DEVTOOLS === '1', webviewTag: false, navigateOnDragDrop: false },
   });
   win.once('ready-to-show', () => win.show());
@@ -229,13 +235,14 @@ function dumpMenu(menu) {
     require('fs').writeFileSync(process.env.POSTERN_MENU_DUMP + '.vis', String(!!win && !win.isDestroyed() && win.isMenuBarVisible()));
   } catch { /* test hook only */ }
 }
+const menuChanged = () => { if (win && !win.isDestroyed()) win.webContents.send('postern:menu-changed'); };
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   if (!signedIn) {   // nothing to offer before sign-in: no menu bar at all (macOS must keep its system app menu, so it gets only that)
     const m = isMac ? Menu.buildFromTemplate([{ role: 'appMenu' }]) : null;
     Menu.setApplicationMenu(m);
     if (win && !isMac) win.setMenuBarVisibility(false);
-    dumpMenu(m); return;
+    dumpMenu(m); menuChanged(); return;
   }
   const inApp = (label, cmd, accelerator, extra = {}) => ({ label, accelerator, enabled: signedIn, click: () => send(cmd), ...extra });
   const t = [
@@ -261,8 +268,8 @@ function buildMenu() {
       ...(isMac ? [] : [{ type: 'separator' }, { label: `About Postern ${app.getVersion()}`, click: about }])] },
   ];
   const menu = Menu.buildFromTemplate(t); Menu.setApplicationMenu(menu);
-  if (win && !isMac) win.setMenuBarVisibility(true);
-  dumpMenu(menu);
+  if (win && !isMac) win.setMenuBarVisibility(!ownBar);
+  dumpMenu(menu); menuChanged();
 }
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -304,12 +311,27 @@ if (RESET < 0) app.whenReady().then(async () => {
     return null;
   });
   ipcMain.handle('postern:update-check', async (e) => { if (!win || e.sender !== win.webContents) return null; return checkForUpdates(true); });
-  ipcMain.handle('postern:shell-prefs', (e) => { if (!win || e.sender !== win.webContents) return null; const c = readConf(); return { autoLockMin: lockMinutes(), autoUpdate: c.autoUpdate !== false, canSelfUpdate: canSelf() }; });
-  ipcMain.handle('postern:set-shell-prefs', (e, p) => {
+  ipcMain.handle('postern:shell-prefs', (e) => { if (!win || e.sender !== win.webContents) return null; const c = readConf(); return { autoLockMin: lockMinutes(), autoUpdate: c.autoUpdate !== false, canSelfUpdate: canSelf(), ownBar, canOwnBar: process.platform !== 'darwin' }; });
+  ipcMain.handle('postern:set-shell-prefs', async (e, p) => {
     if (!win || e.sender !== win.webContents || !p || typeof p !== 'object') return { error: 'Not allowed' };
     if ('autoLockMin' in p) { const m = Number(p.autoLockMin); if (![0, 5, 15, 30, 60].includes(m)) return { error: 'Bad value' }; setAutoLock(m); }
     if ('autoUpdate' in p) writeConf({ ...readConf(), autoUpdate: p.autoUpdate === true });
+    if ('systemBar' in p) { // the frame of a window cannot be changed while it is open
+      writeConf({ ...readConf(), systemBar: p.systemBar === true });
+      const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, message: 'Change the window bar?', detail: 'Postern needs to restart for this to take effect.' });
+      if (r.response === 0) { app.relaunch(); quitting = true; app.exit(0); }
+    }
     return { ok: true };
+  });
+  // The page draws the menu strip: it gets the names, and says which entry was chosen by its place. The entries themselves stay here.
+  const mine = (e) => !!win && e.sender === win.webContents; const top = () => Menu.getApplicationMenu()?.items || [];
+  const keysOf = (it) => { const k = it.accelerator || it.getDefaultRoleAccelerator?.() || ''; return String(k).replace(/CommandOrControl|CmdOrCtrl/g, 'Ctrl').replace(/Plus/g, '+'); };
+  ipcMain.handle('postern:menu', (e) => (!mine(e) || !ownBar || !signedIn ? [] : top().map((m, i) => ({ label: m.label.replace('&', ''), items: (m.submenu?.items || []).map((it, k) => (it.type === 'separator' ? { sep: true } : it.visible === false ? null : { label: it.label.replace('&', ''), keys: keysOf(it), enabled: it.enabled, path: [i, k] })).filter(Boolean) }))));
+  ipcMain.on('postern:menu-run', (e, p) => { if (!mine(e) || !signedIn || !Array.isArray(p)) return; const it = top()[p[0]]?.submenu?.items[p[1]]; if (it && it.enabled && it.type !== 'separator') it.click({}, win, win.webContents); });
+  ipcMain.on('postern:theme', (e, t) => {
+    if (!mine(e) || !t || !['dark', 'light'].includes(t.mode) || !HEX.test(t.bar) || !HEX.test(t.text)) return;
+    const old = readConf(); if (JSON.stringify(old.theme) !== JSON.stringify({ mode: t.mode, bar: t.bar, text: t.text })) writeConf({ ...old, theme: { mode: t.mode, bar: t.bar, text: t.text } });
+    nativeTheme.themeSource = t.mode; if (ownBar) { try { win.setTitleBarOverlay(barColors()); } catch { /* not on this system */ } }
   });
   // Desktop notifications for the mock sharing indicator. Text only, from our own window, a few per minute.
   const notified = [];

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const src = (p) => readFileSync(new URL('../web/src/' + p, import.meta.url), 'utf8');
 
 test('Requests, Mocks and Transfer share one panel bar', () => {
-  for (const f of ['modules/api/Sidebar.jsx', 'modules/mock/Tree.jsx', 'modules/sftp/index.jsx']) assert.ok(src(f).includes("panelbar.jsx"), f);
+  for (const f of ['modules/api/Sidebar.jsx', 'modules/mock/Tree.jsx', 'modules/sftp/Sites.jsx']) assert.ok(src(f).includes("panelbar.jsx"), f);
   const bar = src('panelbar.jsx');
   for (const w of ['Collapse all', 'Import / Export', 'Hide side panel', 'panel-new', 'panel-more']) assert.ok(bar.includes(w), w);
 });

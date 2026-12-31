@@ -99,7 +99,11 @@ Mocks have two kinds of address. The classic one, `http://127.0.0.1:<app port>/m
 Only the first account created on a machine can change these machine-wide settings. The status bar chip, the red bar and the mock markers show what is reachable at any time, and internet access switches itself off after the time you choose. The full guide, including how to create a mock, is in [MOCK-SHARING.md](MOCK-SHARING.md).
 
 ## 6. SFTP Client
-**Connect.** Use *Quick connect* (host, port, user, secret) or save a **Site** in the Site Manager (double-click a site to connect). Authentication types:
+**Connect.** Use *Quick connect* (host, port, user, secret) or save a **Site** with + (double-click a site to connect, one click shows its tab when it is connected). The pencil on a row, or a right-click, opens the site form.
+
+**Folders.** Every site is in a folder; one without a folder of its own is in *General*. Drag a site onto a folder, or right-click it → *Move to folder*. A right-click on a folder has *New site here*, rename, icon and delete (it asks whether the sites move to General or go too). Mocks work the same way.
+
+**Signing in.** Authentication types:
 - **Password**
 - **Private key** (paste the key; add a passphrase if it has one)
 - **SSH agent:** uses keys loaded in your running agent (`ssh-agent`, Pageant, or the Windows OpenSSH agent). Postern stores no secret. Start the agent and `ssh-add` your key first.
@@ -120,6 +124,8 @@ Only the first account created on a machine can change these machine-wide settin
 **Tuning** (timeouts, retries, parallel transfers, chunk size) is in **Settings → Network**.
 
 ## 7. Settings
+*Interface → Window bar* (desktop app on Linux and Windows) chooses who draws the strip with the menu: Postern in your theme colours, or the system. Choose *System* if the window buttons are missing or in the wrong place.
+
 Settings opens on *About & updates*. Links that lead to one section, such as the sharing sign in the status bar, open that section.
 
 A menu on the left, grouped under Look and feel, Working, Data, Account and Help, switches sections:

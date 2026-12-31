@@ -6,7 +6,7 @@ const tree = readFileSync(new URL('../web/src/modules/mock/Tree.jsx', import.met
 const idx = readFileSync(new URL('../web/src/modules/mock/index.jsx', import.meta.url), 'utf8');
 
 test('folder icons never reuse the icons of the main screens', () => {
-  const list = /FOLDER_ICONS = \[([^\]]*)\]/.exec(tree)[1];
+  const list = /FOLDER_ICONS = \[([^\]]*)\]/.exec(readFileSync(new URL('../web/src/folders.js', import.meta.url), 'utf8'))[1];
   for (const main of ['api', 'transfer', 'mock', 'gear', 'home']) assert.doesNotMatch(list, new RegExp(`'${main}'`));
 });
 

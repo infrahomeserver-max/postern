@@ -113,7 +113,7 @@ export function transferQueue({ jobs, sessions, localSafe, mustBeInside, walkLoc
         if (gaveUp !== null) { s.gaveUp = true; job.state = 'error'; job.error = gaveUp || LOST; break; }
       }
     }
-    if (job.state === 'cancelled') await leftovers(job, s);
+    if (job.state === 'cancelled') { job.state = 'running'; await leftovers(job, s); job.state = 'cancelled'; }   // it counts as cancelled only when the half file is gone
     if (job.state !== 'error' && job.tmp) { await fsp.rm(job.tmp, { recursive: true, force: true }).catch(() => {}); job.tmp = ''; for (const e of job.items || []) e.got = undefined; }
     job.current = ''; job.nextTry = 0; job.live = false; refresh(job); job.finished = Date.now();
   }

@@ -15,7 +15,7 @@ export default function MockTabs({ tabs, setTabs, mocks, sel, rsel, saveState, o
     setTabs(rest); if (was) { if (next) onOpen(next.m, next.r); else onNone(); }
   };
   return (
-    <div className="tabs tabstrip mock-tabs" role="tablist" aria-label="Open routes" data-testid="mock-tabs" ref={box}>
+    <div className="tabbar"><div className="tabs tabstrip mock-tabs" role="tablist" aria-label="Open routes" data-testid="mock-tabs" ref={box}>
       {tabs.map((t) => {
         const m = mocks.find((x) => x.id === t.m), r = m?.routes?.find((x) => x.id === t.r); if (!r) return null;
         const on = t.m === sel && t.r === rsel; const soap = r.soapOperation || r.soapAction; const k = t.m + '|' + t.r; const name = r.name || (soap ? r.soapOperation || r.soapAction : r.path);
@@ -36,5 +36,5 @@ export default function MockTabs({ tabs, setTabs, mocks, sel, rsel, saveState, o
           </div>);
       })}
       {menuEl}
-    </div>);
+    </div></div>);
 }

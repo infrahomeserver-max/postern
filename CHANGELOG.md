@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.47
+
+- **Transfer, site form**: opens as a window over the page instead of filling it, also while you are connected. The gear tab that led back to it is gone: use the pencil on a site's row, or right-click a site or its tab.
+- **Folders**: every site and mock is in a folder. What had none is shown in *General*; nothing you saved changes. Folders in Transfer now work like those in Mocks: icons, right-click menu, *New site here*, and a question about what happens to the sites when you delete one. The site form has a *Folder* list.
+- **Tabs**: Requests, Mocks and Transfer share one tab bar, with a line around each tab and the open one marked in your theme colour. In Transfer, the middle button closes a tab and a right-click has more.
+- **Desktop app on Linux and Windows**: the strip with *File*, *Edit*, *View* follows your theme. Settings → Interface → *Window bar* goes back to the system's own one.
+- One click on a site selects it, or shows its tab when it is connected; a double-click connects. A connected site has a green icon. Sites and folders can be used with the keyboard.
+- Fixed: a cancelled upload counted as cancelled a moment before its half file was removed.
+- Two tests that could fail on a slow machine no longer depend on its speed.
+
 ## 0.2.46
 
 - **Mocks, record a real API**: + → *Real API, by recording it…* Make your calls once, from Requests or from your own program through the address Postern shows. Every address becomes a route, every different answer an example with the condition that tells it from the others. Works for REST and SOAP.

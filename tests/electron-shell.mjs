@@ -54,7 +54,7 @@ const dump = () => JSON.parse(fs.readFileSync(path.join(DATA, 'menu.json'), 'utf
 let d0 = dump();
 const visF = () => fs.readFileSync(path.join(DATA, 'menu.json.vis'), 'utf8');
 check('menu: no menu bar at all on the sign-in page', d0.length === 0 && visF() === 'false', [d0.length, visF()]);
-const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'cancelUpdate,checkUpdates,getPort,getShellPrefs,getUpdateState,notify,onCommand,onUpdateState,restartNow,setAuth,setPort,setShellPrefs,updateAction', sh);
+const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'cancelUpdate,checkUpdates,getMenu,getPort,getShellPrefs,getUpdateState,notify,onCommand,onMenuChange,onUpdateState,ownBar,restartNow,runMenu,setAuth,setPort,setShellPrefs,setTheme,updateAction', sh);
 
 const nres = await ev(`(() => { try { const n = window.posternShell.notify; for (let i = 0; i < 12; i++) n('Postern: test ' + i, 'x'.repeat(500) + '\\u0000'); n(5, null); n({}, []); n(undefined); return 'ok'; } catch (e) { return 'threw ' + e.message; } })()`);
 check('notification bridge takes text only, shortens it and ignores junk and floods without crashing', nres === 'ok' && (await ev('document.readyState')) === 'complete', nres);
@@ -69,7 +69,7 @@ const hx = port.toString(16).toUpperCase().padStart(4, '0'); const binds = tcp.f
 check('engine bound to 127.0.0.1 only', binds.length && binds.every(b => b.startsWith('0100007F')), binds);
 check('data dir not group/world accessible', (fs.statSync(DATA).mode & 0o077) === 0, (fs.statSync(DATA).mode & 0o777).toString(8));
 check('master.key is 0600', (fs.statSync(path.join(DATA, 'master.key')).mode & 0o077) === 0);
-await cdp('Page.navigate', { url: origin + '/' }); await sleep(2000); d0 = dump(); check('menu: the bar appears once signed in (Sign out and New request tab enabled)', visF() === 'true' &&  mi(d0, 'File > Sign out')?.enabled === true && mi(d0, 'File > New request tab')?.enabled === true, mi(d0, 'File > Sign out'));
+await cdp('Page.navigate', { url: origin + '/' }); await sleep(2000); d0 = dump(); const tops = () => ev(`[...document.querySelectorAll('.wb-top')].map(x => x.textContent).join()`); await sleep(500); check('menu: the bar appears once signed in, drawn by Postern (Sign out and New request tab enabled)', visF() === 'false' && (await tops()) === 'File,Edit,View,Window,Help' &&  mi(d0, 'File > Sign out')?.enabled === true && mi(d0, 'File > New request tab')?.enabled === true, mi(d0, 'File > Sign out'));
 
 check('menu: has the full set (File/View/Help items)', ['File > New request tab', 'File > Close tab', 'File > Settings', 'View > Requests', 'View > Mock servers', 'View > Show / hide side panel', 'Help > Guide', 'Help > Welcome tour', 'Help > Keyboard shortcuts', 'Help > User manual', 'Help > Check for updates...', 'File > Open data folder'].every(p => mi(d0, p)), d0.map(x => x.path).slice(0, 40));
 const hasP = (p) => !!mi(d0, p);
