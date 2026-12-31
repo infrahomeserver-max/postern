@@ -62,6 +62,12 @@ export function NetChip({ onOpen }) {
   return <button type="button" className={'netchip ' + tone} onClick={onOpen} title={tipText(act)} aria-label={'Mock sharing: ' + chipText(act)}><span className="ndot" />{chipText(act)}{(act.mode === 'lan' || act.mode === 'internet') && act.recent.calls > 0 ? ` · ${act.recent.calls} call${act.recent.calls === 1 ? '' : 's'}` : ''}</button>;
 }
 
+/** Shown on every screen while a real API is being recorded, so it is never forgotten. */
+export function RecordChip({ onOpen }) {
+  const { act } = useNet(); const r = act?.recording; if (!r?.on) return null;
+  return <button type="button" className="netchip rec" data-testid="rec-chip" onClick={onOpen} title={`Calls to ${r.host} are being recorded. Click to look or stop.`}><span className="ndot" />Recording {r.host}{r.calls ? ` · ${r.calls} call${r.calls === 1 ? '' : 's'}` : ''}</button>;
+}
+
 /** A thin red bar across the window while the internet can reach the mocks. */
 export function NetBanner({ onOpen }) {
   const { act } = useNet(); if (!act || act.mode !== 'internet') return null;

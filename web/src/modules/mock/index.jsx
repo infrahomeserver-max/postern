@@ -6,6 +6,7 @@ import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
 import Samples from './Samples.jsx';
+import Record from './Record.jsx';
 import { Sharing, OnNetwork, reachOf, reachActive, sharedUrl } from './Sharing.jsx';
 import { FORMATS } from './formats.js';
 import { anonymize } from './anonymize.js';
@@ -380,6 +381,7 @@ function MockHome({ mocks, toast, onOpen, onBlank, onCollection, onWsdl, onSampl
     { k: 'sample', t: 'From a sample response', d: 'Paste a real JSON or XML reply. You get fake data with the same shape. The quickest way.', i: 'shield', f: onSample, main: true },
     { k: 'collection', t: 'From a collection', d: 'One route for each saved request in a collection.', i: 'box', f: onCollection },
     { k: 'wsdl', t: 'From a WSDL (SOAP)', d: 'One route for each operation in the service.', i: 'code', f: onWsdl },
+    { k: 'record', t: 'By recording a real API', d: 'Make your calls once. Every answer becomes a route.', i: 'rec', f: () => onOpen('__record') },
     { k: 'blank', t: 'Blank mock', d: 'Start empty and add routes yourself.', i: 'plus', f: onBlank },
   ];
   return (
@@ -428,7 +430,7 @@ export default function MockModule({ active }) {
   const mock = mocks.items?.find(m => m.id === sel) || null;
   // Clicking Mocks in the sidebar always lands on the overview, also when a mock was open before.
   // No mock is opened by itself: the Mocks button lands on the overview (sel null); a mock that was deleted sends you back to it.
-  useEffect(() => { if (sel && sel !== '__samples' && sel !== '__network' && mocks.items && !mocks.items.some((m) => m.id === sel)) setSel(null); }, [mocks.items, sel]);
+  useEffect(() => { if (sel && sel !== '__samples' && sel !== '__network' && sel !== '__record' && mocks.items && !mocks.items.some((m) => m.id === sel)) setSel(null); }, [mocks.items, sel]);
   const wantRoute = useRef(null);
   const [tabs, setTabsRaw] = useState(loadTabs); const setTabs = (f) => setTabsRaw((p) => { const n = typeof f === 'function' ? f(p) : f; if (n !== p) saveTabs(n); return n; });
   const lastOf = useRef({}); const shownSel = useRef(undefined);   // the route each mock was last left on
@@ -449,6 +451,7 @@ export default function MockModule({ active }) {
   const wantFolder = useRef('');   // the folder a new mock should be created in (set by a folder's menu)
   const create = async (name0, routes = [], folder = '') => { const name = uniqueName(name0); const fo = folder ? { folder, folderIcon: (mocks.items || []).find((x) => x.folder === folder)?.folderIcon || '' } : {}; const m = { id: newId(), name, ...fo, enabled: true, cors: true, requireKey: false, key: '', fallback: { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' }, routes }; await mocks.save(m, { immediate: true }); setSel(m.id); return m; };
   useEffect(() => { const take = () => { const p = takePendingMock(); if (p) { setSel(null); setSmpPreset({ target: 'new' }); setSmp(p); } }; take(); addEventListener('postern:mock-from', take); return () => removeEventListener('postern:mock-from', take); }, []);
+  useEffect(() => { const h = () => setSel('__record'); addEventListener('postern:open-recording', h); if (window.__posternOpenRecording) { window.__posternOpenRecording = false; h(); } return () => removeEventListener('postern:open-recording', h); }, []);
   const route = mock?.routes?.find(r => r.id === rsel);
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
   const addRoute = (m0 = mock) => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...m0, routes: [...(m0.routes || []), r] }); if (m0.id !== sel) { wantRoute.current = r.id; setSel(m0.id); } else setRsel(r.id); };
@@ -495,7 +498,7 @@ export default function MockModule({ active }) {
   const actions = {
     newMock: async (folder = '') => { const n = (await dlg.prompt(folder ? `New mock in “${folder}”` : 'New mock server', '', 'My API mock'))?.trim(); if (n) create(n, [], folder); },
     addSample: (id) => { setSmpPreset({ target: 'add', mockId: id }); setSmp(true); }, rebuildSample: (id, routeId) => { setSmpPreset({ target: 'rebuild', mockId: id, routeId }); setSmp(true); }, removeMock, restoreMocks, undoToast, deleteRoute,
-    fromSample: (folder = '') => { wantFolder.current = typeof folder === 'string' ? folder : ''; setSmpPreset({ target: 'new' }); setSmp(true); }, fromCollection: () => setPick(true), fromWsdl: () => setWsdl(true), samples: () => setSel('__samples'), network: () => setSel('__network'), importMocks, exportMocks,
+    fromSample: (folder = '') => { wantFolder.current = typeof folder === 'string' ? folder : ''; setSmpPreset({ target: 'new' }); setSmp(true); }, fromCollection: () => setPick(true), fromWsdl: () => setWsdl(true), samples: () => setSel('__samples'), network: () => setSel('__network'), record: () => setSel('__record'), importMocks, exportMocks,
   };
   const [shInfo, setShInfo] = useState(null);
   useEffect(() => { if (!mock?.id || !active) return undefined; let live = true; const load = () => api('/public/info').then((i) => live && setShInfo(i)).catch(() => {}); load(); const t = setInterval(load, 4000); return () => { live = false; clearInterval(t); }; }, [mock?.id, mock?.reach, mock?.publicPath, active]); // eslint-disable-line
@@ -515,7 +518,7 @@ export default function MockModule({ active }) {
       </>}
       <div className="col grow" style={{ minWidth: 0 }}>
       <MockTabs tabs={tabs} setTabs={setTabs} mocks={mocks.items || []} sel={sel} rsel={rsel} saveState={mocks.saveState} onOpen={openRoute} onNone={() => openMock(null)} />
-      {sel === '__samples' ? <Samples onClose={() => openMock(null)} /> : sel === '__network' ? <OnNetwork toast={toast} onClose={() => openMock(null)} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
+      {sel === '__samples' ? <Samples onClose={() => openMock(null)} /> : sel === '__network' ? <OnNetwork toast={toast} onClose={() => openMock(null)} /> : sel === '__record' ? <Record mocks={mocks.items || []} create={create} saveMock={mocks.save} toast={toast} dlg={dlg} active={active} onClose={() => openMock(null)} onSaved={openRoute} /> : !mock ? <MockHome mocks={mocks.items} toast={toast} onOpen={setSel} onBlank={async () => { const n = await dlg.prompt('New mock server', '', 'My API mock'); if (n) create(n); }} onCollection={() => setPick(true)} onWsdl={() => setWsdl(true)} onSample={() => setSmp(true)} /> : (
         <div className="col grow mock-page" style={{ minWidth: 0 }}>
           <div className="row mock-head" data-testid="mock-head" style={{ padding: '8px 14px', borderBottom: '1px solid var(--line)', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn sm ghost" data-testid="page-close" onClick={() => openMock(null)} title="Back to the overview of all mock servers" aria-label="Back to overview"><Icon n="chevl" s={13} />Overview</button>

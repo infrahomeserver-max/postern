@@ -581,3 +581,19 @@ table.rt td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-spa
 .cmp-list { border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 46vh; } .cmp-row { display: grid; grid-template-columns: 22px minmax(140px, 1fr) 130px 22px 130px; gap: 8px; align-items: center; padding: 4px 10px; font-size: 12.5px; border-bottom: 1px solid var(--line); } .cmp-row:hover { background: var(--hover); } .cmp-row.head { position: sticky; top: 0; background: var(--panel2); font-weight: 600; z-index: 1; }
 .cmp-mark { text-align: center; font-weight: 700; } .cmp-mark.differ { color: var(--warn); } .cmp-mark.onlyA, .cmp-mark.onlyB { color: var(--info); } .cmp-mark.same { color: var(--ok); }
 .statusbar > .sbar-prog { min-width: 0; flex: 0 1 auto; overflow: hidden; } .statusbar > .sbar-prog .progress { flex: 0 1 140px; min-width: 30px; } .statusbar > .btn, .statusbar > label { flex: none; }
+
+/* recording a real API */
+.rec-page { overflow: auto; padding: 22px 26px; } .rec-in { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.rec-on { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--err); } .rec-on i, .netchip.rec .ndot { width: 9px; height: 9px; border-radius: 50%; background: #e5484d; }
+.netchip.rec { color: var(--err); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) { .rec-on i, .netchip.rec .ndot { animation: recpulse 1.6s ease-in-out infinite; } }
+@keyframes recpulse { 50% { opacity: .35; } }
+.rec-notes { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.7; }
+.rec-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+.rec-card { display: flex; flex-direction: column; gap: 7px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); min-width: 0; } .rec-card code { min-width: 0; }
+.rec-list { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; flex: none; } .rec-list > * + * { border-top: 1px solid var(--line); }
+.rec-call { display: flex; align-items: center; gap: 9px; padding: 6px 12px; font-size: 12.5px; min-width: 0; } .rec-call > * { flex: none; } .rec-call > .grow { flex: 1 1 120px; min-width: 0; } .rec-call .method { width: 46px; } .rec-call .chip.ellipsis { flex: 0 1 auto; max-width: 45%; display: block; }
+.rec-open { display: flex; align-items: center; gap: 9px; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0; text-align: left; }
+.rec-item.off .rec-open { opacity: .55; } .rec-detail { padding: 4px 12px 12px 36px; display: flex; flex-direction: column; gap: 8px; } .rec-detail pre { margin: 0; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.rec-warn { display: flex; gap: 7px; align-items: center; color: var(--warn); font-size: 12.5px; }
+.rec-page input[type="checkbox"] { flex: none; }

@@ -11,6 +11,7 @@ import { parseChallenge, digestHeader, awsSign, jwtSign } from './authsig.js';
 import { resolveMock } from './publicsrv.js';
 import * as usage from './usage.js';
 import { secretName } from './secrets.js';
+import * as recorder from './recorder.js';
 
 // Connect-time DNS with a short, *validated* cache: every address is checked against the private-range blocklist
 // (when DEVHUB_BLOCK_PRIVATE=1) before it is cached, so caching can't be used to skip the check.
@@ -34,6 +35,8 @@ const agents = {
   insecure: new Agent({ ...pool, connect: { timeout: 15000, rejectUnauthorized: false, lookup: safeLookup } }),
 };
 const TEXT_RE = /(json|text|xml|javascript|html|x-www-form-urlencoded|csv|yaml|graphql|svg)/i;
+export const looksText = (ct, buf) => TEXT_RE.test(ct) || (!ct && (!buf.subarray(0, 2048).includes(0) || /^(\xff\xfe|\xfe\xff)/.test(buf.subarray(0, 2).toString('latin1'))));
+export const dispatcherFor = (net0, verifySsl, to) => customAgent(net0, verifySsl, proxyFor(net0, to), safeLookup) || (verifySsl ? agents.verify : agents.insecure);
 
 const blocked = new net.BlockList();
 for (const [n, p] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16], ['192.0.0.0', 24], ['198.18.0.0', 15], ['224.0.0.0', 4], ['240.0.0.0', 4]]) blocked.addSubnet(n, p, 'ipv4');
@@ -49,7 +52,7 @@ function isPrivate(ip) {
 
 const PRIVATE_MSG = 'Requests to private addresses are blocked on this server';
 /** With DEVHUB_BLOCK_PRIVATE=1: refuses an address inside the network. Runs for the first address and again for every redirect. */
-async function guardAddress(u) {
+export async function guardAddress(u) {
   if (!BLOCK_PRIVATE) return;
   const bare = u.hostname.replace(/^\[|\]$/g, '');
   const addrs = net.isIP(bare) ? [{ address: bare }] : await dnsp.lookup(bare, { all: true }).catch(() => []);
@@ -90,6 +93,17 @@ export function decodeText(buf, ct = '') {
 const list = (v, what) => { if (v === undefined || v === null) return []; if (!Array.isArray(v)) throw httpError(400, `${what} must be a list`); return v; };
 const pairsOf = (v, what) => list(v, what).filter((p) => Array.isArray(p) && p[0] !== undefined && p[0] !== null && p[0] !== '').map((p) => [String(p[0]), String(p[1] ?? '')]);
 const sentBytes = (p) => typeof p === 'string' ? Buffer.byteLength(p) : Buffer.isBuffer(p) ? p.length : 0;
+
+/** Why a call got no answer, in words. */
+export function reasonOf(e, u, timeoutMs) {
+  const code = e.cause?.code || e.code;
+  return e.name === 'AbortError' ? `Request timed out after ${timeoutMs} ms`
+    : code === 'ECONNREFUSED' ? `Connection refused (${u.host})`
+    : code === 'EBLOCKED' ? PRIVATE_MSG
+    : code === 'ENOTFOUND' ? `Could not resolve host ${u.hostname}`
+    : /certificate|self.signed|SSL/i.test(String(e.cause?.message || code)) ? `TLS error: ${e.cause?.message || code}. Disable "Verify SSL" to continue.`
+    : (e.cause?.message || e.message);
+}
 
 export const httpRouter = Router();
 
@@ -158,7 +172,7 @@ httpRouter.post('/send', async (req, res) => {
   res.on('close', () => { if (!res.writableEnded) ac.abort(); });
   const t0 = performance.now();
   try {
-    const send = (to, mm, hh, data) => fetch(to, { method: mm, headers: hh, body: data, signal: ac.signal, redirect: 'manual', dispatcher: customAgent(net0, verifySsl, proxyFor(net0, to), safeLookup) || (verifySsl ? agents.verify : agents.insecure) });
+    const send = (to, mm, hh, data) => fetch(to, { method: mm, headers: hh, body: data, signal: ac.signal, redirect: 'manual', dispatcher: dispatcherFor(net0, verifySsl, to) });
     const go = async (hh) => (followRedirects ? follow(send, u, m, hh, payload) : { r: await send(u, m, hh, payload), u, hops: 0, dropped: [] });
     let done = await go(h), r = done.r;
     if (sig?.type === 'digest' && r.status === 401 && done.u.origin === u.origin) {
@@ -181,26 +195,21 @@ httpRouter.post('/send', async (req, res) => {
     const buf = Buffer.concat(chunks);
     usage.recordOut(req.user.id, { host: u.host, bytesSent: sentBytes(payload), bytesRecv: size, ok: r.status < 400 });
     const ct = r.headers.get('content-type') || '';
-    const looksText = TEXT_RE.test(ct) || (!ct && (!buf.subarray(0, 2048).includes(0) || /^(\xff\xfe|\xfe\xff)/.test(buf.subarray(0, 2).toString('latin1'))));
+    const isText = looksText(ct, buf), text = isText ? decodeText(buf, ct) : undefined;
     const rh = [...r.headers].filter(([k]) => k !== 'set-cookie');
     for (const c of r.headers.getSetCookie?.() || []) rh.push(['set-cookie', c]);
     res.json({
       status: r.status, statusText: r.statusText, url: done.u.href, redirected: done.hops > 0, notForwarded: done.dropped.length ? done.dropped : undefined,
       headers: rh, contentType: ct, size, truncated,
       timeMs: Math.round(performance.now() - t0), ttfbMs: Math.round(ttfb),
-      isText: looksText,
-      bodyText: looksText ? decodeText(buf, ct) : undefined,
-      bodyBase64: !looksText ? buf.toString('base64') : undefined,
+      isText,
+      bodyText: text,
+      bodyBase64: !isText ? buf.toString('base64') : undefined,
     });
+    recorder.note(req.user.id, { via: 'requests', method: m, url: u, headers: Object.entries(h), body: payload, status: r.status, ms: Math.round(performance.now() - t0), answer: { headers: rh, ct, text, size, isText, truncated } });
   } catch (e) {
     if (e.status) { usage.recordOut(req.user.id, { host: u.host, bytesSent: sentBytes(payload), bytesRecv: 0, ok: false }); throw e; }
-    const code = e.cause?.code || e.code;
-    const msg = e.name === 'AbortError' ? `Request timed out after ${timeoutMs} ms`
-      : code === 'ECONNREFUSED' ? `Connection refused (${u.host})`
-      : code === 'EBLOCKED' ? PRIVATE_MSG
-      : code === 'ENOTFOUND' ? `Could not resolve host ${u.hostname}`
-      : /certificate|self.signed|SSL/i.test(String(e.cause?.message || code)) ? `TLS error: ${e.cause?.message || code}. Disable "Verify SSL" to continue.`
-      : (e.cause?.message || e.message);
+    const msg = reasonOf(e, u, timeoutMs);
     usage.recordOut(req.user.id, { host: u.host, bytesSent: sentBytes(payload), bytesRecv: 0, ok: false });
     throw httpError(502, msg);
   } finally { clearTimeout(timer); }

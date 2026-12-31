@@ -4,7 +4,7 @@ import { NAME, VERSION } from './brand.js';
 import { useAppearance } from './theme.js';
 import { loadUi } from './prefs.js';
 import { useStatus } from './status.js';
-import { NetProvider, NetChip, NetBanner, useNet } from './net.jsx';
+import { NetProvider, NetChip, RecordChip, NetBanner, useNet } from './net.jsx';
 import { useUpdateState, UpdateProgress, useUpdateTone } from './update.jsx';
 import { Logo, Icon, ToastProvider, ModuleLoading, Spinner, PasswordInput } from './ui.jsx';
 
@@ -88,7 +88,7 @@ function AuthScreen({ onAuth, registration }) {
 
 const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
 function RailDot() { const { mode } = useNet(); return mode === 'local' || mode === 'off' ? null : <i className={'netdot ' + mode} aria-hidden="true" />; }
-function StatusBar({ user, onNet }) {
+function StatusBar({ user, onNet, onRecording }) {
   const { jobs, last } = useStatus(); const upd = useUpdateState(); const list = Object.values(jobs); const j = list[0];
   const total = list.reduce((a, x) => a + (x.total || 0), 0), done = list.reduce((a, x) => a + (x.done || 0), 0);
   const pct = total ? Math.min(100, Math.round((done / total) * 100)) : null;
@@ -101,7 +101,7 @@ function StatusBar({ user, onNet }) {
         {pct !== null && <span>{pct}% · {fmtBytes(done)} of {fmtBytes(total)}</span>}
       </> : <span>Ready</span>}
       <span className="grow" />
-      <NetChip onOpen={onNet} />
+      <RecordChip onOpen={onRecording} /><NetChip onOpen={onNet} />
       {last && <span className="ellipsis" style={{ color: last.ok ? 'var(--ok)' : 'var(--err)' }}>{last.text}</span>}
     </footer>);
 }
@@ -153,9 +153,11 @@ export default function App() {
   useEffect(() => { const go = (e) => open(String(e.detail || '')); addEventListener('postern:goto', go); return () => removeEventListener('postern:goto', go); }, []); // eslint-disable-line
   const openBackup = () => { try { localStorage.setItem('dh.settingsTab', 'backup'); } catch { /* private mode */ } open('settings'); setTimeout(() => dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'backup' })), 50); };
   const openAbout = () => { try { localStorage.setItem('dh.settingsTab', 'about'); } catch { /* private mode */ } open('settings'); dispatchEvent(new CustomEvent('postern:settings-tab', { detail: 'about' })); };
-  // The first click on Settings after a new version is found goes straight to Settings > About; after that Settings opens where you left it.
-  const openSettings = () => { let first = false; try { first = updSt.phase === 'available' && localStorage.getItem('dh.updSeen') !== updSt.version; if (first) localStorage.setItem('dh.updSeen', updSt.version); } catch { /* private mode */ } if (first) openAbout(); else open('settings'); };
+  // Settings opens on About & updates every time; links to one section (mock sharing, account, …) still go straight there.
+  const openSettings = () => { if (active !== 'settings') openAbout(); };
+  const openRecording = () => { window.__posternOpenRecording = !visited.has('mock'); open('mock'); dispatchEvent(new Event('postern:open-recording')); };
   const cmdRef = useRef(); cmdRef.current = (c) => {   // commands from the desktop app's native menu
+    if (c === 'nav:settings') return openSettings();
     if (c.startsWith('nav:')) return open(c.slice(4));
     if (c === 'updates') return openAbout();
     if (c === 'signout') return logout();
@@ -190,7 +192,7 @@ export default function App() {
                   <Suspense fallback={<ModuleLoading />}><m.C active={active === m.id} user={user} go={open} run={(c) => cmdRef.current(c)} openNet={openNet} /></Suspense>
                 </div>))}
             </div>
-            <StatusBar user={user} onNet={openNet} />
+            <StatusBar user={user} onNet={openNet} onRecording={openRecording} />
           </div>
         </div></NetProvider>)}
     </ToastProvider>

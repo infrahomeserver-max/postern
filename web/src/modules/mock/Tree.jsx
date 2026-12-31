@@ -115,7 +115,7 @@ export default function MockTree({ mocks, sel, rsel, onHome, onOpenMock, onOpenR
     <div className="mock-tree col" data-testid="mock-tree" style={{ minHeight: 0, flex: 1 }}>
       <PanelBar search={search} setSearch={setSearch} placeholder="Search mocks" plus-tour="mock-new" onCollapse={collapseAll} onHide={panel.toggle}
         plus={[{ heading: 'Create' }, { label: 'New mock', icon: 'plus', run: () => actions.newMock('') }, { label: 'New folder', icon: 'folder', run: () => newFolder(null) },
-          { heading: 'New mock from…' }, { label: 'Sample response…', icon: 'file', run: () => actions.fromSample('') }, { label: 'Collection…', icon: 'box', run: actions.fromCollection }, { label: 'WSDL (SOAP)…', icon: 'term', run: actions.fromWsdl },
+          { heading: 'New mock from…' }, { label: 'Sample response…', icon: 'file', run: () => actions.fromSample('') }, { label: 'Collection…', icon: 'box', run: actions.fromCollection }, { label: 'WSDL (SOAP)…', icon: 'term', run: actions.fromWsdl }, { label: 'Real API, by recording it…', icon: 'rec', run: actions.record },
           { heading: 'Look around' }, { label: 'Sample ERP (dummy data)…', icon: 'db', run: actions.samples }, { label: 'Mocks on the network…', icon: 'globe', run: actions.network }]}
         more={[{ label: 'Import mocks…', icon: 'upload', run: actions.importMocks }, { label: 'Export all mocks', icon: 'download', run: actions.exportMocks, disabled: !all.length }]} />
       <div className="mt-scroll" style={{ overflow: 'auto', flex: 1, padding: '0 6px 8px' }}>

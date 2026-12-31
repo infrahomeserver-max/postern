@@ -14,6 +14,7 @@ import { mockRouter, mockApi, rebuildIndex } from './mock.js';
 import { publicApi, usageApi, startPublic, stopPublic } from './publicsrv.js';
 import * as usage from './usage.js';
 import { backupRouter, scheduleCopies } from './backups.js';
+import { recordProxy, recordApi } from './recproxy.js';
 import { workdayRouter } from './samples/workday.js';
 
 const app = express();
@@ -51,10 +52,11 @@ app.use(compression({ level: 4, threshold: 1024 })); // level 4: ~3x less CPU th
 app.use(cookieParser());
 
 app.use('/sample/workday', workdayRouter); // dummy ERP for testing extractors (public, fake data)
+app.use('/mock/rec', recordProxy); // an API being recorded: unguessable token, only leads to the address its owner chose
 app.use('/mock', mockRouter); // public, unguessable-URL mock endpoints (no session, no CSRF header)
 
 const api = express.Router();
-const KNOWN = /^\/(docs|http|sites|sftp|local|mocks|public|usage)(\/|$)/;
+const KNOWN = /^\/(docs|http|sites|sftp|local|mocks|record|public|usage)(\/|$)/;
 // Liveness ping (no session). In desktop mode the page pings while it is open; see the idle exit below.
 let lastPing = Date.now();
 api.get('/ping', (_req, res) => { lastPing = Date.now(); res.set('Cache-Control', 'no-store').json({ app: 'postern' }); });
@@ -72,6 +74,7 @@ api.use('/sites', requireAuth, sitesRouter);
 api.use('/sftp', requireAuth, sftpRouter);
 api.use('/local', requireAuth, localRouter);
 api.use('/mocks', requireAuth, mockApi);
+api.use('/record', requireAuth, recordApi);
 api.use('/public', requireAuth, publicApi);
 api.use('/usage', requireAuth, usageApi);
 api.use((_req, _res, next) => next(Object.assign(new Error('Not found'), { status: 404 })));

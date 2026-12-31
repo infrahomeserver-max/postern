@@ -27,7 +27,7 @@ function rng(seed) { // small deterministic PRNG so output is repeatable for the
 }
 const hash = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 
-function makeFaker(salt) {
+export function makeFaker(salt) {
   const memo = new Map();
   const mem = (kind, orig, make) => {
     const k = kind + '\u0000' + orig;
@@ -183,9 +183,9 @@ export function detect(text) { const t = String(text).trimStart(); return t.star
 
 export function anonymize(text, opts = {}) {
   const keep = new Set((opts.keep || []).map(s => String(s).trim().toLowerCase()).filter(Boolean));
-  const maxItems = Math.max(1, Math.min(1000, Number(opts.maxItems) || 3));
+  const maxItems = opts.all ? Infinity : Math.max(1, Math.min(1000, Number(opts.maxItems) || 3));
   const ctx = { keep, maxItems, originals: new Set() };
-  const f = makeFaker(opts.salt ?? 'postern'); // memo is per call
+  const f = opts.faker || makeFaker(opts.salt ?? 'postern'); // memo is per call, unless several answers share one (a recording)
   const kind = detect(text);
   if (opts.verbatim) {   // built-in templates: the values are already fictional, so keep them exactly as written
     let output = String(text).trim();

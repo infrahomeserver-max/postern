@@ -233,8 +233,8 @@ function AutoLock() {
 
 export default function Settings({ user }) {
   const ids = SECTIONS.filter(x => typeof x !== 'string').map(x => x[0]);
-  const fix = (t) => (t === 'security' ? 'account' : ids.includes(t) ? t : 'appearance');   // an old saved tab name must never leave the page blank
-  const [tab, setTabRaw] = useState(() => { try { return fix(localStorage.getItem('dh.settingsTab')); } catch { return 'appearance'; } });
+  const fix = (t) => (t === 'security' ? 'account' : ids.includes(t) ? t : 'about');   // an old saved tab name must never leave the page blank
+  const [tab, setTabRaw] = useState(() => { try { return fix(localStorage.getItem('dh.settingsTab')); } catch { return 'about'; } });
   const setTab = (t) => setTabRaw(fix(t));
   const pickTab = (t) => { setTab(t); try { localStorage.setItem('dh.settingsTab', t); } catch { /* ignore */ } };
   const toast = useToast(); const dlg = useDialogs();

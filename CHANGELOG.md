@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.46
+
+- **Mocks, record a real API**: + → *Real API, by recording it…* Make your calls once, from Requests or from your own program through the address Postern shows. Every address becomes a route, every different answer an example with the condition that tells it from the others. Works for REST and SOAP.
+- **Recording, private data**: passwords, tokens, keys and cookies are left out of the headers, the address and the answers. Names, ids, amounts and dates are swapped for made-up ones unless you untick that; an id in a list still finds its record. Nothing is saved before you have looked through it.
+- A red *Recording* sign in the status bar on every screen while a recording runs.
+- **Placeholders**: `{{mock.url}}` is the address of the mock itself, for links inside an answer. `{{$open}}` gives two opening braces as plain text.
+- **Settings** opens on *About & updates*.
+
+
 ## 0.2.45
 
 - **Transfer, lost connection**: Postern connects again by itself for about five minutes and goes on in the middle of the file, for uploads, downloads and copies on the server, over SFTP and FTP. *Try now* does not wait for the next attempt. If the file changed meanwhile, it starts from the beginning. Servers that ask for a one-time code have to be connected again by you.

@@ -6,7 +6,7 @@ export const TOUR = [
   { target: 'home', title: 'The Postern logo is Home', text: 'Click it any time to come back to the start page: your parts, the mock server switch and recent requests.' },
   { go: 'api', target: 'nav-api', title: 'Requests', text: 'Send REST and SOAP requests here, keep them in collections, and use environments for things that change, such as the server address or a token.' },
   { go: 'mock', target: 'nav-mock', title: 'Mocks', text: 'A mock is a stand-in server that answers like the real one. You can share it with your team when you need to.' },
-  { target: 'mock-new', title: 'Make a mock', text: 'The + button offers a blank mock, one made from a collection, a WSDL, or a sample response with the private data replaced by fake values.' },
+  { target: 'mock-new', title: 'Make a mock', text: 'The + button offers a blank mock, one made from a collection, a WSDL, a recording of the real API, or a sample response with the private data replaced by fake values.' },
   { target: 'mock-picker', title: 'Your mocks', text: 'This panel lists your folders, mocks and their routes, Drag a mock into a folder, or a route onto another mock.' },
   { go: 'sftp', target: 'nav-sftp', title: 'Transfer', text: 'Browse and move files over SFTP. Save servers as sites; Postern remembers each server\'s key, so a changed server is flagged.' },
   { target: 'nav-guide', title: 'Help is always here', text: 'The Guide has searchable help pages and walkthroughs that point at the real buttons, like this tour. You can replay this tour from there.' },
@@ -32,6 +32,13 @@ export const WALKTHROUGHS = [
     { title: 'Paste a real response', text: 'Paste a JSON or XML response and press "Review fields". Each field shows what it becomes (name, email, amount, date…). Change any type, pick how many records you want, then create the mock. A list becomes as many records as you ask for. You can also press "Mock this response" under any response in Requests.' },
     { target: 'mock-copy', click: true, title: 'Copy its address', text: 'Click Copy on a route: the full address, a cURL command, a mock:// address, or open it straight in Requests.' },
     { target: 'mock-log', title: 'Watch the calls', text: 'Each call shows up in the request log as it arrives.' },
+  ] },
+  { id: 'record-mock', group: 'Mocks', title: 'Make a mock by recording a real API', time: '3 min', steps: [
+    { go: 'mock', target: 'mock-new', click: true, title: 'Open the New menu', text: 'Click +, then choose "Real API, by recording it…".' },
+    { target: 'rec-url|mock-new', title: 'Type the address', text: 'The part that all your calls share, for example https://api.example.com/v1. Then press Start recording.' },
+    { title: 'Make your calls', text: 'Send them from Requests as always, or let your own program use the address shown on the page. They reach the real system. A red "Recording" sign stays in the status bar.' },
+    { target: 'rec-stop|mock-new', click: true, title: 'Stop and review', text: 'Each address becomes one route. Untick what you do not need and open a row to see its answers.' },
+    { target: 'rec-save|mock-new', title: 'Save', text: 'Names, ids and amounts are swapped for made-up ones unless you untick that. Save as a new mock or add to one you have.' },
   ] },
   { id: 'try-failures', group: 'Mocks', title: 'Test failures, empty reports and paging', time: '4 min', steps: [
     { go: 'mock', target: 'mock-scenarios|mock-new', title: 'Examples', text: 'Select a route. Its own answer is "Data". Examples are the other answers the real system can give.' },

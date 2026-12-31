@@ -171,7 +171,7 @@ function match(pattern, path) {
 /* ---- SOAP: find the operation (first element inside Body) and SOAPAction without a full XML parse.
    Bounded manual scan of the first 64 KB: no backtracking regexes, so hostile bodies can't cause slowdowns, and no entity expansion. ---- */
 const E11 = 'http://schemas.xmlsoap.org/soap/envelope/', E12 = 'http://www.w3.org/2003/05/soap-envelope';
-function soapInfo(req, raw) {
+export function soapInfo(req, raw) {
   const head = raw.slice(0, 65536);
   const ct = req.get('content-type') || '';
   const hdrAct = req.get('soapaction'); const ctAct = /action\s*=\s*"?([^";]*)"?/i.exec(ct);
@@ -334,6 +334,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   const ctx = { params, query: req.query, headers: Object.fromEntries(Object.entries(req.headers)), body, method: req.method, path: sub,
     soap: { operation: soap.operation, action: soap.action, version: soap.version },
     xml: new Proxy({}, { get: (_, k) => typeof k === 'string' ? xmlTag(rawBody, k) : undefined }) };
+  { const all = segs(req.originalUrl), n = rest ? [].concat(rest).filter(Boolean).length : 0; ctx.mock = { url: `${req.protocol}://${req.get('host')}/${all.slice(0, all.length - n).join('/')}` }; }   // {{mock.url}}: the address this mock was called at
   ctx.jwt = decodeJwt(req.get('authorization'));
   ctx.echo = { method: req.method, path: sub, query: req.query, headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, SENSITIVE.has(k) && k !== 'authorization' ? '••••' : v])), body, jwt: ctx.jwt };
   const unmatchedSoap = !route && soap.isSoap;

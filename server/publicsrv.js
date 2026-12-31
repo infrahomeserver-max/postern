@@ -16,6 +16,7 @@ import { db, docs } from './db.js';
 import { httpError } from './auth.js';
 import { serveMock, rawBody, findByPath, calls, reachOf } from './mock.js';
 import * as usage from './usage.js';
+import { brief as recordingOf } from './recorder.js';
 import { parseNets, inNets, clientIp, isLoopback, isPrivateIp, isLocalOrPrivate, cleanPublicPath, normIp, macFor } from './netutil.js';
 
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version; } catch { return ''; } })();
@@ -338,7 +339,7 @@ publicApi.get('/activity', (req, res) => {
   const recent = ring.filter((e) => e.t >= since && (admin || e.uid === uid));
   const last = recent[recent.length - 1];
   res.json({
-    mode, listening: status.listening, port: status.port, host: status.host, error: status.error, internetUntil, expiredAt: lastExpired || null, isAdmin: admin,
+    recording: recordingOf(uid), mode, listening: status.listening, port: status.port, host: status.host, error: status.error, internetUntil, expiredAt: lastExpired || null, isAdmin: admin,
     shared: eligible.length, exposed, unkeyed: mode === 'internet' ? eligible.filter((m) => reachOf(m) === 'internet').length - eligible.filter((m) => reachOf(m) === 'internet' && hasKey(m)).length : 0,
     recent: { calls: recent.length, callers: new Set(recent.map((e) => e.caller || e.ip)).size, blocked: admin ? blocked.filter((t) => t >= since).length : 0,
       last: last ? { t: last.t, ip: last.ip, caller: last.caller, scope: last.scope } : null },

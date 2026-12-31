@@ -12,6 +12,7 @@ export const PLACEHOLDERS = [
     ['SOAP operation', '{{soap.operation}}', 'GetWorker'],
     ['Claim of the bearer token', '{{jwt.claims.sub}}', 'the “sub” of the token, not checked'],
     ['Method and path', '{{method}} {{path}}', 'GET /users/42'],
+    ['Address of this mock', '{{mock.url}}', 'for links in the answer that lead back to the mock'],
     ['The whole request', '{{echo}}', 'all of it as JSON; use it alone'],
   ]],
   ['People and companies', [
