@@ -206,8 +206,8 @@ function SoapBar({ req, set, onSwitchOp, onLoadOps }) {
   );
 }
 
-export default function Editor({ tab, set, onSend, onSave, onCode, running, vars, onCancel, onSwitchOp, onLoadOps }) {
-  const req = tab.req; const soap = !!req.soap; const [sub, setSub] = useState(soap ? 'body' : 'params');
+export default function Editor({ tab, set, setView, onSend, onSave, onCode, running, vars, onCancel, onSwitchOp, onLoadOps }) {
+  const req = tab.req; const soap = !!req.soap; const picked = tab.view?.req; const sub = !picked || picked === (soap ? 'params' : 'assert') ? (soap ? 'body' : 'params') : picked; const setSub = (req) => setView({ req });
   const onUrl = (url) => set({ url, params: paramsFromUrl(url, req.params) });
   const onParams = (params) => set({ params, url: urlFromParams(req.url, params) });
   const nEn = (a) => a.filter(x => x.enabled !== false && x.key).length;

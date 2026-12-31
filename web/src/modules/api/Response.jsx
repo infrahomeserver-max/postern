@@ -20,9 +20,11 @@ function TableView({ rows, all, onAll }) {
     </div>);
 }
 
-function BodyView({ resp }) {
-  const [mode, setMode] = useState('pretty'); const [full, setFull] = useState(false); const [forcePretty, setForce] = useState(false);
-  const toast = useToast(); const [wrap, setWrap] = useState(true); const [flt, setFlt] = useState(''); const [fltOpen, setFltOpen] = useState(false); const [allRows, setAllRows] = useState(false);
+function BodyView({ resp, view, setView }) {
+  // how the body is shown belongs to the request tab: it is still there after another tab or a new send
+  const { mode = 'pretty', wrap = true, flt = '', fltOpen = false } = view; const setMode = (m) => setView({ mode: m }); const setFlt = (x) => setView({ flt: x }); const clicked = useRef(false);
+  const [full, setFull] = useState(false); const [forcePretty, setForce] = useState(false);
+  const toast = useToast(); const [allRows, setAllRows] = useState(false);
   const [ui] = useUi(); const SHOW_LIMIT = ui.viewerKB > 0 ? ui.viewerKB * 1024 : Infinity; const PRETTY_LIMIT = ui.viewerKB > 0 ? Math.max(512, ui.viewerKB) * 1024 : 5e6;
   const ct = resp.contentType || '';
   const isJson = /json/i.test(ct) || (resp.isText && /^\s*[{[]/.test(resp.bodyText || ''));
@@ -64,14 +66,14 @@ function BodyView({ resp }) {
         <span className="grow" />
         {resp.isText && mode !== 'preview' && <>
           {foldable && <><button className="btn sm ghost" data-testid="collapse-all" onClick={() => send('collapse')} title="Fold every block except the outer one">Collapse all</button><button className="btn sm ghost" data-testid="expand-all" onClick={() => send('expand')}>Expand all</button></>}
-          {(isJson || isXml) && <button className={'icon-btn' + (fltOpen || flt ? ' on' : '')} data-testid="filter-open" onClick={() => setFltOpen((o) => !o)} title={isXml ? 'Filter with XPath' : 'Filter with a JSON path'} aria-label="Filter response" aria-pressed={fltOpen}><Icon n="filter" s={15} /></button>}
-          {mode !== 'table' && <button className={'icon-btn' + (wrap ? ' on' : '')} data-testid="wrap-toggle" onClick={() => setWrap((w) => !w)} title={wrap ? 'Long lines wrap (click to scroll sideways)' : 'Long lines scroll sideways (click to wrap)'} aria-label="Wrap lines" aria-pressed={wrap}><Icon n="wrap" s={15} /></button>}
+          {(isJson || isXml) && <button className={'icon-btn' + (fltOpen || flt ? ' on' : '')} data-testid="filter-open" onClick={() => { clicked.current = true; setView({ fltOpen: !fltOpen }); }} title={isXml ? 'Filter with XPath' : 'Filter with a JSON path'} aria-label="Filter response" aria-pressed={fltOpen}><Icon n="filter" s={15} /></button>}
+          {mode !== 'table' && <button className={'icon-btn' + (wrap ? ' on' : '')} data-testid="wrap-toggle" onClick={() => setView({ wrap: !wrap })} title={wrap ? 'Long lines wrap (click to scroll sideways)' : 'Long lines scroll sideways (click to wrap)'} aria-label="Wrap lines" aria-pressed={wrap}><Icon n="wrap" s={15} /></button>}
           <button className="icon-btn" data-testid="find-open" onClick={() => send('find')} title="Find in response (Ctrl+F)" aria-label="Find in response"><Icon n="search" s={15} /></button></>}
         <button className="icon-btn" onClick={copy} title="Copy body" aria-label="Copy body"><Icon n="copy" s={15} /></button>
         <button className="icon-btn" onClick={save} title="Save response to file" aria-label="Save response"><Icon n="download" s={15} /></button>
       </div>
       {fltOpen && (isJson || isXml) && <div className="row" style={{ padding: '5px 10px', gap: 8, borderBottom: '1px solid var(--line)' }} data-testid="filter-bar">
-        <Icon n="filter" s={13} c="var(--muted)" /><input autoFocus className="grow mono" style={{ fontSize: 12.5 }} value={flt} onChange={(e) => setFlt(e.target.value)} placeholder={isXml ? 'XPath, e.g. //item/name' : 'JSON path, e.g. $.data[*].id  or  data[0].name'} aria-label="Filter expression" spellCheck={false} />
+        <Icon n="filter" s={13} c="var(--muted)" /><input autoFocus={clicked.current} className="grow mono" style={{ fontSize: 12.5 }} value={flt} onChange={(e) => setFlt(e.target.value)} placeholder={isXml ? 'XPath, e.g. //item/name' : 'JSON path, e.g. $.data[*].id  or  data[0].name'} aria-label="Filter expression" spellCheck={false} />
         {flt && <span className={filtered?.error ? 'chip err' : 'muted'} data-testid="filter-status" style={{ fontSize: 12 }}>{filtered?.error ? filtered.error : `${filtered?.n ?? 0} match${filtered?.n === 1 ? '' : 'es'}`}</span>}
         {flt && <button className="btn sm ghost" onClick={() => setFlt('')}>Clear</button>}</div>}
       {bigRaw && <div className="row" style={{ padding: '6px 12px', background: 'var(--panel2)' }}><span className="muted">Large response ({fmtBytes(resp.size)}) — shown as-is to keep the app fast.</span><button className="btn sm" onClick={() => setForce(true)}>Pretty-print anyway</button></div>}
@@ -93,11 +95,12 @@ export function fileNameOf(resp) {
   n ||= /filename\s*=\s*"?([^";]+)"?/i.exec(cd)?.[1]; if (!n) { try { n = decodeURIComponent(new URL(resp.url).pathname.split('/').pop()); } catch { /* none */ } }
   n = String(n || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(-120).replace(/^\.+/, ''); return /\.\w{1,8}$/.test(n) ? n : 'response.bin';
 }
-export default function Response({ tab, onExample, onClear, onMock }) {
-  const [sub, setSub] = useState('body'); const [back, setBack] = useState(0);
+export default function Response({ tab, setView, onExample, onClear, onMock }) {
+  const view = tab.view || {}; const sub = view.res || 'body'; const setSub = (res) => setView({ res });
+  const back = view.back && view.back.of === tab.resp ? view.back.n : 0; const setBack = (n) => setView({ back: n ? { n, of: tab.resp } : null });   // a new response shows itself
   // the last few responses of this request tab are kept in memory (not saved anywhere) so two sends can be compared
   const mem = useRef({ last: {}, past: {} });
-  if (tab.resp && mem.current.last[tab.tid] !== tab.resp) { const prev = mem.current.last[tab.tid]; if (prev) mem.current.past[tab.tid] = [prev, ...(mem.current.past[tab.tid] || [])].slice(0, 5); mem.current.last[tab.tid] = tab.resp; if (back) setBack(0); }
+  if (tab.resp && mem.current.last[tab.tid] !== tab.resp) { const prev = mem.current.last[tab.tid]; if (prev) mem.current.past[tab.tid] = [prev, ...(mem.current.past[tab.tid] || [])].slice(0, 5); mem.current.last[tab.tid] = tab.resp; }
   const past = mem.current.past[tab.tid] || [];
   const r = back ? past[back - 1] || tab.resp : tab.resp;
   if (tab.running) return <div className="empty"><div className="col" style={{ alignItems: 'center', gap: 10 }}><Spinner />Sending request…</div></div>;
@@ -129,10 +132,10 @@ export default function Response({ tab, onExample, onClear, onMock }) {
         { id: 'body', label: 'Body' }, { id: 'headers', label: 'Headers', badge: r.headers.length },
         { id: 'cookies', label: 'Cookies', badge: cookies.length || null },
         { id: 'tests', label: tab.tests.length ? `Tests (${passed}/${tab.tests.length})` : 'Tests' }, { id: 'console', label: 'Console', badge: tab.logs.length || null }]} />
-      {sub === 'body' && <BodyView key={back} resp={r} />}
+      {sub === 'body' && <BodyView key={tab.tid + ':' + back} resp={r} view={view} setView={setView} />}
       {sub === 'headers' && <div style={{ overflow: 'auto' }}><table className="kv"><tbody>{r.headers.map(([k, v], i) => <tr key={i}><td style={{ padding: '5px 10px', width: 220, fontWeight: 600 }}>{k}</td><td className="mono" style={{ padding: '5px 10px', wordBreak: 'break-all' }}>{v}</td></tr>)}</tbody></table></div>}
       {sub === 'cookies' && (cookies.length ? <div style={{ overflow: 'auto' }}><table className="kv"><thead><tr><th>Name</th><th>Value</th><th>Attributes</th></tr></thead><tbody>{cookies.map((c, i) => <tr key={i}><td style={{ padding: '5px 10px' }}>{c.name}</td><td className="mono" style={{ padding: '5px 10px' }}>{c.value}</td><td className="muted" style={{ padding: '5px 10px' }}>{c.attrs}</td></tr>)}</tbody></table></div> : <div className="empty">No cookies were set</div>)}
-      {sub === 'tests' && (tab.tests.length ? <div style={{ overflow: 'auto', padding: 10 }}>{tab.tests.map((t, i) => <div key={i} className="row" style={{ padding: '5px 4px', alignItems: 'flex-start' }}><span className={'chip ' + (t.pass ? 'ok' : 'err')}>{t.pass ? 'PASS' : 'FAIL'}</span><div><div>{t.name}</div>{t.error && <div className="muted mono" style={{ fontSize: 12 }}>{t.error}</div>}</div></div>)}</div> : <div className="empty">No tests ran. Add them in the request's <b>Tests</b> tab.</div>)}
+      {sub === 'tests' && (tab.tests.length ? <div style={{ overflow: 'auto', padding: 10 }}>{tab.tests.map((t, i) => <div key={i} className="row" style={{ padding: '5px 4px', alignItems: 'flex-start' }}><span className={'chip ' + (t.pass ? 'ok' : 'err')}>{t.pass ? 'PASS' : 'FAIL'}</span><div><div>{t.name}</div>{t.error && <div className="muted mono" style={{ fontSize: 12 }}>{t.error}</div>}</div></div>)}</div> : <div className="empty"><div>{(tab.req.tests || '').trim() ? 'No tests ran for this response.' : 'This request has no tests yet.'}<div style={{ marginTop: 10 }}><button type="button" className="btn sm" data-testid="open-tests" onClick={() => setView({ req: 'tests' })}>{(tab.req.tests || '').trim() ? 'Show the tests' : 'Write a test'}</button></div></div></div>)}
       {sub === 'console' && (tab.logs.length ? <pre className="code">{tab.logs.map(l => `[${l.src || 'script'}] ${l.level}: ${l.text}`).join('\n')}</pre> : <div className="empty">Nothing logged</div>)}
     </div>
   );

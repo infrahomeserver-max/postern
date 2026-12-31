@@ -2,6 +2,7 @@
 // also in mocks that were typed by hand. Nothing extra is saved: the body is the only truth. Pure functions, no DOM.
 //   templateFields(body)         -> { kind, fields: [{ id, path, key, group, text, start, end, quoted, type, every, … }] } or { error }
 //   setType / setEvery / setFixed(body, field, …) -> the new body
+import { unturn } from '../../../../server/fakedata.js';
 import { tokenFor, repeats, TYPES, isFrameAttr } from './samplegen.js';
 
 export const MAX_FIELDS = 2000;
@@ -13,15 +14,15 @@ const escXml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 /** What a piece of the template makes. */
 export function describe(text) {
   const t = String(text ?? ''); if (!t.includes('{{')) return { type: 'keep' };
-  const ev = /~every=(\d+)/.exec(t); const every = ev ? Number(ev[1]) : undefined; const bare = t.replace(/\s~(every|as|null|min|max)=\w+/g, '');
-  const is = (re) => re.test(bare); const R = '(?: \\w+)?'; const out = (type, x) => ({ type, every, sometimesEmpty: /~null=/.test(t), ...x });
+  const ev = /~every=(\d+)/.exec(t); const like = /~like=([\d.]+)/.exec(t)?.[1]; const every = ev ? Number(ev[1]) : undefined; const bare = t.replace(/\s~(every|like|as|null|min|max)=[\w.]+/g, '');
+  const is = (re) => re.test(bare); const R = '(?: \\w+)?'; const out = (type, x) => ({ type, every: like ? 'like' : every, like, sometimesEmpty: /~null=/.test(t), ...x });
   if (is(new RegExp(`^(\\{\\{\\$int \\d+ \\d+\\}\\} ?[/|-] ?)?\\{\\{\\$name${R}\\}\\}( \\(\\{\\{\\$int \\d+ \\d+\\}\\}\\))?$`))) return out('name');
   for (const k of ['firstName', 'lastName', 'email', 'phone', 'company', 'city']) if (is(new RegExp(`^\\{\\{\\$${k}${R}\\}\\}$`, 'i'))) return out(k);
   if (is(/^\{\{\$guid( plain)?\}\}$/)) return out('guid', { plain: / plain/.test(bare) }); if (is(/^\{\{\$code [\w-]+\}\}$/)) return out('code');
   if (is(/^\{\{\$date [^{}]*\}\}[^{}]*$/)) return out('date', { byRule: /(rule|days?|workday|period|mix|spread|over|from|to)=/.test(bare) });
   if (is(/^\{\{\$amount [^{}]*\}\}$/)) return out('amount'); if (is(/^\{\{\$int [^{}]*\}\}$/)) return out('int');
-  if (is(/^[^{}]*\{\{(@n:?\d*|\$seq \d+)\}\}$/)) return out('pattern', { every: every ?? (/@n/.test(bare) ? 0 : undefined) }); if (is(/^[^{}]+\{\{\$int \d+ \d+ \d+\}\}$/)) return out('pattern');
-  if (is(/^\{\{\$turn [^{}]*\}\}$/)) return { type: 'keep', turn: true };
+  if (is(/^[^{}]*\{\{(@n:?\d*|\$seq \d+)\}\}$/)) return out('pattern', { every: like ? 'like' : every ?? (/@n/.test(bare) ? 0 : undefined) }); if (is(/^[^{}]+\{\{\$int \d+ \d+ \d+\}\}$/)) return out('pattern');
+  if (is(/^\{\{\$(turn|any) [^{}]*\}\}$/)) { const v = bare.replace(/^\{\{\$\w+ |\}\}$/g, '').split('|'); return { type: 'keep', turn: v, every: /^\{\{\$any/.test(bare) ? 'random' : undefined, doubles: new Set(v).size < v.length }; }
   if (is(/^\{\{\$pick [^{}]*\}\}$/)) return out(tokenFor({ type: 'text' }) === bare ? 'text' : 'pick');
   return { type: 'other' };
 }
@@ -81,7 +82,10 @@ export function setType(body, f, type, kind) {
   const tok = repeats(tokenFor({ type, ...c }, f.inRow), f.inRow ? f.every : undefined, f.id);
   return put(body, f, tok, !(NUMERIC.has(type) && !f.quoted), kind);
 }
-export const setEvery = (body, f, every, kind) => put(body, f, repeats(f.text, every, f.id), f.quoted, kind);
+const keepText = (f, how) => { const nul = /~null=\d+/.exec(f.text)?.[0]; const v = how === 'values' ? [...new Set(f.turn)] : f.turn; return `{{$${how === 'random' ? 'any' : 'turn'} ${v.join('|')}${nul ? ' ' + nul : ''}}}`; };
+/** 'one': the first of the sample's values from now on, in every record. */
+export const setKeepOne = (body, f, kind) => { const v = unturn(f.turn[0]); return v === null && kind === 'json' ? body.slice(0, f.start) + 'null' + body.slice(f.end) : setFixed(body, f, v ?? '', kind); };
+export const setEvery = (body, f, every, kind) => put(body, f, f.turn ? keepText(f, every) : repeats(f.text, every, f.id, f.like), f.quoted, kind);
 /** A fixed value; in JSON a number, true, false or null stays what it is when the field was not text before. */
 export function setFixed(body, f, value, kind) { const v = String(value).replaceAll('{{', '{ {'); if (kind === 'xml') return put(body, f, escXml(v), true, kind); return !f.quoted && /^(-?\d+(\.\d+)?|true|false|null)$/.test(v) ? put(body, f, v, false, kind) : put(body, f, v, true, kind); }
 export const fixedText = (f, kind) => (kind === 'xml' ? unXml(f.text) : String(f.text));

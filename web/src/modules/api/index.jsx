@@ -70,6 +70,7 @@ export default function ApiTester({ active }) {
     else setGlobals({ ...globals, [k]: value });
   };
   const patch = useCallback((id, fn) => setTabs(ts => ts.map(t => t.tid === id ? { ...t, ...(typeof fn === 'function' ? fn(t) : fn) } : t)), []);
+  const setTabView = (p) => patch(cur.tid, (t) => ({ view: { ...t.view, ...p } }));   // which inner tabs are open and how the body is shown, for each request tab
   const setReq = (p) => cur.req && patch(cur.tid, t => ({ req: { ...t.req, ...p }, dirty: true }));
   const openTab = (t) => { setTabs(ts => [...ts, t]); setTid(t.tid); };
   useEffect(() => { const take = () => { const p = takePendingReq(); if (p) openTab(mkTab(newRequest(p))); }; take(); addEventListener('postern:request-from', take); return () => removeEventListener('postern:request-from', take); }, []); // eslint-disable-line
@@ -245,7 +246,7 @@ export default function ApiTester({ active }) {
   const runColl = modal?.type === 'run' ? coll.items?.find(c => c.id === modal.cid) : null;
   return (
     <>
-      <Sidebar panel={panel} collections={coll.items} history={hist.items} envs={envs.items} activeEnvId={activeEnvId} activeEnvTab={isEnvTab ? cur.envId : null} view={view} setView={setView} act={act} activeId={cur.src?.rid}
+      <Sidebar panel={panel} collections={coll.items} history={hist.items} envs={envs.items} activeEnvId={activeEnvId} activeEnvTab={isEnvTab ? cur.envId : null} view={view} setView={setTabView} act={act} activeId={cur.src?.rid}
         onHistory={(h) => openTab(mkTab(clone(h.req)))} onClearHistory={() => hist.clear()} />
       <div className="col grow" style={{ minWidth: 0 }}>
         <div className="tabbar" style={{ paddingRight: 10 }}>
@@ -290,11 +291,11 @@ export default function ApiTester({ active }) {
           </div>; })()}
         <div className="split-v" ref={box}>
           <div className="col" style={{ height: split + '%', minHeight: 0 }}>
-            <Editor key={cur.tid} tab={cur} set={setReq} onSend={() => trySend()} onCancel={() => ctrls.current[cur.tid]?.abort()} onSave={() => doSave()} running={cur.running} vars={vars}
+            <Editor key={cur.tid} tab={cur} set={setReq} setView={setTabView} onSend={() => trySend()} onCancel={() => ctrls.current[cur.tid]?.abort()} onSave={() => doSave()} running={cur.running} vars={vars}
               onSwitchOp={switchOp} onLoadOps={loadOps} onCode={() => { setModal({ type: 'code', prepared: prepare(cur.req, vars) }); }} />
           </div>
           <div className="resizer" onMouseDown={drag} role="separator" aria-orientation="horizontal" />
-          <div className="col" style={{ height: (100 - split) + '%', minHeight: 0 }}><Response tab={cur} onMock={(r) => { let path = '/'; try { path = new URL(r.url).pathname.split('/').map((x) => (/^\d+$/.test(x) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(x) ? ':id' : x)).join('/') || '/'; } catch { /* keep / */ } setPendingMock({ text: r.bodyText || '', method: (cur.req.method || 'GET').toUpperCase(), path, status: r.status }); dispatchEvent(new CustomEvent('postern:goto', { detail: 'mock' })); }} onClear={() => patch(cur.tid, { resp: null, error: null, tests: [], logs: [] })} onExample={(r) => { const ex = { name: `${r.status} ${r.statusText || ''}`.trim(), status: r.status, headers: r.headers.filter(([k]) => !/^(set-cookie|content-length|content-encoding|transfer-encoding|connection|date|server)$/i.test(k)).map(([key, value]) => ({ key, value, enabled: true })), body: (r.bodyText || '').slice(0, 200000) }; setReq({ examples: [...(cur.req.examples || []).filter(e => e.name !== ex.name), ex] }); toast(cur.src ? `Example saved — press Save to keep it` : 'Example added — Save the request to keep it', 'success'); }} /></div>
+          <div className="col" style={{ height: (100 - split) + '%', minHeight: 0 }}><Response tab={cur} setView={setTabView} onMock={(r) => { let path = '/'; try { path = new URL(r.url).pathname.split('/').map((x) => (/^\d+$/.test(x) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(x) ? ':id' : x)).join('/') || '/'; } catch { /* keep / */ } setPendingMock({ text: r.bodyText || '', method: (cur.req.method || 'GET').toUpperCase(), path, status: r.status }); dispatchEvent(new CustomEvent('postern:goto', { detail: 'mock' })); }} onClear={() => patch(cur.tid, { resp: null, error: null, tests: [], logs: [] })} onExample={(r) => { const ex = { name: `${r.status} ${r.statusText || ''}`.trim(), status: r.status, headers: r.headers.filter(([k]) => !/^(set-cookie|content-length|content-encoding|transfer-encoding|connection|date|server)$/i.test(k)).map(([key, value]) => ({ key, value, enabled: true })), body: (r.bodyText || '').slice(0, 200000) }; setReq({ examples: [...(cur.req.examples || []).filter(e => e.name !== ex.name), ex] }); toast(cur.src ? `Example saved — press Save to keep it` : 'Example added — Save the request to keep it', 'success'); }} /></div>
         </div></>)}
       </div>
       <VarHover active={!!active && !isEnvTab && cur.kind !== 'none'} lookup={lookupVar} save={saveVar} hasEnv={!!env} envName={env?.name} envList={envs.items || []} activeEnvId={env?.id || ''} />

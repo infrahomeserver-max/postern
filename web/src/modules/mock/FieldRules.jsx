@@ -4,7 +4,7 @@ import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { BigText } from './ui.jsx';
 import { analyse, build, previewValue } from './samplegen.js';
-import { templateFields, setType, setEvery, setFixed, fixedText, SET_TYPES } from './tplfields.js';
+import { templateFields, setType, setEvery, setFixed, setKeepOne, fixedText, SET_TYPES } from './tplfields.js';
 import { FieldName, Repeats, labelOf, find } from './fieldparts.jsx';
 import { rulesToJson } from './rulesjson.js';
 import { inferRules, suggest, schemaOf, checkResponse, toJsonSchema, RULE_TYPES, hasRule } from './rules.js';
@@ -30,9 +30,9 @@ function Becomes({ body, onBody }) {
     {json ? <pre className="mono typed-out tall" tabIndex={0} aria-label="Rules as JSON" data-testid="becomes-json-text">{text}</pre> : <div className="typed-fields" style={{ '--h': '360px' }}><table className="tbl" style={{ width: '100%', fontSize: 12.5 }} data-testid="becomes-table">
       <thead><tr><th style={{ textAlign: 'left' }}>Field</th><th style={{ textAlign: 'left' }}>Becomes</th><th style={{ textAlign: 'left' }}>For example</th>{t.hasList && <th style={{ textAlign: 'left' }}>Repeats</th>}</tr></thead>
       <tbody>{list.map((f) => { const other = f.type === 'other' || f.type === 'pick' || f.turn; return <tr key={f.id} data-field={f.key}><td><FieldName f={f} /></td>
-        <td><select value={f.turn ? 'turn' : f.type} onChange={(e) => onBody(setType(body, f, e.target.value, t.kind))} aria-label={'Type of ' + labelOf(f)} style={{ width: 150 }}>{other && <option value={f.turn ? 'turn' : f.type} disabled>{f.turn ? 'Sample values in turn' : f.type === 'pick' ? 'One of a list' : 'Own placeholder'}</option>}{SET_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
+        <td><select value={f.turn ? 'turn' : f.type} onChange={(e) => onBody(setType(body, f, e.target.value, t.kind))} aria-label={'Type of ' + labelOf(f)} style={{ width: 150 }}>{other && <option value={f.turn ? 'turn' : f.type} disabled>{f.turn ? 'Values of the sample' : f.type === 'pick' ? 'One of a list' : 'Own placeholder'}</option>}{SET_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
         <td className="mono">{f.type === 'keep' && !f.turn ? <Fixed f={f} kind={t.kind} onSet={(v) => onBody(setFixed(body, f, v, t.kind))} /> : <span title={f.text}>{(() => { const v = f.type === 'other' ? f.text : previewValue(f.text, f.id, 0, 'shape'); return v.length > 36 ? v.slice(0, 35) + '…' : v; })()}</span>}</td>
-        {t.hasList && <td><Repeats f={f} value={f.every} onChange={(v) => onBody(setEvery(body, f, v, t.kind))} disabled={!f.inRow || f.type === 'keep' || f.type === 'other' || f.byRule} why={!f.inRow ? 'once per answer' : f.byRule ? 'set by the date rule' : f.turn ? 'in turn' : f.type === 'keep' ? 'same in all' : ''} /></td>}</tr>; })}{!list.length && <tr><td colSpan={4} className="muted">No field has that name.</td></tr>}</tbody></table></div>}
+        {t.hasList && <td><Repeats f={f} value={f.every} like={!!f.like} doubles={f.doubles} onChange={(v) => onBody(v === 'one' ? setKeepOne(body, f, t.kind) : setEvery(body, f, v, t.kind))} disabled={!f.inRow || (f.type === 'keep' && !f.turn) || f.type === 'other' || f.byRule} why={!f.inRow ? 'once per answer' : f.byRule ? 'set by the date rule' : f.type === 'keep' ? 'same in all' : ''} /></td>}</tr>; })}{!list.length && <tr><td colSpan={4} className="muted">No field has that name.</td></tr>}</tbody></table></div>}
     <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>This is read from the response body and changes it. Every change can be undone.</div>
   </div>;
 }

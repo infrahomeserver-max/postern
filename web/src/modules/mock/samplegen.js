@@ -265,8 +265,10 @@ export function build(an, choices = {}, opts = {}) {
     const rule = opts.rules?.[f.id] || null;
     // a data type the user changed in the field rules wins over the guess, unless they picked what the value becomes themselves
     if (rule && !choices[f.id] && rule.type && rule.type !== inferType(f)) { const o = typeToC(rule.type, f); if (o) { c = o; ftype = o.type; } }
-    return { ...f, auto: auto.type, type: ftype, c, rule, every: list && f.id.startsWith('row:') && Number.isInteger(every) ? every : undefined, n: list?.count || 1 };
+    return { ...f, auto: auto.type, type: ftype, c, rule, every: list && f.id.startsWith('row:') && repeatFor(ftype, every) !== undefined ? every : undefined, n: list?.count || 1 };
   });
+  const varied = (f) => f.id.startsWith('row:') && f.rows && f.n > 1 && new Set(Object.values(f.rows).map(String)).size > 1; const inOrder = list ? fields.filter((f) => varied(f) && ((f.type === 'keep' && !f.every) || f.every === 'like')) : [];
+  const used = Math.min(TURN_MAX, list?.count || 1, ...inOrder.filter(own).map(rowsThatFit)); for (const f of fields) { f.used = used; if (f.every === 'like') f.like = likeOf(f, used); }
   const byId = new Map(fields.map((f) => [f.id, f]));
   const warnings = []; let body;
   const pagesKey = /^(totalpages|total_pages|pages|pagecount)$/i;
@@ -301,6 +303,7 @@ export function build(an, choices = {}, opts = {}) {
   const leaks = new Set();
   for (const f of fields) if (f.type !== 'keep') for (const v of f.values) if (v.length >= 4 && lit.includes(v)) leaks.add(f.key);
   if (leaks.size) warnings.push(`Original values may remain in: ${[...leaks].slice(0, 5).join(', ')}`);
+  if (inOrder.length && used < list.count) warnings.push(`Your sample has ${list.count.toLocaleString('en')} records; fields that follow it use the first ${used}`);
   if (fields.length > 1 && fields.every((f) => f.type === 'keep')) warnings.push('Every value is kept: the mock will hold the real data of your sample');
   else for (const f of fields) if (f.type === 'keep' && f.values.some((v) => /^[^\s@]+@[^\s@]+\.\w+$/.test(v) || /^\d{9,}$/.test(v))) warnings.push(`"${f.key}" is kept but looks real`);
   const out = { body, fields, stats, warnings, list: list ? { name: list.name, count: list.count, path: list.path } : null };
@@ -320,29 +323,42 @@ function typeToC(type, f) {
 }
 /** Kept values that differ from record to record come back in the order of the sample, so all kept fields of a record still belong together. */
 const TURN_MAX = 200, TURN_CHARS = 20000;
+const turned = (f, i) => { const v = i in f.rows ? f.rows[i] : ''; return turnValue(f.orig || typeof v !== 'string' ? v : unXml(v)); };
+/** How many records of the sample fit: one number for all fields, so the values of one record stay together. */
+function rowsThatFit(f) { let len = 0, i = 0; for (; i < Math.min(f.n, TURN_MAX); i++) { len += turned(f, i).length + 1; if (len > TURN_CHARS && i) break; } return i; }
+/** Shows the sample's own values: kept, or "one of the sample values" in the order of the sample. */
+const own = (f) => f.type === 'keep' || (f.type === 'pick' && f.every === 'like' && !f.c?.bool);
 function turn(f, inList) {
-  if (!inList || f.type !== 'keep' || !f.rows || f.n < 2) return null;
-  const vs = []; let len = 0; for (let i = 0; i < Math.min(f.n, TURN_MAX); i++) { const v = i in f.rows ? f.rows[i] : ''; if (typeof v === 'string' && v.includes('{{')) return null; const t = turnValue(f.orig || typeof v !== 'string' ? v : unXml(v)); len += t.length + 1; if (len > TURN_CHARS) break; vs.push(t); }
-  return new Set(vs).size > 1 ? `{{$turn ${vs.join('|')}${f.rule?.nullable ? ' ~null=20' : ''}}}` : null;
+  if (!inList || !own(f) || !f.rows || f.n < 2 || f.every === 'one') return null;
+  if (Object.values(f.rows).some((v) => typeof v === 'string' && v.includes('{{'))) return null;
+  let vs = Array.from({ length: f.used || Math.min(f.n, TURN_MAX) }, (_, i) => turned(f, i)); const d = [...new Set(vs)]; if (d.length < 2) return null; if (f.every === 'values') vs = d;
+  return `{{$${f.every === 'random' ? 'any' : 'turn'} ${vs.join('|')}${f.rule?.nullable ? ' ~null=20' : ''}}}`;
 }
+/** The pattern of the sample: its first value is 0, the next new one 1 … 4 different ones in turn are written as "4". */
+export function likeOf(f, used = Math.min(f.n || 0, TURN_MAX)) {
+  if (!f.rows || used < 2) return '1'; const ids = new Map(); const l = Array.from({ length: used }, (_, i) => { const v = i in f.rows ? JSON.stringify(f.rows[i]) : ''; if (!ids.has(v)) ids.set(v, ids.size); return ids.get(v); });
+  return ids.size === 1 ? '1' : l.every((x, i) => x === i % ids.size) && l.length % ids.size === 0 ? String(ids.size) : l.join('.');
+}
+/** What "Repeats" can hold: for made-up values undefined | 0 | 1 | N | 'like', for kept ones undefined (record by record) | 'values' | 'random' | 'one'. */
+export const repeatFor = (type, v) => (type === 'keep' ? (['values', 'random', 'one'].includes(v) ? v : undefined) : v === 'like' || Number.isInteger(v) ? v : undefined);
 /** A short name for a field, so two fields with the same placeholder get their own values. */
 export const tagOf = (id) => { let h = 5381; for (const ch of String(id)) h = (Math.imul(h, 33) ^ ch.charCodeAt(0)) >>> 0; return 'f' + h.toString(36); };
-/** Puts "how often does it come back" on the placeholders of one field. every: undefined (by chance) | 0 (never) | 1 (always the same) | N (after N records). */
-export function repeats(tok, every, id) {
+/** Puts "how often does it come back" on the placeholders of one field. every: undefined (random) | 'like' (the pattern of the sample) | 0 (never) | 1 (always the same) | N (after N records). */
+export function repeats(tok, every, id, like) {
   if (!tok) return tok;
-  let t = String(tok).replace(/\s~(every=\d+|as=\w+)/g, '').replace(/\{\{\$seq (\d+)\}\}/g, '{{@n:$1}}'); if (!Number.isInteger(every)) return t;
+  let t = String(tok).replace(/\s~(every=\d+|like=[\d.]+|as=\w+)/g, '').replace(/\{\{\$seq (\d+)\}\}/g, '{{@n:$1}}'); const how = every === 'like' && like ? `~like=${like}` : Number.isInteger(every) ? `~every=${every}` : ''; if (!how) return t;
   t = t.replace(/\{\{@n:(\d+)\}\}/g, every === 0 ? '{{@n:$1}}' : '{{$seq $1}}');
-  return t.replace(/\{\{(\$[^{}]*?)\s*\}\}/g, (all, x) => (/^\$turn\b|(rule|days?|workday|period|mix|spread|over)=/.test(x) ? all : `{{${x} ~every=${every}${/^\$seq/.test(x) ? '' : ' ~as=' + tagOf(id)}}}`));
+  return t.replace(/\{\{(\$[^{}]*?)\s*\}\}/g, (all, x) => (/^\$turn\b|(rule|days?|workday|period|mix|spread|over)=/.test(x) ? all : `{{${x} ${how}${/^\$seq/.test(x) ? '' : ' ~as=' + tagOf(id)}}}`));
 }
 const TEXT_TYPES = new Set(['name', 'firstName', 'lastName', 'email', 'phone', 'company', 'city', 'pick', 'text', 'guid']);
 const single = (tok) => /^\{\{\$[^{}]*\}\}$/.test(tok);
 /** Field rules in the generated template: length limits and "sometimes empty" as token filters (see server/fakedata.js). */
 function ruled(tok, f) {
-  const r = f.rule; if (!r || !tok || !single(tok)) return repeats(tok, f.every, f.id);
+  const r = f.rule; if (!r || !tok || !single(tok)) return repeats(tok, f.every, f.id, f.like);
   let add = '';
   if (TEXT_TYPES.has(f.type) && !f.c?.bool) { if (r.min > 0) add += ` ~min=${r.min}`; if (r.max > 0) add += ` ~max=${r.max}`; }
   if (r.nullable) add += ' ~null=20';
-  return repeats(add ? tok.replace(/\}\}$/, add + '}}') : tok, f.every, f.id);
+  return repeats(add ? tok.replace(/\}\}$/, add + '}}') : tok, f.every, f.id, f.like);
 }
 function emitLeaf(v, f, inList, fix) {
   if (!f) { const c = typeof v === 'string' ? classify('', [v]) : { type: 'keep' }; return JSON.stringify(c.type === 'keep' ? v : tokenFor(c, inList)); }   // never copied unseen

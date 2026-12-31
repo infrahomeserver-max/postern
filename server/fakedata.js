@@ -122,10 +122,12 @@ function beyond(k, taken, i, base) {
   if (/^\$pick$/.test(fn)) { const o = k.trim().slice(5).split('|').map((x) => x.trim()).filter(Boolean); return o.length ? o[i % o.length] : ''; }   // a fixed choice cannot give more than it has
   return null;
 }
+/** Which of its different values a field has in record n. ~like=4: four values in turn. ~like=0.0.1: the first value twice, then the second, and again (the pattern of a sample). */
+const slotOf = (f, n) => (f.like ? (f.like.length === 1 ? n % Math.max(1, f.like[0]) : f.like[n % f.like.length]) : f.every ? n % f.every : n);
 function spread(k, f, n, base) {
   const key = `${base}|${f.as || ''}|${f.max ?? ''}|${k}`; let l = lists.get(key);
   if (!l) { if (lists.size > 400 || listed > 1e6) { lists.clear(); listed = 0; } l = { v: [], has: new Set() }; lists.set(key, l); }
-  const at = f.every ? n % f.every : n;
+  const at = slotOf(f, n);
   while (l.v.length <= at) {
     const i = l.v.length; let v = '';
     for (let t = 0; t < 40; t++) { v = trimTo(String(dynamicBase(k, seeded(`${key}:${i}:${t}`), i)), f, seeded(`${key}:${i}`)); if (!l.has.has(v)) break; }
@@ -138,12 +140,20 @@ const trimTo = (v, f, rnd) => { if (f.min !== undefined && v.length < f.min) { c
 /** Values of {{$turn a|b|c}}: the sample's own values, one record after the other. Characters that mean something in a placeholder are written as %XX. */
 export const turnValue = (v) => (v === null ? '%00' : String(v).replace(/[%{}|~"\\<>&\r\n\t]|^ | $|  /g, (c) => [...c].map((x) => '%' + x.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).join('')));
 /** {{$fn arg arg}} helpers. rnd is the random source: seeded for repeatable data, crypto otherwise. base names the route, for ~every. */
+export const unturn = (v) => (v === '%00' ? null : v.replace(/%([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))));
+const parsed = new Map();   // a placeholder is read once, not again for every record: the ones with a whole sample inside are long
+function read(k) {
+  let p = parsed.get(k); if (p) return p;
+  const f = {}; let t = String(k).replace(/\s~(min|max|null|every)=(\d{1,6})/g, (_, a, n) => { f[a] = Number(n); return ''; }).replace(/\s~like=(\d{1,4}(?:\.\d{1,4}){0,999})(?![\d.])/g, (_, a) => { f.like = a.split('.').map(Number); return ''; }).replace(/\s~as=(\w{1,12})/g, (_, a) => { f.as = a; return ''; });
+  const m = /^\$(turn|any)(\s|$)/i.exec(t); p = { f, k: t, list: m ? t.slice(m[1].length + 2).split('|') : null, any: m?.[1].toLowerCase() === 'any' };
+  if (parsed.size > 500) parsed.clear(); parsed.set(k, p); return p;
+}
 export function dynamic(k, rnd = cryptoRand, n, base = '') {
   // Filters at the end of a token: ~min=N / ~max=N (length of the text) and ~null=N (N % of the calls give no value at all).
-  const f = {}; k = String(k).replace(/\s~(min|max|null|every)=(\d{1,6})/g, (_, a, n) => { f[a] = Number(n); return ''; }).replace(/\s~as=(\w{1,12})/g, (_, a) => { f.as = a; return ''; });
+  const p = read(k), f = p.f; k = p.k;
   if (f.null && rnd() * 100 < f.null) return null;
-  if (/^\$turn(\s|$)/i.test(k)) { const l = k.slice(6).split('|'); const v = l[(n || 0) % l.length]; return v === '%00' ? null : v.replace(/%([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))); }
-  if (f.every !== undefined && n !== undefined) { if (/^\$seq\b/i.test(k)) return dynamicBase(k, rnd, f.every ? n % f.every : n); return spread(k, f, n, base); }
+  if (p.list) return unturn(p.list[p.any ? Math.floor(rnd() * p.list.length) : (n || 0) % p.list.length]);   // {{$turn a|b}} in order, {{$any a|b}} at random
+  if ((f.every !== undefined || f.like) && n !== undefined) { if (/^\$seq\b/i.test(k)) return dynamicBase(k, rnd, slotOf(f, n)); return spread(k, f, n, base); }
   let v = String(dynamicBase(k, rnd, n));
   v = trimTo(v, f, rnd);
   return v;

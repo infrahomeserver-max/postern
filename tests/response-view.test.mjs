@@ -24,3 +24,7 @@ test('the viewer limit is a setting, with No limit', () => {
   assert.match(resp, /ui\.viewerKB > 0 \? ui\.viewerKB \* 1024 : Infinity/);
   assert.doesNotMatch(resp, /Showing first 512 KB/);
 });
+test('what is open in a request tab belongs to that tab, not to the window', () => {
+  const at = resp.indexOf('export default function Response('); assert.ok(at > 0); assert.doesNotMatch(resp.slice(at), /useState\(/, 'the response pane is shared by all tabs, so state in it leaks from one request to the next');
+  assert.match(resp, /const sub = view\.res/); assert.match(resp, /<BodyView key=\{tab\.tid/);
+});

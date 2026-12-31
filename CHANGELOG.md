@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.49
+
+- **From a sample, Reset**: one button puts every field back to automatic. It then offers *Undo reset*.
+- **Repeats, As in the sample**: values follow the records of your sample and start again after the last one. A sample with 1, 2, 3, 4 gives 1, 2, 3, 4, 1, 2, 3 for seven records. Made-up values follow the same pattern with other values. Also under *Set all to…*, where it replaces *Repeat as in the sample*: that one made a field unique when all its values in the sample were different. Use *Never (unique)* for that.
+- **Repeats of kept fields** can be chosen: *As in the sample*, *Each value once*, *Random from the sample*, *Same in all*.
+- *By chance* is now called *Random*. Rules saved as JSON with "by chance" still work.
+- A line says so when the mock has more records than your sample, and the preview shows where the sample starts again.
+- **Requests, each tab keeps its own view**: which inner tab is open (*Params*, *Auth* … above, *Body*, *Headers*, *Tests* … below), *Pretty*, *Raw* or *Table*, line wrap, the filter, and an earlier response you were looking at. Before, the lower part was shared by all requests, so a filter or an earlier response of one request was applied to the next one.
+- Fixed: the messages *No tests ran* and *No requests yet* were torn into pieces across the window. An empty *Tests* tab now has a button that opens the place to write one.
+- Fixed: with a long sample, two kept fields could start again at different records, so values of different records were mixed.
+
 ## 0.2.48
 
 - **Fixed, private data**: when a tag stood twice in a record with something different inside (for example `Fiscal_Period` with an id and again with an end date), the second one was copied into the mock with its real value and was not listed. Both are now listed and replaced. If you made a mock from such a sample, use *Rebuild from a sample* on the route.

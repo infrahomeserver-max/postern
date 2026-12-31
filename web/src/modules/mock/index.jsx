@@ -61,7 +61,7 @@ function Logs({ mock, active, show = true, onToggle }) {
         {show && <button className="btn sm ghost" onClick={() => api(`/mocks/${mock.id}/logs`, { method: 'DELETE' }).then(load)}>Clear</button>}
       </div>
       {show && <div style={{ overflow: 'auto', flex: 1 }}>
-        {logs === null ? <div className="empty"><Spinner /></div> : !logs.length ? <div className="empty">No requests yet.<br />Call <span className="mono">{base(mock.id)}/…</span> from anywhere.</div> : logs.map((l, i) => (
+        {logs === null ? <div className="empty"><Spinner /></div> : !logs.length ? <div className="empty"><div>No requests yet.<br />Call <span className="mono">{base(mock.id)}/…</span> from anywhere.</div></div> : logs.map((l, i) => (
           <div key={l.t + '-' + i} style={{ borderBottom: '1px solid var(--line)' }}>
             <div className="tree-item" onClick={() => setOpen(open === i ? null : i)} style={{ borderRadius: 0 }}>
               <span className="muted mono" style={{ fontSize: 11, width: 62 }}>{new Date(l.t).toLocaleTimeString([], { hour12: false })}</span>
