@@ -132,6 +132,7 @@ export function RunnerModal({ collection, env, globals, onClose, onEnvChanged })
         <span className="grow" />
         {rows.length > 0 && <><span className={'chip ' + (failedReq ? 'err' : 'ok')}>{rows.length - failedReq}/{rows.length} requests OK</span>{total > 0 && <span className={'chip ' + (pass === total ? 'ok' : 'err')}>{pass}/{total} tests passed</span>}</>}
       </div>
+      <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>From a terminal or a build server: export the collection, then <code>postern run “the file”</code>. <code>postern help</code> shows the options.</div>
       <table className="kv"><thead><tr><th>#</th><th>Request</th><th>Status</th><th>Time</th><th>Tests</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.key}>
           <td style={{ padding: '5px 8px' }} className="muted">{r.n}</td>

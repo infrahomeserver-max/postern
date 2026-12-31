@@ -635,3 +635,9 @@ table.rt td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-spa
 .fname { display: flex; align-items: baseline; gap: 5px; max-width: 290px; min-width: 120px; } .fname b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 40px; } .fname-in { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; } .fname-attr { font-size: 10px; flex: none; }
 .modal.full .fname { max-width: 560px; }
 .differ { display: block; font-size: 10.5px; opacity: .9; } .echo-chip { font-size: 9.5px; padding: 0 5px; } .route-clash.soft { border-color: var(--line); background: var(--panel2, var(--panel)); }
+
+/* WebSocket messages, and the table of what a remembering route does */
+.m-WS { color: #22d3ee; } [data-theme="light"] .m-WS { color: #0e7490; }
+.ws-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; } .ws-row:disabled { cursor: default; } .ws-row:not(:disabled):hover { background: var(--panel2); }
+.ws-dir { width: 14px; text-align: center; font-weight: 700; } .ws-dir.in { color: var(--ok); } .ws-dir.out { color: var(--accent2); }
+.linklike { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; } .mem-table td { padding: 4px 8px; }

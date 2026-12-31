@@ -181,3 +181,75 @@ The menu bar is only shown while you are signed in. Menus: **File** (new tab, cl
 - **SFTP "No SSH agent found":** start `ssh-agent`, run `ssh-add`, then restart Postern from the same terminal session so it sees `SSH_AUTH_SOCK`.
 - **SFTP "authentication failed" with a code:** codes expire quickly; enter a fresh one.
 - **App will not start:** see the troubleshooting list in [INSTALL.md](INSTALL.md) and read `postern.log`.
+
+## 11. Mocks over several calls
+
+### Memory
+
+Open a route that answers with JSON and switch on *Memory, Remember records*. The route then takes these calls, whatever its own method is:
+
+| Call | What happens |
+|---|---|
+| `GET /customers` | The list, inside the same wrapper as your body, with your paging. `?city=Pune` keeps the records with that value |
+| `POST /customers` | Creates a record. Answers 201 with the record, its new id, and its address in `Location` |
+| `GET /customers/7` | One record, or 404 |
+| `PUT /customers/7` | Replaces it |
+| `PATCH /customers/7` | Changes only the fields that are sent |
+| `DELETE /customers/7` | Removes it, answers 204 |
+
+- It starts with the records of the route's body (made up once), or with nothing.
+- The id field is found by itself: `id`, or the first field that ends in id. You can also type its name. New ids look like the ones already there: 13 after 12, `C-0013` after `C-0012`, a GUID beside GUIDs.
+- A route for an exact address, such as `/customers/export`, keeps answering beside it. Examples with a condition, and examples a caller asks for by name, come first.
+- Up to 5,000 records or 20 MB for each route. The memory is empty again after *Start over*, after closing Postern, and after changing the body, the paging or the memory settings.
+- Not for XML routes. Request filters do not change what is remembered.
+
+### Answers in sequence
+
+*Example responses, Answer in sequence*: choose which answer comes for how many calls, and what happens after the last step. A call that names an example (`?mockExample=`) or meets a condition does not count. Browsers repeat a dropped call once by themselves, so one click can use up two steps.
+
+### Simulated faults
+
+*Fault* beside *Delay*, for the route or for one of its examples. *Add faults* makes four examples at once.
+
+| Fault | What the caller sees |
+|---|---|
+| Connection dropped | The connection closes, no answer |
+| Cut off half way | Half of the answer, then the connection closes |
+| Very slow | The answer comes in small pieces over 10 seconds |
+| Never answers | Nothing. The connection closes after 2 minutes |
+| Not a valid answer | Something that is not HTTP |
+
+### HTTPS
+
+*Settings, Mock sharing, HTTPS*. The same mocks then also answer at `https://localhost:18443/…`, for the same callers as over http, and only while the mock server is on. Postern makes a certificate for this computer's names and addresses. Its own requests trust it; other programs must be told once, for example `curl --cacert postern-mocks.crt …`. *Make a new one* after your network address changed. *Use my own* takes a certificate and key in PEM form. The private key stays in the data folder.
+
+## 12. In the terminal
+
+Export a collection (right-click, Export) and, if you use one, its environment. Then:
+
+```
+postern run my.collection.json --env test.environment.json
+postern run my.collection.json --var token=abc --folder Orders --junit report.xml
+```
+
+It sends every request in order, runs its scripts, tests and SOAP checks, and ends with 0 when all passed, 1 when something failed and 2 when it could not start. A request without tests fails when its status is 400 or more. `postern help` lists all options.
+
+```
+postern mock postern-mocks.json --port 18080
+```
+
+answers with exported mocks until Ctrl+C.
+
+- It never opens your Postern data and works while Postern is open.
+- Scripts run shut in, without files, network or other programs.
+- An exported file holds basic, bearer, API key and OAuth 1 values as typed. Secrets of the other sign-in kinds are left out. Use `{{variables}}` and give the values with `--var`.
+- On Windows the installed app may not print into the terminal window. Use `--json` or `--junit` there.
+- As root on Linux, add `--no-sandbox` before `run`.
+
+## 13. Saved cookies
+
+Off by default. Switch on *Keep cookies between requests* in Settings, Network, or in the *Cookies* tab of a response. A cookie then goes along to the site that set it, also through redirects, and to no other. A cookie you type in *Headers* wins over a saved one. One request can differ: its *Settings, Keep cookies*. *Saved cookies* lists them by site, shows a value when you click it, and deletes them. They are stored encrypted and are not in a backup.
+
+## 14. WebSocket
+
+`+` in the request tabs, *WebSocket*. Enter a `ws://` or `wss://` address, press *Connect*, write a message, press *Send message* (Ctrl+Enter). Below you see what was sent and received; click a message to open it. Params, headers, basic, bearer, API key and OAuth 2.0 sign-in work as in other requests, subprotocols are under *Settings*. The connection stays open when you go to another tab. It ends when you close the tab, and two minutes after Postern's page is gone.

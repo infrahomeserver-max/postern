@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.51
+
+Everything here is off until you switch it on. Your mocks and requests work as before.
+
+- **Mocks that remember**: switch on *Memory* on a JSON route. POST creates a record, GET reads it back, PUT and PATCH change it, DELETE removes it. The records start from the route's own body. *Start over* empties the memory; so does closing Postern.
+- **Answers in sequence**: the first call gets one answer, the next call another, for example two times 500 and then the data.
+- **Simulated faults**: connection dropped, cut off half way, very slow, never answers, not a valid answer. On the route itself or on one of its examples.
+- **HTTPS for mocks**: Settings, Mock sharing. Postern makes a certificate for this computer, or uses yours.
+- **In the terminal**: `postern run <collection>` sends a collection and runs its tests, with reports for build servers. `postern mock <file>` answers with exported mocks.
+- **Saved cookies**: a cookie a site sets goes along on the next request to that site. Switch it on in Settings, Network, or in the *Cookies* tab of a response.
+- **WebSocket requests**: + in the request tabs, then *WebSocket*.
+- An exported collection now keeps SOAP details and checks, all sign-in kinds and the settings of a request. Secrets of the added sign-in kinds are left out unless they are a `{{variable}}`.
+- A dropped connection and an answer that is not HTTP are explained in words.
+
+## 0.2.50
+
+- Fixed: in Requests, *Environments* and *History* in the left panel did not open when clicked. This broke in 0.2.49.
+- `scripts/apply-update.sh`: when a test fails, its name and the reason are shown.
+
 ## 0.2.49
 
 - **From a sample, Reset**: one button puts every field back to automatic. It then offers *Undo reset*.

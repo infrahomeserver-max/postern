@@ -1,6 +1,6 @@
 {
   "name": "postern",
-  "version": "0.2.49",
+  "version": "0.2.51",
   "description": "Self-hosted API tester + SFTP client",
   "private": true,
   "type": "module",
@@ -19,6 +19,7 @@
     "dist": "electron-builder"
   },
   "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
     "basic-ftp": "^6.2.8",
     "bonjour-service": "^1.4.4",
     "compression": "^1.8.2",
@@ -27,7 +28,9 @@
     "multer": "^2.5.0",
     "ssh2": "^1.17.0",
     "ssh2-sftp-client": "^12.1.1",
-    "undici": "^8.12.4"
+    "tough-cookie": "^6.1.1",
+    "undici": "^8.12.4",
+    "xpath": "^0.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

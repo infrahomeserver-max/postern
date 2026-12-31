@@ -14,6 +14,7 @@ import SampleStep from './SampleStep.jsx';
 import MockTabs from './MockTabs.jsx';
 import { loadTabs, saveTabs, openTab, closeTab, pruneTabs } from './tabs.js';
 import FieldRules from './FieldRules.jsx';
+import { FaultSelect, Memory, Sequence, faultName, answerHint, canRemember } from './Behave.jsx';
 import { Fold, BigText } from './ui.jsx';
 import MockTree from './Tree.jsx';
 import DocNotices from '../../DocNotices.jsx';
@@ -39,6 +40,7 @@ export function routesFromCollection(col) {
   const walk = (items) => items.forEach(it => {
     if (it.type === 'folder') return walk(it.items);
     const exs = it.examples?.length ? it.examples : [null];
+    if (it.ws) return;
     exs.slice(0, 3).forEach((ex, i) => out.push({
       id: rid(), enabled: true, method: it.soap ? 'POST' : it.method, path: it.soap ? '/' : toRoutePath(it.url), name: it.name + (ex && exs.length > 1 ? ` (${ex.name || ex.status})` : ''),
       ...(it.soap ? { soapOperation: it.soap.operation || it.name, soapAction: it.soap.action || '' } : {}),
@@ -60,13 +62,13 @@ function Logs({ mock, active, show = true, onToggle }) {
         <button type="button" className="fold-btn" aria-expanded={show} onClick={onToggle} data-testid="log-fold" title={show ? 'Fold the request log' : 'Show the request log'}><span className="fold-arrow" aria-hidden="true">{show ? '▾' : '▸'}</span><b data-tour="mock-log">Request log</b></button><span className="muted">live · last 100</span><span className="grow" />
         {show && <button className="btn sm ghost" onClick={() => api(`/mocks/${mock.id}/logs`, { method: 'DELETE' }).then(load)}>Clear</button>}
       </div>
-      {show && <div style={{ overflow: 'auto', flex: 1 }}>
+      {show && <div style={{ overflow: 'auto', flex: 1 }} tabIndex={0} role="region" aria-label="Request log">
         {logs === null ? <div className="empty"><Spinner /></div> : !logs.length ? <div className="empty"><div>No requests yet.<br />Call <span className="mono">{base(mock.id)}/…</span> from anywhere.</div></div> : logs.map((l, i) => (
           <div key={l.t + '-' + i} style={{ borderBottom: '1px solid var(--line)' }}>
             <div className="tree-item" onClick={() => setOpen(open === i ? null : i)} style={{ borderRadius: 0 }}>
               <span className="muted mono" style={{ fontSize: 11, width: 62 }}>{new Date(l.t).toLocaleTimeString([], { hour12: false })}</span>
               <span className={'method m-' + l.method}>{l.method}</span><span className="grow ellipsis mono" style={{ fontSize: 12 }}>{l.path}</span>
-              <span className={'chip ' + (l.matched ? (l.status < 400 ? 'ok' : 'warn') : 'err')} style={{ padding: '0 6px' }}>{l.status}</span>{l.scenario && <span className="chip" style={{ padding: '0 6px' }} title="Scenario used for this call">{l.scenario}</span>}<span className="muted ellipsis" style={{ fontSize: 11, maxWidth: 110 }} title={(l.verified ? 'Key: ' + l.caller : l.caller ? 'Self-declared: ' + l.caller : l.ip) + (l.ip && l.caller ? ' · ' + l.ip : '') + (l.mac ? ' · device ' + l.mac : '')}>{l.caller || l.ip}</span>{l.mac && <span className="muted mono" style={{ fontSize: 11 }} title="Device (MAC) address, best effort">{l.mac}</span>}<span className="muted" style={{ fontSize: 11, width: 44, textAlign: 'right' }}>{l.ms} ms</span>
+              <span className={'chip ' + (l.matched ? (l.status < 400 && !l.fault ? 'ok' : 'warn') : 'err')} style={{ padding: '0 6px' }}>{['drop', 'hang', 'garbage'].includes(l.fault) ? 'no answer' : l.status}</span>{l.scenario && l.scenario !== faultName(l.fault) && <span className="chip" style={{ padding: '0 6px' }} title="Scenario used for this call">{l.scenario}</span>}{l.fault && l.fault !== '' && <span className="chip warn" style={{ padding: '0 6px' }} title="Simulated fault">{faultName(l.fault).toLowerCase()}</span>}<span className="muted ellipsis" style={{ fontSize: 11, maxWidth: 110 }} title={(l.verified ? 'Key: ' + l.caller : l.caller ? 'Self-declared: ' + l.caller : l.ip) + (l.ip && l.caller ? ' · ' + l.ip : '') + (l.mac ? ' · device ' + l.mac : '')}>{l.caller || l.ip}</span>{l.mac && <span className="muted mono" style={{ fontSize: 11 }} title="Device (MAC) address, best effort">{l.mac}</span>}<span className="muted" style={{ fontSize: 11, width: 44, textAlign: 'right' }}>{l.ms} ms</span>
             </div>
             {open === i && <div style={{ padding: '4px 12px 10px', background: 'var(--panel2)' }}>
               {!l.matched && <div className="chip err" style={{ marginBottom: 6 }}>No route matched</div>}
@@ -126,6 +128,7 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, c
   const active = route.activeScenario || '';
   const addSc = (name, status, body, extra = {}) => { const base = name; let n = base, i = 2; while (scs.some((x) => x.name.toLowerCase() === n.toLowerCase())) n = `${base} ${i++}`; const id = rid(); set({ scenarios: [...scs, { id, name: n, status, headers: route.headers || [], body, delay: 0, when: [], ...extra }] }); setView(id); };
   const addFailures = () => { const have = new Set(scs.map((x) => x.name.toLowerCase())); const add = STD_FAIL.filter(([n]) => !have.has(n.toLowerCase())).map(([name, status, body]) => ({ id: rid(), name, status, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body, delay: 0, when: [] })); if (add.length) set({ scenarios: [...scs, ...add] }); };
+  const addFaults = () => { const have = new Set(scs.map((x) => x.name.toLowerCase())); const add = ['drop', 'cut', 'slow', 'hang'].map((f) => ({ id: rid(), name: faultName(f), status: 200, headers: route.headers || [], body: f === 'drop' || f === 'hang' ? '' : route.body || '', delay: 0, when: [], fault: f })).filter((x) => !have.has(x.name.toLowerCase())); if (add.length) set({ scenarios: [...scs, ...add].slice(0, 20) }); };
   const delSc = () => { set({ scenarios: scs.filter((x) => x.id !== sc.id), activeScenario: active === sc.name ? '' : active }); setView(''); };
   const emptyXml = () => { // same document, with the repeating records taken out: XML keeps its wrapper tags, JSON gets empty lists
     const src = route.body || ''; let body = src;
@@ -157,10 +160,12 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, c
         <input className="grow mono" value={route.path} onChange={(e) => set({ path: e.target.value })} placeholder="/users/:id   or   /files/*" aria-label="Route path" />
         <label className="row" title="Status code"><span className="muted">Status</span><NumBox min={100} max={599} value={cur.status} onChange={(status) => setCur({ status })} style={{ width: 74 }} aria-label="Status" /></label>
         <label className="row" title="Delay before responding (max 10 s)"><span className="muted">Delay ms</span><NumBox min={0} max={10000} empty={0} value={cur.delay || 0} onChange={(delay) => setCur({ delay })} style={{ width: 80 }} aria-label="Delay" /></label>
+        <FaultSelect value={cur.fault} onChange={(fault) => setCur({ fault })} />
         <button className="btn ghost" data-testid="route-delete" onClick={onDelete} title="Delete this route" aria-label="Delete route"><Icon n="trash" s={13} />Delete</button>
         <Pop name="route-copy" label="Copy" icon="copy" right tour="mock-copy" title="Copy the address of this route: full address, cURL, mock:// or open it in Requests"><RouteCopy route={route} mock={mock} base={base} copy={copy} /></Pop></div>
       {clash && <div className="route-clash" role="alert" data-testid="route-clash"><Icon n="warn" s={15} /><span className="grow">This route never answers: {routeLabel(clash)}{clash.name ? ` (${clash.method} ${clash.path})` : ''} stands above it and takes every call to it. Change the path or method, or drag this route above it in the list.</span><button className="btn sm" onClick={() => onGo(clash.id)}>Show that route</button></div>}
       {!clash && hides && <div className="route-clash soft" role="status" data-testid="route-double"><Icon n="warn" s={15} /><span className="grow">Another route below has the same address. Only this one answers. For more than one answer, use the examples of this route.</span><button className="btn sm" onClick={() => onGo(hides.id)}>Show it</button></div>}
+      {route.store?.enabled && canRemember(route) && !route.echo && <div className="route-clash soft" role="status" data-testid="memory-on"><Icon n="server" s={15} /><span className="grow"><b>Memory is on.</b> This route takes GET, POST, PUT, PATCH and DELETE for {route.path} and for one record below it.</span></div>}
       {route.echo && <div className="route-clash soft" role="status" data-testid="echo-on"><Icon n="code" s={15} /><span className="grow"><b>Echo is on.</b> Every call gets its own request back. Your response body is kept below and answers again when you turn Echo off.</span><button className="btn sm" data-testid="echo-off" onClick={() => set({ echo: false })}>Turn off</button></div>}
       <Fold id="examples" title="Example responses" hint={`${scs.length + 1} answer${scs.length ? "s" : ""} · the dot marks the one that answers calls`}>
       <div className="scn" data-tour="mock-scenarios" data-testid="scenarios">
@@ -169,12 +174,13 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, c
             <div key={x.id || 'default'} className={'scn-item' + (view === x.id ? ' sel' : '')} onClick={() => setView(x.id)} role="button" tabIndex={0} aria-label={'Example ' + x.name} onKeyDown={(e) => e.key === 'Enter' && setView(x.id)}>
               <input type="radio" name={'act-' + route.id} checked={isActive} onChange={() => set({ activeScenario: x.def ? '' : x.name })} onClick={(e) => e.stopPropagation()} aria-label={'Make ' + x.name + ' active'} title="Active: answers calls by default" />
               <span className="grow ellipsis">{x.name}{x.def && <span className="muted"> (default)</span>}{x.when?.length ? <span className="muted"> · when {x.when.length}</span> : ''}</span>
-              <span className="muted">{x.status}{x.empty ? ' · empty' : ''}</span></div>); })}
+              <span className="muted">{answerHint(x.def ? { status: route.status, fault: route.fault } : x)}{x.empty ? ' · empty' : ''}</span></div>); })}
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <button data-tour="mock-add-scenario" className="btn sm" onClick={() => addSc('Example', 200, route.body || '')}><Icon n="plus" s={12} />Add example</button>
           <button data-tour="mock-add-nodata" className="btn sm" onClick={emptyXml} title="Copies the response as an empty report: the same root element, nothing inside">Add “No data”</button>
           <button data-tour="mock-add-failures" className="btn sm" onClick={addFailures} title="Adds 404, 429, 500 and 503 answers">Add common errors</button>
+          <button className="btn sm" data-testid="add-faults" onClick={addFaults} title="Adds answers with a bad connection: dropped, cut off, very slow, never answering">Add faults</button>
         </div>
         {sc && <div className="col" style={{ gap: 6, borderLeft: '2px solid var(--line)', paddingLeft: 10 }}>
           <div className="row"><input className="grow" value={sc.name} onChange={(e) => setCur({ name: e.target.value })} aria-label="Example name" maxLength={60} />
@@ -189,9 +195,12 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, c
             <button className="icon-btn" onClick={() => setCur({ when: when.filter((_, j) => j !== i) })} aria-label="Remove condition"><Icon n="x" s={12} /></button></div>)}
           <div><button className="btn sm ghost" onClick={() => setCur({ when: [...when, { src: 'query', name: '', op: 'equals', value: '' }] })}><Icon n="plus" s={12} />Add condition</button></div>
         </div>}
+        <Sequence mock={mock} route={route} set={set} onAddFaults={addFaults} />
         <div className="muted" style={{ fontSize: 11.5 }}>Pick one per call: <code>?mockExample={encodeURIComponent((scs[0]?.name || 'Server error'))}</code> or header <code>X-Mock-Example</code>. Also <code>?mockStatus=503</code> and <code>?mockDelay=2000</code> for any call.</div>
       </div>
       </Fold>
+
+      <Fold id="memory" title="Memory" hint={route.store?.enabled && canRemember(route) ? 'on: records are remembered' : 'off'} defaultOpen={false}><Memory mock={mock} route={route} set={set} /></Fold>
 
       <Fold id="headers" title="Response headers" hint={hs.length ? `${hs.length} set` : 'none'} defaultOpen={false}>
       <table className="kv"><tbody>

@@ -10,7 +10,10 @@ export function coversPath(a, b) {
   }
   return x.length === y.length;
 }
+/** A route that remembers records takes every method, for its own address and for one record below it. */
+const remembers = (r) => r.store?.enabled === true && !/^\s*</.test(r.body || '') && !r.soapOperation && !r.soapAction;
 const covers = (a, b) => {
+  if (remembers(a) && !b.soapOperation && !b.soapAction) { const y = segs(b.path); return coversPath(a.path, b.path) || (y.length > 0 && !(!/[:*]/.test(b.path || '') && !remembers(b)) && coversPath(a.path, y.slice(0, -1).join('/'))); }
   if (a.method && a.method !== 'ANY' && a.method !== b.method) return false;
   if (a.soapOperation && a.soapOperation !== b.soapOperation) return false;
   if (a.soapAction && a.soapAction !== b.soapAction) return false;
@@ -27,7 +30,7 @@ export function freePath(routes, method, path) {
 /** { route id: the route above it that answers instead }. Switched-off routes do not count. */
 export function clashes(routes = []) {
   const out = {}; const on = routes.filter((r) => r && r.enabled !== false);
-  on.forEach((r, i) => { const above = on.slice(0, i).find((a) => covers(a, r)); if (above) out[r.id] = above; });
+  on.forEach((r, i) => { const above = on.slice(0, i).find((a) => covers(a, r)) || (remembers(r) ? null : on.slice(i + 1).find((a) => remembers(a) && covers(a, r))); if (above) out[r.id] = above; });
   return out;
 }
 export const routeLabel = (r) => (r.name ? `“${r.name}”` : r.soapOperation ? `SOAP ${r.soapOperation}` : `${r.method} ${r.path}`);

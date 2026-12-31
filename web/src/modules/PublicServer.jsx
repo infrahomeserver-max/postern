@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { api } from '../api.js';
+import { api, pickFile, download } from '../api.js';
 import { copyWithToast } from '../clip.js';
-import { Icon, useToast, Modal } from '../ui.jsx';
+import { Icon, useToast, Modal, PasswordInput } from '../ui.jsx';
 
 const Block = ({ title, children, hint }) => (
   <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 20, marginBottom: 16 }}>
@@ -84,6 +84,29 @@ function Peers({ admin, discover }) {
   );
 }
 
+/** The same mocks over https, on a port of their own. Applies at once. */
+function Https({ st, admin, reload }) {
+  const toast = useToast(); const t = st.tls || {}; const c = t.cert; const [port, setPort] = useState(String(st.settings.httpsPort)); const [err, setErr] = useState(''); const [own, setOwn] = useState(null); const [busy, setBusy] = useState(false);
+  const run = async (f, said) => { setErr(''); setBusy(true); try { await f(); await reload(); window.dispatchEvent(new Event('postern-public')); if (said) toast(said, 'success'); return true; } catch (e) { setErr(e.message); return false; } finally { setBusy(false); } };
+  const put = (body, said) => run(() => api('/public/settings', { method: 'PUT', body }), said); const off = st.mode === 'off';
+  const savePort = () => { if (Number(port) !== st.settings.httpsPort) put({ httpsPort: Number(port) }, 'HTTPS port saved'); }; const pick = (k) => async () => { const f = await pickFile('.pem,.crt,.cer,.key,.txt'); if (f) { const x = await f.text(); setOwn((o) => ({ ...o, [k]: x })); } };
+  return <Block title="HTTPS" hint="Answers the same mocks over https as well, for programs that refuse plain http."><div className="form" style={{ maxWidth: 640 }}>
+    <span /><Toggle label="Also answer over HTTPS" hint="Your http addresses keep working." checked={!!t.on} disabled={!admin || busy} onChange={(v) => put({ https: v })} />
+    <label htmlFor="mps">HTTPS port</label><input id="mps" type="number" min="443" max="65535" value={port} disabled={!admin} onChange={(e) => setPort(e.target.value)} onBlur={savePort} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} style={{ maxWidth: 140 }} />
+    {t.on && <><label>Status</label><span role="status" data-testid="https-status">{t.listening ? <>Answering at <code className="mono">https://localhost:{t.port}</code></> : off ? <span className="muted">Waits until the mock server is on (My network, above).</span> : <span className="err-text">{t.error || 'Not running'}</span>}</span></>}
+    {c && <><label>Certificate</label><div className="col" style={{ gap: 6 }}><span>{c.own ? 'Your own' : 'Made by Postern for this computer'}, valid until {new Date(c.validTo).toLocaleDateString([], { dateStyle: 'medium' })}</span><span className="muted" style={{ fontSize: 12 }}>For {c.names.filter((n) => !/^0:0/.test(n)).join(', ')}</span>
+      <code className="mono muted" style={{ fontSize: 11, wordBreak: 'break-all' }} title="SHA-256 fingerprint">{c.fingerprint}</code>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn sm" data-testid="cert-download" onClick={() => download('postern-mocks.crt', c.pem, 'application/x-pem-file')}><Icon n="download" s={12} />Download certificate</button>{admin && <><button className="btn sm" data-testid="cert-renew" disabled={busy} onClick={() => run(() => api('/public/tls/renew', { method: 'POST' }), 'New certificate in use')} title="For new network addresses, or to go back from your own certificate. Programs that trusted the old one must trust the new one.">Make a new one</button><button className="btn sm" onClick={() => setOwn({ cert: '', key: '', passphrase: '' })}>Use my own…</button></>}</div>
+      {!c.own && <span className="muted" style={{ fontSize: 12 }}>Postern’s own requests trust it already. Other programs must be told once: download it and give it to them, for example <code className="mono">curl --cacert postern-mocks.crt …</code>. The private key never leaves this computer.</span>}</div></>}
+    {err && <><span /><span className="err-text" role="alert">{err}</span></>}
+  </div>
+  {own && <Modal title="Use my own certificate" onClose={() => setOwn(null)} footer={<><button className="btn" onClick={() => setOwn(null)}>Cancel</button><button className="btn primary" disabled={busy || !own.cert || !own.key} onClick={async () => { if (await run(() => api('/public/tls/own', { method: 'PUT', body: own }), 'Your certificate is in use')) setOwn(null); }}>Use it</button></>}>
+    {[['cert', 'Certificate (PEM, with the chain if there is one)', '-----BEGIN CERTIFICATE-----'], ['key', 'Private key (PEM)', '-----BEGIN PRIVATE KEY-----']].map(([k, l, ph]) => <div key={k} style={{ marginBottom: 12 }}><div className="row" style={{ marginBottom: 4 }}><label htmlFor={'own-' + k} className="grow">{l}</label><button className="btn sm" onClick={pick(k)}>Choose a file…</button></div><textarea id={'own-' + k} rows={4} className="mono" style={{ width: '100%', fontSize: 12 }} value={own[k]} placeholder={ph} spellCheck={false} autoComplete="off" onChange={(e) => setOwn({ ...own, [k]: e.target.value })} /></div>)}
+    <label htmlFor="own-pass">Password of the key, if it has one</label><PasswordInput id="own-pass" autoComplete="new-password" value={own.passphrase} onChange={(e) => setOwn({ ...own, passphrase: e.target.value })} style={{ width: '100%' }} />
+    <p className="muted" style={{ fontSize: 12 }}>The key is kept in Postern’s data folder, readable only by you, and is never shown again.</p>{err && <div className="err-text" role="alert">{err}</div>}</Modal>}
+  </Block>;
+}
+
 const formOf = (c) => ({ port: String(c.port), nets: c.allowedNets.join('\n'), trust: c.trustProxy.join('\n'), announce: c.announce, discover: c.discover, recordMac: !!c.recordMac });
 
 export default function PublicServer() {
@@ -164,6 +187,7 @@ export default function PublicServer() {
         {admin && <><span /><div><button className="btn primary" disabled={!dirty || busy} onClick={save}>Save</button></div></>}
       </div>
     </Block>
+    <Https st={st} admin={admin} reload={load} />
     <Peers admin={admin} discover={st.settings.discover} />
   </>;
 }

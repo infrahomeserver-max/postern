@@ -4,6 +4,7 @@ import { useUi } from '../../prefs.js';
 import { fmtBytes, download } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { prettyXml } from './xml.js';
+import { CookieBar } from './Cookies.jsx';
 import CodeView from './CodeView.jsx';
 import { jsonPath, xmlPath, tableOf, countRecords } from './filterlib.js';
 
@@ -134,6 +135,7 @@ export default function Response({ tab, setView, onExample, onClear, onMock }) {
         { id: 'tests', label: tab.tests.length ? `Tests (${passed}/${tab.tests.length})` : 'Tests' }, { id: 'console', label: 'Console', badge: tab.logs.length || null }]} />
       {sub === 'body' && <BodyView key={tab.tid + ':' + back} resp={r} view={view} setView={setView} />}
       {sub === 'headers' && <div style={{ overflow: 'auto' }}><table className="kv"><tbody>{r.headers.map(([k, v], i) => <tr key={i}><td style={{ padding: '5px 10px', width: 220, fontWeight: 600 }}>{k}</td><td className="mono" style={{ padding: '5px 10px', wordBreak: 'break-all' }}>{v}</td></tr>)}</tbody></table></div>}
+      {sub === 'cookies' && <CookieBar sent={r.cookiesSent} />}
       {sub === 'cookies' && (cookies.length ? <div style={{ overflow: 'auto' }}><table className="kv"><thead><tr><th>Name</th><th>Value</th><th>Attributes</th></tr></thead><tbody>{cookies.map((c, i) => <tr key={i}><td style={{ padding: '5px 10px' }}>{c.name}</td><td className="mono" style={{ padding: '5px 10px' }}>{c.value}</td><td className="muted" style={{ padding: '5px 10px' }}>{c.attrs}</td></tr>)}</tbody></table></div> : <div className="empty">No cookies were set</div>)}
       {sub === 'tests' && (tab.tests.length ? <div style={{ overflow: 'auto', padding: 10 }}>{tab.tests.map((t, i) => <div key={i} className="row" style={{ padding: '5px 4px', alignItems: 'flex-start' }}><span className={'chip ' + (t.pass ? 'ok' : 'err')}>{t.pass ? 'PASS' : 'FAIL'}</span><div><div>{t.name}</div>{t.error && <div className="muted mono" style={{ fontSize: 12 }}>{t.error}</div>}</div></div>)}</div> : <div className="empty"><div>{(tab.req.tests || '').trim() ? 'No tests ran for this response.' : 'This request has no tests yet.'}<div style={{ marginTop: 10 }}><button type="button" className="btn sm" data-testid="open-tests" onClick={() => setView({ req: 'tests' })}>{(tab.req.tests || '').trim() ? 'Show the tests' : 'Write a test'}</button></div></div></div>)}
       {sub === 'console' && (tab.logs.length ? <pre className="code">{tab.logs.map(l => `[${l.src || 'script'}] ${l.level}: ${l.text}`).join('\n')}</pre> : <div className="empty">Nothing logged</div>)}

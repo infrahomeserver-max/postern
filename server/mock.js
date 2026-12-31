@@ -107,12 +107,15 @@ function cleanRoute(rt) {
       const when = Array.isArray(sc.when) ? sc.when.slice(0, 8).filter((c) => c && WHEN_SRC.includes(c.src) && WHEN_OP.includes(c.op) && String(c.name || '').trim())
         .map((c) => ({ src: c.src, name: String(c.name).trim().slice(0, 80), op: c.op, value: String(c.value ?? '').slice(0, 200) })) : [];
       return { id: String(sc.id || name).slice(0, 40), name, status: clampInt(sc.status, 100, 599, 200), headers: Array.isArray(sc.headers) ? sc.headers.slice(0, 30) : [],
-        body: bodyOf(sc.body, name), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when };
+        body: bodyOf(sc.body, name), delay: clampInt(sc.delay, 0, 10000, 0), empty: sc.empty === true, when, fault: cleanFault(sc.fault) };
     });
   }
   if (rt.schema !== undefined) { const sc = cleanSchema(rt.schema); if (sc) out.schema = sc; else delete out.schema; }
   if (rt.filters !== undefined) { const fl = cleanFilters(rt.filters); if (fl.length) out.filters = fl; else delete out.filters; }
   if (rt.echo !== undefined) { if (rt.echo === true) out.echo = true; else delete out.echo; }   // answers with the request itself for a while; the body stays saved
+  if (rt.fault !== undefined) { const f = cleanFault(rt.fault); if (f) out.fault = f; else delete out.fault; }
+  if (rt.store !== undefined) { if (rt.store) out.store = cleanStore(rt.store); else delete out.store; }
+  if (rt.sequence !== undefined) { if (rt.sequence) out.sequence = cleanSequence(rt.sequence); else delete out.sequence; }
   if (rt.repeatable !== undefined) out.repeatable = rt.repeatable === true;
   if (rt.activeScenario !== undefined) out.activeScenario = String(rt.activeScenario || '').slice(0, 60);
   if (rt.paging !== undefined && rt.paging !== null) {
@@ -120,6 +123,11 @@ function cleanRoute(rt) {
   }
   return out;
 }
+const FAULTS = ['drop', 'cut', 'slow', 'hang', 'garbage'];
+const cleanFault = (v) => (FAULTS.includes(v) ? v : '');
+/** A route that remembers records: { enabled, idField, start: 'body' | 'empty' }. */
+const cleanStore = (s) => { const idField = String(s?.idField ?? '').trim(); if (idField && !ID_FIELD.test(idField)) throw httpError(400, 'The id field must be a plain field name'); return { enabled: s?.enabled === true, idField, start: s?.start === 'empty' ? 'empty' : 'body' }; };
+const cleanSequence = (q) => ({ enabled: q?.enabled === true, then: q?.then === 'repeat' ? 'repeat' : 'last', steps: (Array.isArray(q?.steps) ? q.steps : []).slice(0, 50).map((x) => ({ use: String(x?.use ?? '').slice(0, 40), times: clampInt(x?.times, 1, 1000, 1) })) });
 const sameCI = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 function whenOk(sc, ctx, rawBody) {
   if (!sc.when?.length) return false;
@@ -135,12 +143,13 @@ function whenOk(sc, ctx, rawBody) {
     return has && sv.toLowerCase().includes(c.value.toLowerCase());
   });
 }
-/** Pick which answer a route gives: per-call override, then request conditions, then the active scenario, else the default. */
-function pickScenario(rt, req, ctx, rawBody) {
+/** Pick which answer a route gives: per-call override, then request conditions, then the sequence, then the active scenario, else the default. */
+function pickScenario(rt, req, ctx, rawBody, mockId) {
   const list = rt.scenarios || [];
   const asked = String(req.query?.mockExample || req.query?.mockScenario || req.get('x-mock-example') || req.get('x-mock-scenario') || '').trim();
   if (asked) { const f = list.find((x) => sameCI(x.name, asked) || x.id === asked); if (f) return f; if (sameCI(asked, 'default') || sameCI(asked, 'data')) return null; }
   const byWhen = list.find((x) => whenOk(x, ctx, rawBody)); if (byWhen) return byWhen;
+  const step = nextStep(mockId, rt); if (step) return list.find((x) => x.id === step.use) || null;
   if (rt.activeScenario) { const f = list.find((x) => sameCI(x.name, rt.activeScenario) || x.id === rt.activeScenario); if (f) return f; }
   return null;
 }
@@ -199,6 +208,7 @@ const soapFault = (v, msg) => v === '1.2'
 const escXml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /* ---- templating: {{params.id}} {{query.q}} {{headers.x-foo}} {{body.user.name}} {{$guid}} ... ---- */
+import { nextStep, openStore, act, withoutRecords, listPath, intoList, LIST_MARK, forget, summary, ID_FIELD, MAX_RECORDS } from './mockstate.js';
 import { seeded, dynamic, cryptoRand, callerDates, DATE_STOP } from './fakedata.js';
 import { cleanFilters, checkFilters, applyFilters } from './mockfilters.js';
 export { seeded };
@@ -281,6 +291,36 @@ const lockedOut = (ip) => { const f = keyFails.get(ip); return !!f && f.n >= 20 
 const maskPath = (p) => p.replace(/([?&]mockKey=)[^&]*/gi, '$1••••');
 const gone = (res, quiet) => res.status(404).json({ error: quiet ? 'Not found' : 'Mock server not found or disabled' }); // quiet: identical to an unknown address, so shared/unshared can't be told apart
 
+/* ---- a route that remembers (0.2.50) ---- */
+const remembers = (rt) => rt.store?.enabled === true && !/^\s*</.test(rt.body || '') && !rt.soapOperation && !rt.soapAction;
+const plain = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+/** Another route written for exactly this address (no :name in it) keeps answering: /customers/export beside /customers. */
+const isExact = (routes, method, sub) => (routes || []).some((r) => r.enabled !== false && !r.store?.enabled && (r.method === 'ANY' || r.method === method) && !/[:*]/.test(r.path || '') && segs(r.path).join('/') === segs(sub).join('/'));
+function remember(mock, route, req, ctx, id) {
+  ctx = { ...ctx, __base: `${mock.id}:${route.id}` }; const rnd = route.repeatable === true ? `${mock.id}:${route.id}` : '';
+  const seed = () => { // the records of the route's own body, made up once
+    const total = route.paging?.enabled ? Math.min(MAX_RECORDS, route.paging.total) : 0; const page = { offset: 0, limit: total, total, count: total, number: 1, hasMore: false, nextOffset: total, pages: 1 };
+    let doc; try { doc = JSON.parse(renderBody(route.body, { ...ctx, page }, 'json', page, rnd)); } catch { return []; } const p = listPath(doc); return p ? p.reduce((o, k) => o[k], doc).filter((x) => x !== LIST_MARK) : Array.isArray(doc) ? doc : [];
+  };
+  const s = openStore(mock.id, route, seed); let body = ctx.body; if (typeof body === 'string' && /^\s*[{[]/.test(body)) { try { body = JSON.parse(body); } catch { /* answered with 400 */ } }
+  const r = act(s, { method: req.method, id, body, query: req.query }); if (!r.list) return { ...r, text: r.json === undefined ? '' : JSON.stringify(r.json, null, 2) };
+  const g = route.paging?.enabled ? route.paging : { style: req.query.page !== undefined ? 'page' : 'offset', size: PAGE_MAX }; const page = pageOf({ paging: { ...g, enabled: true, total: r.list.length } }, req); const rows = r.list.slice(page.offset, page.offset + page.count);
+  let doc = rows; try { const w = JSON.parse(renderBody(withoutRecords(route.body), { ...ctx, page }, 'json', null, rnd)); if (listPath(w)) doc = intoList(w, rows); } catch { /* the body is not a list in a wrapper: the plain list answers */ }
+  return { status: Number(route.status) || 200, text: JSON.stringify(doc, null, 2) };
+}
+/* ---- simulated faults: what a bad network or a broken server does to the caller ---- */
+const HANG_MS = Number(process.env.POSTERN_HANG_MS) || 120_000, SLOW_MS = Number(process.env.POSTERN_SLOW_MS) || 10_000; let hanging = 0;
+function breakAnswer(kind, req, res, status, out) {
+  const sock = req.socket; const buf = Buffer.from(req.method === 'HEAD' ? '' : out);
+  if (kind === 'hang' && hanging < 200) { hanging++; const t = setTimeout(() => sock.destroy(), HANG_MS); t.unref(); res.on('close', () => { clearTimeout(t); hanging--; }); return; }
+  if (kind === 'drop' || kind === 'hang') { sock.destroy(); return; }
+  if (kind === 'garbage') { sock.end('\u0000\u0001 not http \r\n\r\n'); return; }
+  res.status(status).set({ 'Cache-Control': 'no-store, no-transform', 'Content-Length': String(buf.length) });   // no-transform: sent as it is, not compressed
+  if (kind === 'cut') { res.write(buf.subarray(0, Math.floor(buf.length / 2)), () => setTimeout(() => sock.destroy(), 30)); return; }
+  const parts = Math.min(20, Math.max(1, buf.length)); let i = 0; const step = Math.ceil(buf.length / parts);
+  const tick = () => { if (res.destroyed) return; if (i >= buf.length) { res.end(); return; } res.write(buf.subarray(i, i + step)); i += step; setTimeout(tick, SLOW_MS / parts); }; tick();
+}
+
 /** Serve one request for a mock. scope: 'app' (the main app port, as before), 'local', 'lan' or 'internet' (public listener). */
 export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet = false, mac = null }) {
   const t0 = Date.now();
@@ -322,7 +362,9 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
 
   const soap = req.method === 'POST' ? soapInfo(req, rawBody) : { action: '', operation: '', version: '1.1', isSoap: false };
   let route = null, params = {};
-  for (const rt of mock.routes || []) {
+  // a route that remembers takes every call to its address and to one record below it, whatever its own method is and wherever it stands in the list
+  let recordId; for (const rt of mock.routes || []) { if (rt.enabled === false || !remembers(rt)) continue; const m = match(rt.path || '/', sub); if (m) { route = rt; params = m; break; } const cut = sub.replace(/\/+$/, '').lastIndexOf('/'); const up = cut >= 0 ? match(rt.path || '/', sub.slice(0, cut) || '/') : null; if (up && !isExact(mock.routes, req.method, sub)) { route = rt; params = up; recordId = plain(sub.replace(/\/+$/, '').slice(cut + 1)); break; } }
+  if (!route) for (const rt of mock.routes || []) {
     if (rt.enabled === false) continue;
     if (rt.method && rt.method !== 'ANY' && rt.method !== req.method) continue;
     if (rt.soapOperation || rt.soapAction) { // SOAP route: match by operation element name and/or SOAPAction
@@ -330,6 +372,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
       if (rt.soapOperation && rt.soapOperation !== soap.operation) continue;
       if (rt.soapAction && soap.action && rt.soapAction !== soap.action) continue;
     }
+    if (remembers(rt)) continue;
     const m = match(rt.path || '/', sub); if (m) { route = rt; params = m; break; }
   }
   const ctx = { params, query: req.query, headers: Object.fromEntries(Object.entries(req.headers)), body, method: req.method, path: sub,
@@ -339,14 +382,16 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   ctx.jwt = decodeJwt(req.get('authorization'));
   ctx.echo = { method: req.method, path: sub, query: req.query, headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, SENSITIVE.has(k) && k !== 'authorization' ? '••••' : v])), body, jwt: ctx.jwt };
   const unmatchedSoap = !route && soap.isSoap;
-  let scenario = null, page = null;
+  let scenario = null, page = null, kept = null;
   if (route) {
-    scenario = pickScenario(route, req, ctx, rawBody); page = pageOf(route, req);
-    if (page) { ctx.page = page; if (!scenario && page.count === 0) scenario = (route.scenarios || []).find((x) => x.empty) || null; }
+    scenario = pickScenario(route, req, ctx, rawBody, mock.id); page = pageOf(route, req);
+    if (remembers(route) && !scenario && !route.echo) kept = remember(mock, route, req, { ...ctx, params }, recordId);
+    if (page) { ctx.page = page; if (!scenario && !kept && page.count === 0) scenario = (route.scenarios || []).find((x) => x.empty) || null; }
   }
   let forced = null;   // a request that breaks a request filter (value not allowed, missing, not a date)
   if (route?.filters?.length) { const bad = checkFilters(route.filters, req.query); if (bad) { const sc = (route.scenarios || []).find((x) => sameCI(x.name, bad.otherwise)); if (sc) scenario = sc; else forced = { status: 400, headers: [{ key: 'Content-Type', value: 'application/json' }], body: JSON.stringify({ error: bad.message }), delay: 0 }; } }
   if (route?.echo === true) { scenario = null; page = null; forced = { status: 200, headers: [{ key: 'Content-Type', value: 'application/json' }], body: '{{echo}}', delay: 0 }; }
+  if (kept && !forced) forced = { status: kept.status, headers: [{ key: 'Content-Type', value: 'application/json' }, ...(route.headers || []).filter((h) => !/^content-type$/i.test(h.key)), ...(kept.location ? [{ key: 'Location', value: ctx.mock.url + encodeURI(sub.replace(/\/+$/, '')) + '/' + kept.location }] : []), ...(kept.allow ? [{ key: 'Allow', value: kept.allow }] : [])], delay: route.delay };
   const resp = forced ? forced : scenario ? { ...route, ...scenario } : route || (unmatchedSoap ? { status: 500, headers: [{ key: 'Content-Type', value: soap.version === '1.2' ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8' }], body: soapFault(soap.version, `No mock operation matches ${soap.operation ? escXml(soap.operation) : 'this request'}`) } : mock.fallback || { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' });
   if (page && Number(req.query?.limit) > PAGE_MAX) res.set('X-Mock-Note', `At most ${PAGE_MAX} records per call`);
   const status = clampStatus(req.query?.mockStatus ?? req.get('x-mock-status')) ?? Math.min(599, Math.max(100, Number(resp.status) || 200));
@@ -366,16 +411,17 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   }
   const mode = /^\s*</.test(bodyText) ? 'xml' : /^\s*[{[]/.test(bodyText) ? 'json' : false;
   if (!hasCt) res.type(mode === 'json' ? 'application/json; charset=utf-8' : mode === 'xml' ? 'text/xml; charset=utf-8' : 'text/plain; charset=utf-8');
-  let out; try { out = renderBody(bodyText, ctx, mode, page, seedBase); if (out.length > OUT_MAX) throw tooBig(); } catch (e) { if (!e.tooBig && !e.badDate) throw e; const code = e.badDate ? 400 : 500; record(id, { t: t0, method: req.method, path: maskPath(sub), status: code, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: {}, body: '', ip, caller: caller || null, error: e.message }); return res.status(code).type('json').send(JSON.stringify({ error: e.message })); }
+  let out; try { out = kept && forced && forced.body === undefined ? kept.text : renderBody(bodyText, ctx, mode, page, seedBase); if (out.length > OUT_MAX) throw tooBig(); } catch (e) { if (!e.tooBig && !e.badDate) throw e; const code = e.badDate ? 400 : 500; record(id, { t: t0, method: req.method, path: maskPath(sub), status: code, ms: Date.now() - t0, route: route?.id || null, matched: !!route, headers: {}, body: '', ip, caller: caller || null, error: e.message }); return res.status(code).type('json').send(JSON.stringify({ error: e.message })); }
+  const fault = route?.echo ? '' : cleanFault((scenario || (route || {})).fault);
   if (route?.filters?.length && !forced) out = applyFilters(out, route.filters, req.query, mode, `${mock.id}:${route.id}`);
-  res.status(status).send(req.method === 'HEAD' ? undefined : out);
-  const outBytes = req.method === 'HEAD' ? 0 : Buffer.byteLength(out);
+  if (fault) breakAnswer(fault, req, res, status, out); else res.status(status).send(req.method === 'HEAD' ? undefined : out);
+  const outBytes = req.method === 'HEAD' || ['drop', 'hang'].includes(fault) ? 0 : Buffer.byteLength(out);
 
   const hdr = {}; for (const [k, v] of Object.entries(req.headers)) hdr[k] = SENSITIVE.has(k) ? '••••' : String(v).slice(0, 300);
-  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, scenario: scenario?.name || null, matched: !!route, headers: hdr, jwt: ctx.jwt.present ? ctx.jwt : undefined, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
+  const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, scenario: scenario?.name || null, fault: fault || undefined, matched: !!route, headers: hdr, jwt: ctx.jwt.present ? ctx.jwt : undefined, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
   record(id, entry);
   usage.recordIn(found.uid, { mockId: id, caller: caller || ip, bytesIn: inBytes, bytesOut: outBytes, status });
-  calls.emit('call', { t: Date.now(), uid: found.uid, mockId: id, ip, scope, caller: caller || null, verified: !!verified, status });
+  calls.emit('call', { t: Date.now(), method: req.method, path: maskPath(sub), uid: found.uid, mockId: id, ip, scope, caller: caller || null, verified: !!verified, status });
 }
 
 mockRouter.all(['/:id', '/:id/*rest'], (req, res) => serveMock(req, res, { id: req.params.id, rest: req.params.rest, ip: req.ip, scope: 'app' }));
@@ -385,6 +431,9 @@ export const mockApi = Router();
 // the log and the keys belong to the account that answers at this address, not to another account that saved an item with the same id
 const owned = (req) => { const m = docs.get(req.user.id, 'mock', req.params.id); if (!m || docs.getAny('mock', req.params.id)?.uid !== req.user.id) throw httpError(404, 'Mock not found'); return m; };
 mockApi.get('/:id/logs', (req, res) => { owned(req); res.json(logs.get(req.params.id) || []); });
+/** What the mock remembers now: { routeId: { records, made, idField, calls } }. Deleting it starts over. */
+mockApi.get('/:id/memory', (req, res) => { owned(req); res.json(summary(req.params.id)); });
+mockApi.delete('/:id/memory', (req, res) => { owned(req); forget(req.params.id, typeof req.query.route === 'string' ? req.query.route.slice(0, 60) : ''); res.json({ ok: true }); });
 mockApi.delete('/:id/logs', (req, res) => { owned(req); logs.delete(req.params.id); res.json({ ok: true }); });
 mockApi.post('/:id/keys', (req, res) => {
   const m = owned(req); let label; try { label = cleanLabel(req.body?.label); } catch (e) { throw httpError(400, e.message); }

@@ -1,45 +1,8 @@
 // Loaded on demand (import / export / code generation) — keeps the main API chunk small.
 import { uid, api } from '../../api.js';
 import { newRequest, newSoapRequest } from './engine.js';
-
-const kv = (arr = []) => arr.map(x => ({ key: x.key ?? '', value: x.value ?? '', enabled: !x.disabled }));
-const execToStr = (e) => Array.isArray(e?.exec) ? e.exec.join('\n') : (e?.exec || '');
-
-/* ---------------- Collection JSON v2.x ---------------- */
-function pmAuth(a) {
-  const out = newRequest().auth;
-  if (!a) return out;
-  const get = (arr, k) => (arr || []).find(x => x.key === k)?.value ?? '';
-  if (a.type === 'bearer') { out.type = 'bearer'; out.bearer.token = get(a.bearer, 'token'); }
-  else if (a.type === 'basic') { out.type = 'basic'; out.basic = { username: get(a.basic, 'username'), password: get(a.basic, 'password') }; }
-  else if (a.type === 'apikey') { out.type = 'apikey'; out.apikey = { key: get(a.apikey, 'key'), value: get(a.apikey, 'value'), in: get(a.apikey, 'in') === 'query' ? 'query' : 'header' }; }
-  else if (a.type === 'oauth1') { out.type = 'oauth1'; const g = (k) => get(a.oauth1, k); out.oauth1 = { ...out.oauth1, consumerKey: g('consumerKey'), consumerSecret: g('consumerSecret'), token: g('token'), tokenSecret: g('tokenSecret'), signatureMethod: g('signatureMethod') || 'HMAC-SHA1', realm: g('realm'), timestamp: g('timestamp'), nonce: g('nonce'), version: g('version') || '1.0', addTo: String(g('addParamsToHeader')) === 'false' ? 'query' : 'header' }; }
-  else if (a.type === 'oauth2') { out.type = 'oauth2'; out.oauth2.accessToken = get(a.oauth2, 'accessToken'); out.oauth2.tokenUrl = get(a.oauth2, 'accessTokenUrl'); out.oauth2.clientId = get(a.oauth2, 'clientId'); out.oauth2.clientSecret = get(a.oauth2, 'clientSecret'); out.oauth2.scope = get(a.oauth2, 'scope'); }
-  return out;
-}
-function pmItem(it) {
-  if (it.item) return { id: uid(), type: 'folder', name: it.name || 'Folder', items: it.item.map(pmItem) };
-  const r = it.request || {};
-  const url = typeof r.url === 'string' ? r.url : r.url?.raw || '';
-  const q = typeof r.url === 'object' ? kv(r.url.query) : [];
-  const b = r.body || {};
-  const body = newRequest().body;
-  if (b.mode === 'raw') { body.mode = 'raw'; body.raw = b.raw || ''; const l = b.options?.raw?.language; body.rawType = ['json', 'xml', 'html', 'javascript', 'text'].includes(l) ? (l === 'javascript' ? 'js' : l) : 'text'; }
-  else if (b.mode === 'urlencoded') { body.mode = 'urlencoded'; body.urlencoded = kv(b.urlencoded); }
-  else if (b.mode === 'formdata') { body.mode = 'formdata'; body.formdata = (b.formdata || []).map(x => ({ key: x.key, value: x.value ?? '', type: x.type === 'file' ? 'text' : 'text', enabled: !x.disabled })); }
-  else if (b.mode === 'graphql') { body.mode = 'graphql'; body.graphql = { query: b.graphql?.query || '', variables: b.graphql?.variables || '' }; }
-  const ev = (n) => execToStr((it.event || []).find(e => e.listen === n)?.script);
-  const headers = Array.isArray(r.header) ? kv(r.header) : [];
-  return newRequest({ name: it.name || 'Request', method: (r.method || 'GET').toUpperCase(), url: url.split('?')[0] + (q.length ? '?' + q.filter(p => p.enabled).map(p => `${p.key}=${p.value}`).join('&') : (url.includes('?') ? '?' + url.split('?')[1] : '')), params: q.length ? q : paramsOf(url), headers, auth: pmAuth(r.auth), body, preScript: ev('prerequest'), tests: ev('test') });
-}
-const paramsOf = (url) => { const i = url.indexOf('?'); return i < 0 ? [] : url.slice(i + 1).split('&').filter(Boolean).map(s => { const j = s.indexOf('='); return { key: j < 0 ? s : s.slice(0, j), value: j < 0 ? '' : s.slice(j + 1), enabled: true }; }); };
-
-export function fromCollectionJson(json) {
-  return { id: uid(), name: json.info?.name || 'Imported collection', items: (json.item || []).map(pmItem), description: json.info?.description || '' };
-}
-export function envFromJson(json) {
-  return { id: uid(), name: json.name || 'Imported environment', values: (json.values || []).map(v => ({ key: v.key, value: v.value ?? '', enabled: v.enabled !== false, secret: v.type === 'secret' })) };
-}
+import { paramsOf, fromCollectionJson, envFromJson } from '../../../../server/shared/collfile.js';
+export { fromCollectionJson, envFromJson, toCollectionJson, envToJson } from '../../../../server/shared/collfile.js';
 
 /* ---------------- cURL ---------------- */
 function tokenize(s) {
@@ -165,29 +128,6 @@ export async function importText(src, { baseUrl = '' } = {}) {
   }
   return detect(src);
 }
-
-/* ---------------- Exporters ---------------- */
-function toPmItem(it) {
-  if (it.type === 'folder') return { name: it.name, item: it.items.map(toPmItem) };
-  const b = it.body, a = it.auth;
-  const body = b.mode === 'raw' ? { mode: 'raw', raw: b.raw, options: { raw: { language: b.rawType === 'js' ? 'javascript' : b.rawType } } }
-    : b.mode === 'urlencoded' ? { mode: 'urlencoded', urlencoded: b.urlencoded.map(x => ({ key: x.key, value: x.value, disabled: x.enabled === false })) }
-    : b.mode === 'formdata' ? { mode: 'formdata', formdata: b.formdata.map(x => ({ key: x.key, value: x.value, type: 'text', disabled: x.enabled === false })) }
-    : b.mode === 'graphql' ? { mode: 'graphql', graphql: b.graphql } : undefined;
-  const auth = a.type === 'bearer' ? { type: 'bearer', bearer: [{ key: 'token', value: a.bearer.token, type: 'string' }] }
-    : a.type === 'basic' ? { type: 'basic', basic: [{ key: 'username', value: a.basic.username }, { key: 'password', value: a.basic.password }] }
-    : a.type === 'oauth1' ? { type: 'oauth1', oauth1: [['consumerKey', a.oauth1.consumerKey], ['consumerSecret', a.oauth1.consumerSecret], ['token', a.oauth1.token], ['tokenSecret', a.oauth1.tokenSecret], ['signatureMethod', a.oauth1.signatureMethod], ['realm', a.oauth1.realm], ['addParamsToHeader', a.oauth1.addTo !== 'query'], ['version', a.oauth1.version]].map(([key, value]) => ({ key, value })) }
-    : a.type === 'apikey' ? { type: 'apikey', apikey: [{ key: 'key', value: a.apikey.key }, { key: 'value', value: a.apikey.value }, { key: 'in', value: a.apikey.in }] } : undefined;
-  const event = [];
-  if (it.preScript) event.push({ listen: 'prerequest', script: { type: 'text/javascript', exec: it.preScript.split('\n') } });
-  if (it.tests) event.push({ listen: 'test', script: { type: 'text/javascript', exec: it.tests.split('\n') } });
-  return {
-    name: it.name, event: event.length ? event : undefined,
-    request: { method: it.method, header: it.headers.map(h => ({ key: h.key, value: h.value, disabled: h.enabled === false })), body, auth, url: { raw: it.url, query: it.params.map(p => ({ key: p.key, value: p.value, disabled: p.enabled === false })) } },
-  };
-}
-export const toCollectionJson = (c) => ({ info: { name: c.name }, item: c.items.map(toPmItem) });
-export const envToJson = (e) => ({ name: e.name, values: e.values.map(v => ({ key: v.key, value: v.value, enabled: v.enabled !== false, type: v.secret ? 'secret' : 'default' })) });
 
 /* ---------------- Code generation (from a prepared wire request) ---------------- */
 const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;

@@ -3,20 +3,22 @@ import { Router } from 'express';
 import dns from 'node:dns';
 import dnsp from 'node:dns/promises';
 import net from 'node:net';
+import { rootCertificates } from 'node:tls';
 import { fetch, Agent, FormData } from 'undici';
 import { httpError } from './auth.js';
 import { BLOCK_PRIVATE } from './config.js';
 import { sign as oauth1Sign, authorizationHeader } from './oauth1.js';
 import { parseChallenge, digestHeader, awsSign, jwtSign } from './authsig.js';
-import { resolveMock } from './publicsrv.js';
+import { resolveMock, ownCertFor } from './publicsrv.js';
 import * as usage from './usage.js';
 import { secretName } from './secrets.js';
 import * as recorder from './recorder.js';
+import * as cookies from './cookies.js';
 
 // Connect-time DNS with a short, *validated* cache: every address is checked against the private-range blocklist
 // (when DEVHUB_BLOCK_PRIVATE=1) before it is cached, so caching can't be used to skip the check.
 const dnsCache = new Map(); const DNS_TTL = 30_000;
-const safeLookup = (host, opts, cb) => {
+export const safeLookup = (host, opts, cb) => {
   const key = host + '|' + (opts.family || 0); const hit = dnsCache.get(key);
   const reply = (list) => opts.all ? cb(null, list) : cb(null, list[0].address, list[0].family);
   if (hit && hit.exp > Date.now()) return reply(hit.list);
@@ -34,9 +36,16 @@ const agents = {
   verify: new Agent({ ...pool, connect: { timeout: 15000, lookup: safeLookup } }),
   insecure: new Agent({ ...pool, connect: { timeout: 15000, rejectUnauthorized: false, lookup: safeLookup } }),
 };
+/** The TLS settings of a call, for connections that need their own agent (WebSocket). */
+export function tlsOptionsFor(net0, verifySsl, to) {
+  const own = verifySsl ? ownCertFor(to) : null; const o = own ? { ca: own } : {}; if (net0.caPem && !own) o.ca = [...rootCertificates, net0.caPem];
+  if (net0.clientCertPem && net0.clientKeyPem) Object.assign(o, { cert: net0.clientCertPem, key: net0.clientKeyPem, ...(net0.clientKeyPass ? { passphrase: net0.clientKeyPass } : {}) }); if (!verifySsl) o.rejectUnauthorized = false; return o;
+}
 const TEXT_RE = /(json|text|xml|javascript|html|x-www-form-urlencoded|csv|yaml|graphql|svg)/i;
 export const looksText = (ct, buf) => TEXT_RE.test(ct) || (!ct && (!buf.subarray(0, 2048).includes(0) || /^(\xff\xfe|\xfe\xff)/.test(buf.subarray(0, 2).toString('latin1'))));
-export const dispatcherFor = (net0, verifySsl, to) => customAgent(net0, verifySsl, proxyFor(net0, to), safeLookup) || (verifySsl ? agents.verify : agents.insecure);
+const ownAgents = new Map();   // our own mock certificate -> an agent that trusts it
+const ownAgent = (ca) => { let a = ownAgents.get(ca); if (!a) { if (ownAgents.size > 3) ownAgents.clear(); a = new Agent({ ...pool, connect: { timeout: 15000, ca, lookup: safeLookup } }); ownAgents.set(ca, a); } return a; };
+export const dispatcherFor = (net0, verifySsl, to) => (verifySsl && to.protocol === 'https:' && ownCertFor(to) ? ownAgent(ownCertFor(to)) : null) || customAgent(net0, verifySsl, proxyFor(net0, to), safeLookup) || (verifySsl ? agents.verify : agents.insecure);
 
 const blocked = new net.BlockList();
 for (const [n, p] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16], ['192.0.0.0', 24], ['198.18.0.0', 15], ['224.0.0.0', 4], ['240.0.0.0', 4]]) blocked.addSubnet(n, p, 'ipv4');
@@ -91,7 +100,7 @@ export function decodeText(buf, ct = '') {
 }
 
 const list = (v, what) => { if (v === undefined || v === null) return []; if (!Array.isArray(v)) throw httpError(400, `${what} must be a list`); return v; };
-const pairsOf = (v, what) => list(v, what).filter((p) => Array.isArray(p) && p[0] !== undefined && p[0] !== null && p[0] !== '').map((p) => [String(p[0]), String(p[1] ?? '')]);
+export const pairsOf = (v, what) => list(v, what).filter((p) => Array.isArray(p) && p[0] !== undefined && p[0] !== null && p[0] !== '').map((p) => [String(p[0]), String(p[1] ?? '')]);
 const sentBytes = (p) => typeof p === 'string' ? Buffer.byteLength(p) : Buffer.isBuffer(p) ? p.length : 0;
 
 /** Why a call got no answer, in words. */
@@ -99,6 +108,8 @@ export function reasonOf(e, u, timeoutMs) {
   const code = e.cause?.code || e.code;
   return e.name === 'AbortError' ? `Request timed out after ${timeoutMs} ms`
     : code === 'ECONNREFUSED' ? `Connection refused (${u.host})`
+    : code === 'UND_ERR_SOCKET' && /other side closed|terminated/i.test(`${e.cause?.message} ${e.message}`) || code === 'ECONNRESET' ? 'The server closed the connection before the answer was complete'
+    : /^HPE_/.test(String(code)) || /does not match the HTTP\/1\.1 protocol/.test(`${e.cause?.message} ${e.message}`) ? 'The answer is not valid HTTP. Check that this address and port really are a web server.'
     : code === 'EBLOCKED' ? PRIVATE_MSG
     : code === 'ENOTFOUND' ? `Could not resolve host ${u.hostname}`
     : /certificate|self.signed|SSL/i.test(String(e.cause?.message || code)) ? `TLS error: ${e.cause?.message || code}. Disable "Verify SSL" to continue.`
@@ -108,14 +119,23 @@ export function reasonOf(e, u, timeoutMs) {
 export const httpRouter = Router();
 
 httpRouter.post('/send', async (req, res) => {
-  const net0 = getNet(req.user.id); // Settings → Network supplies every default a request leaves unset
-  let { method, url, headers, body, oauth1, sig } = req.body || {}; method ??= 'GET'; headers = pairsOf(headers, 'headers');
-  if (body === undefined || body === null) body = { mode: 'none' }; if (typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'body must be an object with a mode');
-  if (typeof url === 'string' && /^mock:\/\//i.test(url.trim())) { // mock://<public path> -> the real address of a mock on this machine or a peer
-    url = resolveMock(req.user, url).url;
-    if (!headers.some(x => String(x?.[0]).toLowerCase() === 'x-mock-caller')) headers = [...headers, ['X-Mock-Caller', req.user.username]];
+  const net0 = getNet(req.user.id), spec = { ...req.body }; // Settings → Network supplies every default a request leaves unset
+  if (typeof spec.url === 'string' && /^mock:\/\//i.test(spec.url.trim())) { // mock://<public path> -> the real address of a mock on this machine or a peer
+    spec.url = resolveMock(req.user, spec.url).url; const headers = pairsOf(spec.headers, 'headers');
+    spec.headers = headers.some(([k]) => k.toLowerCase() === 'x-mock-caller') ? headers : [...headers, ['X-Mock-Caller', req.user.username]];
   }
-  const timeoutMs = req.body?.timeoutMs ?? net0.timeoutMs, followRedirects = req.body?.followRedirects ?? net0.followRedirects, verifySsl = req.body?.verifySsl ?? net0.verifySsl;
+  const ac = new AbortController(); res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+  const jar = (spec.cookies ?? net0.keepCookies) === true ? cookies.jarOf(req.user.id) : null;
+  const out = await sendRequest(net0, spec, { ac, jar, onUsage: (u) => usage.recordOut(req.user.id, u) });
+  if (jar?.changed) cookies.keep(req.user.id);
+  res.json(out.answer); recorder.note(req.user.id, out.note);
+});
+
+/** One call, carried out: sign-in, body, redirects, cookies. Used by the app and by the terminal runner. Returns { answer, note }. */
+export async function sendRequest(net0, spec, { ac = new AbortController(), jar = null, onUsage = () => {} } = {}) {
+  let { method, url, headers, body, oauth1, sig } = spec; method ??= 'GET'; headers = pairsOf(headers, 'headers');
+  if (body === undefined || body === null) body = { mode: 'none' }; if (typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'body must be an object with a mode');
+  const timeoutMs = spec.timeoutMs ?? net0.timeoutMs, followRedirects = spec.followRedirects ?? net0.followRedirects, verifySsl = spec.verifySsl ?? net0.verifySsl;
   const maxBytes = net0.maxResponseMB * 1024 * 1024;
   let u;
   try { u = new URL(url); } catch { throw httpError(400, 'Invalid URL — include http:// or https://'); }
@@ -167,12 +187,15 @@ httpRouter.post('/send', async (req, res) => {
     } catch (e) { throw e.status ? e : httpError(400, e.message); }
   }
 
-  const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), Math.min(Number(timeoutMs) || 30000, 300000));
-  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
   const t0 = performance.now();
   try {
-    const send = (to, mm, hh, data) => fetch(to, { method: mm, headers: hh, body: data, signal: ac.signal, redirect: 'manual', dispatcher: dispatcherFor(net0, verifySsl, to) });
+    let sentCookies = [];
+    const call = (to, mm, hh, data) => fetch(to, { method: mm, headers: hh, body: data, signal: ac.signal, redirect: 'manual', dispatcher: dispatcherFor(net0, verifySsl, to) });
+    const send = async (to, mm, hh, data) => { // saved cookies go along and new ones are kept, for every step of a redirect
+      if (!jar) return call(to, mm, hh, data); const add = jar.header(to, hh); if (add.names.length) sentCookies = [...new Set([...sentCookies, ...add.names])];
+      const r = await call(to, mm, add.headers, data); jar.store(to, r.headers.getSetCookie()); return r;
+    };
     const go = async (hh) => (followRedirects ? follow(send, u, m, hh, payload) : { r: await send(u, m, hh, payload), u, hops: 0, dropped: [] });
     let done = await go(h), r = done.r;
     if (sig?.type === 'digest' && r.status === 401 && done.u.origin === u.origin) {
@@ -193,24 +216,29 @@ httpRouter.post('/send', async (req, res) => {
       }
     }
     const buf = Buffer.concat(chunks);
-    usage.recordOut(req.user.id, { host: u.host, bytesSent: sentBytes(payload), bytesRecv: size, ok: r.status < 400 });
+    onUsage({ host: u.host, bytesSent: sentBytes(payload), bytesRecv: size, ok: r.status < 400 });
     const ct = r.headers.get('content-type') || '';
     const isText = looksText(ct, buf), text = isText ? decodeText(buf, ct) : undefined;
     const rh = [...r.headers].filter(([k]) => k !== 'set-cookie');
     for (const c of r.headers.getSetCookie?.() || []) rh.push(['set-cookie', c]);
-    res.json({
+    const answer = {
       status: r.status, statusText: r.statusText, url: done.u.href, redirected: done.hops > 0, notForwarded: done.dropped.length ? done.dropped : undefined,
       headers: rh, contentType: ct, size, truncated,
       timeMs: Math.round(performance.now() - t0), ttfbMs: Math.round(ttfb),
       isText,
       bodyText: text,
       bodyBase64: !isText ? buf.toString('base64') : undefined,
-    });
-    recorder.note(req.user.id, { via: 'requests', method: m, url: u, headers: Object.entries(h), body: payload, status: r.status, ms: Math.round(performance.now() - t0), answer: { headers: rh, ct, text, size, isText, truncated } });
+      cookiesSent: sentCookies.length ? sentCookies : undefined,
+    };
+    return { answer, note: { via: 'requests', method: m, url: u, headers: Object.entries(h), body: payload, status: r.status, ms: Math.round(performance.now() - t0), answer: { headers: rh, ct, text, size, isText, truncated } } };
   } catch (e) {
-    if (e.status) { usage.recordOut(req.user.id, { host: u.host, bytesSent: sentBytes(payload), bytesRecv: 0, ok: false }); throw e; }
+    if (e.status) { onUsage({ host: u.host, bytesSent: sentBytes(payload), bytesRecv: 0, ok: false }); throw e; }
     const msg = reasonOf(e, u, timeoutMs);
-    usage.recordOut(req.user.id, { host: u.host, bytesSent: sentBytes(payload), bytesRecv: 0, ok: false });
+    onUsage({ host: u.host, bytesSent: sentBytes(payload), bytesRecv: 0, ok: false });
     throw httpError(502, msg);
   } finally { clearTimeout(timer); }
-});
+}
+
+/* ---- saved cookies ---- */
+httpRouter.get('/cookies', (req, res) => res.set('Cache-Control', 'no-store').json({ on: getNet(req.user.id).keepCookies === true, cookies: cookies.jarOf(req.user.id).list() }));
+httpRouter.delete('/cookies', (req, res) => { const q = (k) => (typeof req.query[k] === 'string' ? req.query[k] : undefined); const n = cookies.jarOf(req.user.id).remove({ domain: q('domain'), path: q('path'), name: q('name') }); cookies.keep(req.user.id, true); res.json({ removed: n }); });

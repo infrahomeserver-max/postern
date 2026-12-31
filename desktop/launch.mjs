@@ -10,8 +10,11 @@ if (arg === '--version' || arg === '-v') {
   const v = (() => { try { return fs.readFileSync(path.join(APP, 'VERSION'), 'utf8').trim(); } catch { return JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8')).version; } })();
   console.log('postern ' + v); process.exit(0);
 }
+if (arg === 'run' || arg === 'mock' || arg === 'help') { // the terminal runner: a collection or mocks from a file, no window
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(APP, 'server', 'cli', 'postern.js'), ...process.argv.slice(2)], { stdio: 'inherit' }); process.exit(r.status ?? 1);
+}
 if (arg === '--help' || arg === '-h') {
-  console.log('postern [--version] [--reset-password <username>]\n  Opens the Postern app window; the server stops when the window closes.\n  --reset-password makes a one-time code for a forgotten password.\n  Env: POSTERN_DATA, POSTERN_BROWSER (path or none), POSTERN_BROWSER_ARGS');
+  console.log('postern [--version] [--reset-password <username>]\npostern run <collection.json> | postern mock <mocks.json>   (postern help tells more)\n  Opens the Postern app window; the server stops when the window closes.\n  --reset-password makes a one-time code for a forgotten password.\n  Env: POSTERN_DATA, POSTERN_BROWSER (path or none), POSTERN_BROWSER_ARGS');
   process.exit(0);
 }
 const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';

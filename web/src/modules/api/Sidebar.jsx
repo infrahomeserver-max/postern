@@ -16,7 +16,7 @@ const Node = memo(function Node({ it, cid, depth, open, toggle, q, act, activeId
     const isOpen = q || open.has(it.id);
     return <>
       <div className="tree-item" style={{ paddingLeft: pad }} onClick={() => toggle(it.id)} onContextMenu={(e) => ctx(e, [
-        { label: 'Add request', run: () => act('addReq', cid, it) }, { label: 'Add SOAP request', run: () => act('addSoap', cid, it) }, { label: 'Add folder', run: () => act('addFolder', cid, it) }, '-',
+        { label: 'Add request', run: () => act('addReq', cid, it) }, { label: 'Add SOAP request', run: () => act('addSoap', cid, it) }, { label: 'Add WebSocket', run: () => act('addWs', cid, it) }, { label: 'Add folder', run: () => act('addFolder', cid, it) }, '-',
         { label: 'Rename', run: () => act('rename', cid, it) }, { label: 'Delete', run: () => act('delete', cid, it) }])}>
         <Icon n={isOpen ? 'chevd' : 'chev'} s={12} /><Icon n="folder" s={14} c="var(--warn)" /><span className="grow ellipsis">{it.name}</span>
         <span className="acts"><button className="icon-btn" title="Add request" onClick={(e) => { e.stopPropagation(); act('addReq', cid, it); }}><Icon n="plus" s={13} /></button></span>
@@ -38,7 +38,7 @@ function Collection({ c, open, toggle, q, act, activeId, f }) {
   if ((q || f !== 'all') && !c.items.some(i => matches(i, q, f))) return null;
   return <>
     <div className="tree-item" onClick={() => toggle(c.id)} onContextMenu={(e) => ctx(e, [
-      { label: 'Add request', run: () => act('addReq', c.id, null) }, { label: 'Add SOAP request', run: () => act('addSoap', c.id, null) }, { label: 'Add folder', run: () => act('addFolder', c.id, null) }, '-',
+      { label: 'Add request', run: () => act('addReq', c.id, null) }, { label: 'Add SOAP request', run: () => act('addSoap', c.id, null) }, { label: 'Add WebSocket', run: () => act('addWs', c.id, null) }, { label: 'Add folder', run: () => act('addFolder', c.id, null) }, '-',
       { label: 'Run collection', run: () => act('run', c.id) }, { label: 'Export (v2.1 JSON)', run: () => act('export', c.id) }, '-',
       { label: 'Rename', run: () => act('renameColl', c.id) }, { label: 'Delete', run: () => act('deleteColl', c.id) }])}>
       <Icon n={isOpen ? 'chevd' : 'chev'} s={12} /><Icon n="box" s={14} c="var(--accent2)" /><b className="grow ellipsis">{c.name}</b>

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { docs } from './db.js';
 
 export const NET_DEFAULTS = {
-  timeoutMs: 30000, followRedirects: true, verifySsl: true, maxResponseMB: 20, userAgent: '',
+  timeoutMs: 30000, followRedirects: true, verifySsl: true, keepCookies: false, maxResponseMB: 20, userAgent: '',
   proxyMode: 'none',           // none | system (HTTP(S)_PROXY / NO_PROXY env) | custom
   proxyUrl: '', proxyUser: '', proxyPass: '', proxyBypass: 'localhost,127.0.0.1',
   caPem: '', clientCertPem: '', clientKeyPem: '', clientKeyPass: '',

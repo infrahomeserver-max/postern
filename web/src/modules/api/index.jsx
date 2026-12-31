@@ -5,13 +5,15 @@ import DocNotices from '../../DocNotices.jsx';
 import { useDocs, uid, download } from '../../api.js';
 import { Icon, useToast, Spinner, useContextMenu, useSidePanel } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
-import { newRequest, newSoapRequest, execute, envToVars, mapTree, filterTree, prepare } from './engine.js';
+import { newWsRequest, resolve, newRequest, newSoapRequest, execute, envToVars, mapTree, filterTree, prepare } from './engine.js';
 import Sidebar from './Sidebar.jsx';
 import Editor from './Editor.jsx';
 import Response from './Response.jsx';
 import { setPendingMock } from '../mock/pending.js';
 import { takePendingReq } from './pending.js';
 import EnvEditor from './EnvEditor.jsx';
+import Socket from './Socket.jsx';
+import * as wsconn from './wsconn.js';
 import VarHover from './VarHover.jsx';
 
 // Dialogs are separate chunks, fetched only when first opened.
@@ -46,7 +48,7 @@ export default function ApiTester({ active }) {
   const cur = tabs.find(t => t.tid === tid) || tabs[0] || { tid: '', kind: 'none' };
   useEffect(() => { if (!tid && tabs[0]) setTid(tabs[0].tid); }, [tid, tabs]);
   const env = envs.items?.find(e => e.id === activeEnvId);
-  const isEnvTab = cur.kind === 'env';
+  const isEnvTab = cur.kind === 'env'; const socket = wsconn.useConn(cur.tid).state;
   const vars = { ...globals, ...envToVars(env) };
 
   const setGlobals = (g) => { setGlobalsState(g); localStorage.setItem('dh.globals', JSON.stringify(g)); };
@@ -109,10 +111,18 @@ export default function ApiTester({ active }) {
     } finally { setJob('api:' + id, null); }
   };
 
+  /* WebSocket tabs: Connect opens it, Send message sends what is in the box */
+  const openSocket = (id = cur.tid) => {
+    const t = tabsRef.current.find(x => x.tid === id); if (!t?.req?.ws) return; if (!t.req.url.trim()) return toast('Enter a URL first', 'error');
+    const p = prepare({ ...t.req, body: { mode: 'none' } }, vars), s = t.req.settings || {}; wsconn.connect(id, { url: p.url, headers: p.headers, protocols: resolve(t.req.ws.protocols, vars), verifySsl: s.verifySsl, timeoutMs: s.timeoutMs, cookies: s.cookies });
+  };
+  const sendSocket = (id = cur.tid) => { const t = tabsRef.current.find(x => x.tid === id); if (!t?.req?.ws) return; if (!t.req.ws.message) return toast('Write a message first', 'error'); wsconn.sendMessage(id, resolve(t.req.ws.message, vars)).catch((e) => toast(e.message, 'error')); };
+
   sendRef.current = send;
   /* With an environment active, ask first: Cancel / Send now, or it goes by itself after a few seconds (Settings -> Requests & history) */
   const trySend = (id = cur.tid) => {
     const t = tabsRef.current.find(x => x.tid === id); if (!t?.req || t.running) return;
+    if (t.req.ws) { if (wsconn.connOf(id).state === 'open') sendSocket(id); else openSocket(id); return; }
     const u = loadUi();
     if (u.confirmSend && env) {
       if (pending?.tid === id) { setPending(null); return send(id); }       // pressing Send again = send now
@@ -179,7 +189,7 @@ export default function ApiTester({ active }) {
         for (const t of dirty) doSave(t.tid);
       }
     }
-    for (const t of list) ctrls.current[t.tid]?.abort();
+    for (const t of list) { ctrls.current[t.tid]?.abort(); wsconn.drop(t.tid); }
     const rest = tabsRef.current.filter(x => !ids.includes(x.tid));
     setTabs(rest); if (ids.includes(tid)) setTid(rest[Math.max(0, tabsRef.current.findIndex(x => x.tid === ids[0]) - 1)]?.tid || rest[0]?.tid || null);
   };
@@ -209,6 +219,7 @@ export default function ApiTester({ active }) {
       case 'deleteColl': if (await dlg.confirm('Delete collection?', `“${c.name}” and all its requests will be deleted.`)) coll.remove(cid); break;
       case 'addReq': { const n = await dlg.prompt('New request', 'New Request'); if (!n) break; const r = newRequest({ name: n }); updateColl(cid, items => item ? mapTree(items, it => it.id === item.id ? { ...it, items: [...it.items, r] } : it) : [...items, r]); openTab(mkTab(clone(r), { cid, rid: r.id })); break; }
       case 'addSoap': { const n = await dlg.prompt('New SOAP request', 'New SOAP request'); if (!n) break; const r = newSoapRequest({ name: n }); updateColl(cid, items => item ? mapTree(items, it => it.id === item.id ? { ...it, items: [...it.items, r] } : it) : [...items, r]); openTab(mkTab(clone(r), { cid, rid: r.id })); break; }
+      case 'addWs': { const n = await dlg.prompt('New WebSocket', 'New WebSocket'); if (!n) break; const r = newWsRequest({ name: n }); updateColl(cid, items => item ? mapTree(items, it => it.id === item.id ? { ...it, items: [...it.items, r] } : it) : [...items, r]); openTab(mkTab(clone(r), { cid, rid: r.id })); break; }
       case 'addFolder': { const n = await dlg.prompt('New folder', 'New Folder'); if (!n) break; const f = { id: uid(), type: 'folder', name: n, items: [] }; updateColl(cid, items => item ? mapTree(items, it => it.id === item.id ? { ...it, items: [...it.items, f] } : it) : [...items, f]); break; }
       case 'rename': { const n = await dlg.prompt('Rename', item.name); if (!n) break; updateColl(cid, items => mapTree(items, it => it.id === item.id ? { ...it, name: n } : it)); setTabs(ts => ts.map(t => t.src?.rid === item.id ? { ...t, req: { ...t.req, name: n } } : t)); break; }
       case 'delete': if (await dlg.confirm('Delete?', `“${item.name}” will be deleted.`)) { updateColl(cid, items => filterTree(items, it => it.id !== item.id)); setTabs(ts => { const r = ts.filter(t => t.src?.rid !== item.id); return r.length ? r : [mkTab()]; }); } break;
@@ -246,7 +257,7 @@ export default function ApiTester({ active }) {
   const runColl = modal?.type === 'run' ? coll.items?.find(c => c.id === modal.cid) : null;
   return (
     <>
-      <Sidebar panel={panel} collections={coll.items} history={hist.items} envs={envs.items} activeEnvId={activeEnvId} activeEnvTab={isEnvTab ? cur.envId : null} view={view} setView={setTabView} act={act} activeId={cur.src?.rid}
+      <Sidebar panel={panel} collections={coll.items} history={hist.items} envs={envs.items} activeEnvId={activeEnvId} activeEnvTab={isEnvTab ? cur.envId : null} view={view} setView={setView} act={act} activeId={cur.src?.rid}
         onHistory={(h) => openTab(mkTab(clone(h.req)))} onClearHistory={() => hist.clear()} />
       <div className="col grow" style={{ minWidth: 0 }}>
         <div className="tabbar" style={{ paddingRight: 10 }}>
@@ -264,7 +275,7 @@ export default function ApiTester({ active }) {
                 {t.running ? <Spinner /> : t.dirty ? <span className="dot" title="Unsaved" /> : null}
                 <button type="button" className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(t.tid); }} aria-label="Close tab"><Icon n="x" s={11} /></button>
               </div>))}
-            <button className="icon-btn tab-new" onClick={(e) => newMenu(e, [{ label: 'REST request', run: () => openTab(mkTab()) }, { label: 'SOAP request', run: () => openTab(mkTab(newSoapRequest())) }])} title="New tab (Ctrl+T)" aria-label="New tab"><Icon n="plus" /></button>{newMenuEl}
+            <button className="icon-btn tab-new" onClick={(e) => newMenu(e, [{ label: 'REST request', run: () => openTab(mkTab()) }, { label: 'SOAP request', run: () => openTab(mkTab(newSoapRequest())) }, { label: 'WebSocket', run: () => openTab(mkTab(newWsRequest())) }])} title="New tab (Ctrl+T)" aria-label="New tab"><Icon n="plus" /></button>{newMenuEl}
           </div>
           <div className="envbar" data-tour="req-env">{envs.items?.length > 0 && <select value={env ? activeEnvId : ''} onChange={(e) => { if (e.target.value === '__manage') { setView('environments'); act('openEnv', activeEnvId || envs.items?.[0]?.id || '__globals'); } else chooseEnv(e.target.value); }} aria-label="Environment" style={{ maxWidth: 190 }}>
             <option value="">No environment</option>{envs.items?.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}<option disabled>──────────</option><option value="__manage">Manage environments…</option></select>}</div>
@@ -291,11 +302,11 @@ export default function ApiTester({ active }) {
           </div>; })()}
         <div className="split-v" ref={box}>
           <div className="col" style={{ height: split + '%', minHeight: 0 }}>
-            <Editor key={cur.tid} tab={cur} set={setReq} setView={setTabView} onSend={() => trySend()} onCancel={() => ctrls.current[cur.tid]?.abort()} onSave={() => doSave()} running={cur.running} vars={vars}
+            <Editor key={cur.tid} tab={cur} set={setReq} setView={setTabView} onSend={() => (cur.req.ws ? openSocket() : trySend())} onCancel={() => (cur.req.ws ? wsconn.disconnect(cur.tid) : ctrls.current[cur.tid]?.abort())} socket={socket} onMessage={() => sendSocket()} onSave={() => doSave()} running={cur.running} vars={vars}
               onSwitchOp={switchOp} onLoadOps={loadOps} onCode={() => { setModal({ type: 'code', prepared: prepare(cur.req, vars) }); }} />
           </div>
           <div className="resizer" onMouseDown={drag} role="separator" aria-orientation="horizontal" />
-          <div className="col" style={{ height: (100 - split) + '%', minHeight: 0 }}><Response tab={cur} setView={setTabView} onMock={(r) => { let path = '/'; try { path = new URL(r.url).pathname.split('/').map((x) => (/^\d+$/.test(x) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(x) ? ':id' : x)).join('/') || '/'; } catch { /* keep / */ } setPendingMock({ text: r.bodyText || '', method: (cur.req.method || 'GET').toUpperCase(), path, status: r.status }); dispatchEvent(new CustomEvent('postern:goto', { detail: 'mock' })); }} onClear={() => patch(cur.tid, { resp: null, error: null, tests: [], logs: [] })} onExample={(r) => { const ex = { name: `${r.status} ${r.statusText || ''}`.trim(), status: r.status, headers: r.headers.filter(([k]) => !/^(set-cookie|content-length|content-encoding|transfer-encoding|connection|date|server)$/i.test(k)).map(([key, value]) => ({ key, value, enabled: true })), body: (r.bodyText || '').slice(0, 200000) }; setReq({ examples: [...(cur.req.examples || []).filter(e => e.name !== ex.name), ex] }); toast(cur.src ? `Example saved — press Save to keep it` : 'Example added — Save the request to keep it', 'success'); }} /></div>
+          <div className="col" style={{ height: (100 - split) + '%', minHeight: 0 }}>{cur.req.ws ? <Socket tab={cur} view={cur.view || {}} setView={setTabView} /> : <Response tab={cur} setView={setTabView} onMock={(r) => { let path = '/'; try { path = new URL(r.url).pathname.split('/').map((x) => (/^\d+$/.test(x) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(x) ? ':id' : x)).join('/') || '/'; } catch { /* keep / */ } setPendingMock({ text: r.bodyText || '', method: (cur.req.method || 'GET').toUpperCase(), path, status: r.status }); dispatchEvent(new CustomEvent('postern:goto', { detail: 'mock' })); }} onClear={() => patch(cur.tid, { resp: null, error: null, tests: [], logs: [] })} onExample={(r) => { const ex = { name: `${r.status} ${r.statusText || ''}`.trim(), status: r.status, headers: r.headers.filter(([k]) => !/^(set-cookie|content-length|content-encoding|transfer-encoding|connection|date|server)$/i.test(k)).map(([key, value]) => ({ key, value, enabled: true })), body: (r.bodyText || '').slice(0, 200000) }; setReq({ examples: [...(cur.req.examples || []).filter(e => e.name !== ex.name), ex] }); toast(cur.src ? `Example saved — press Save to keep it` : 'Example added — Save the request to keep it', 'success'); }} />}</div>
         </div></>)}
       </div>
       <VarHover active={!!active && !isEnvTab && cur.kind !== 'none'} lookup={lookupVar} save={saveVar} hasEnv={!!env} envName={env?.name} envList={envs.items || []} activeEnvId={env?.id || ''} />

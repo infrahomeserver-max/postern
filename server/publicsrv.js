@@ -6,6 +6,7 @@
 // Also here: machine-level settings, "my network" info, peers (other Posterns) and the Usage API.
 import express, { Router } from 'express';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import net from 'node:net';
 import fs from 'node:fs';
@@ -16,12 +17,13 @@ import { db, docs } from './db.js';
 import { httpError } from './auth.js';
 import { serveMock, rawBody, findByPath, calls, reachOf } from './mock.js';
 import * as usage from './usage.js';
+import * as mocktls from './mocktls.js';
 import { brief as recordingOf } from './recorder.js';
 import { parseNets, inNets, clientIp, isLoopback, isPrivateIp, isLocalOrPrivate, cleanPublicPath, normIp, macFor } from './netutil.js';
 
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version; } catch { return ''; } })();
 const FILE = path.join(DATA_DIR, 'public.json');
-const DEFAULTS = { port: Number(process.env.POSTERN_MOCK_PORT) || 18080, listen: true, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, rememberLevel: process.env.POSTERN_MOCK_REMEMBER === '1', publicHost: '', publicPort: 0, peers: [] };
+const DEFAULTS = { https: false, httpsPort: Number(process.env.POSTERN_MOCK_HTTPS_PORT) || 18443, port: Number(process.env.POSTERN_MOCK_PORT) || 18080, listen: true, shareOnLan: false, allowedNets: [], internetExposure: false, trustProxy: [], announce: false, discover: false, recordMac: false, internetKeep: false, rememberLevel: process.env.POSTERN_MOCK_REMEMBER === '1', publicHost: '', publicPort: 0, peers: [] };
 const HOUR_MS = Number(process.env.POSTERN_INTERNET_UNIT_MS) > 0 ? Number(process.env.POSTERN_INTERNET_UNIT_MS) : 3_600_000; // overridable for tests only
 
 /* ---------------- settings (machine-level, one JSON file) ---------------- */
@@ -33,9 +35,12 @@ export function validateSettings(inp, cur = DEFAULTS) {
   const port = inp.port === undefined ? cur.port : Number(inp.port);
   if (!Number.isInteger(port) || !(port === 80 || (port >= 1024 && port <= 65535))) throw httpError(400, 'Mock port must be 80 or between 1024 and 65535');
   if (port === APP_PORT) throw httpError(400, `Port ${port} is used by the app itself; pick another one`);
+  const httpsPort = inp.httpsPort === undefined ? cur.httpsPort : Number(inp.httpsPort), useHttps = inp.https === undefined ? cur.https === true : bool(inp.https);
+  if (!Number.isInteger(httpsPort) || !(httpsPort === 443 || (httpsPort >= 1024 && httpsPort <= 65535))) throw httpError(400, 'HTTPS port must be 443 or between 1024 and 65535');
+  if (useHttps && (httpsPort === port || httpsPort === APP_PORT)) throw httpError(400, `Port ${httpsPort} is already used by ${httpsPort === port ? 'the mock server without HTTPS' : 'the app itself'}; pick another one for HTTPS`);
   const nets = parseNets(inp.allowedNets ?? cur.allowedNets); if (nets.error) throw httpError(400, nets.error);
   const trust = parseNets(inp.trustProxy ?? cur.trustProxy, { max: 10 }); if (trust.error) throw httpError(400, 'Trusted proxies: ' + trust.error);
-  const out = { port, listen: inp.listen === undefined ? cur.listen !== false : bool(inp.listen), shareOnLan: inp.shareOnLan === undefined ? cur.shareOnLan : bool(inp.shareOnLan), allowedNets: nets.list, internetExposure: inp.internetExposure === undefined ? cur.internetExposure : bool(inp.internetExposure),
+  const out = { https: useHttps, httpsPort, port, listen: inp.listen === undefined ? cur.listen !== false : bool(inp.listen), shareOnLan: inp.shareOnLan === undefined ? cur.shareOnLan : bool(inp.shareOnLan), allowedNets: nets.list, internetExposure: inp.internetExposure === undefined ? cur.internetExposure : bool(inp.internetExposure),
     trustProxy: trust.list, announce: inp.announce === undefined ? cur.announce : bool(inp.announce), discover: inp.discover === undefined ? cur.discover : bool(inp.discover), recordMac: inp.recordMac === undefined ? cur.recordMac : bool(inp.recordMac), internetKeep: cur.internetKeep, rememberLevel: inp.rememberLevel === undefined ? cur.rememberLevel === true : bool(inp.rememberLevel), publicHost: inp.publicHost === undefined ? cur.publicHost : cleanHost(inp.publicHost), publicPort: inp.publicPort === undefined ? cur.publicPort : cleanPort(inp.publicPort), peers: cur.peers };
   if (out.internetExposure && !out.shareOnLan) throw httpError(400, 'Internet exposure needs Share on LAN to be on first');
   if (!out.listen && (out.shareOnLan || out.internetExposure)) throw httpError(400, 'The mock server is switched off. Turn it on first.');
@@ -141,7 +146,7 @@ function buildApp() {
   app.get('/', (req, res) => {
     const list = sharedMocks(); const host = esc(req.headers.host || `${machine()}:${cfg.port}`);
     const byOwner = new Map(); for (const m of list) (byOwner.get(m.owner) || byOwner.set(m.owner, []).get(m.owner)).push(m);
-    const body = byOwner.size ? [...byOwner].map(([o, ms]) => `<h2>${esc(o)}</h2>` + ms.map(m => `<div class="r"><b>${esc(m.name)}</b>${m.system ? ` <span class="c">${esc(m.system)}</span>` : ''}${m.requireKey ? ' <span class="c">key required</span>' : ''}<br><code>http://${host}/${esc(m.path)}</code></div>`).join('')).join('') : '<p>No shared mocks on this machine.</p>';
+    const body = byOwner.size ? [...byOwner].map(([o, ms]) => `<h2>${esc(o)}</h2>` + ms.map(m => `<div class="r"><b>${esc(m.name)}</b>${m.system ? ` <span class="c">${esc(m.system)}</span>` : ''}${m.requireKey ? ' <span class="c">key required</span>' : ''}<br><code>${req.protocol}://${host}/${esc(m.path)}</code></div>`).join('')).join('') : '<p>No shared mocks on this machine.</p>';
     res.set({ 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': 'no-store' }).type('html').send(
       `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Postern mocks on ${esc(machine())}</title><style>body{font:15px system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;color:#222}h1{font-size:20px}h2{font-size:16px;margin:1.4rem 0 .4rem}.r{padding:8px 0;border-top:1px solid #ddd}code{font-size:13px;word-break:break-all}.c{font-size:12px;background:#eee;border-radius:4px;padding:1px 6px;margin-left:4px}@media(prefers-color-scheme:dark){body{background:#151515;color:#ddd}.r{border-color:#333}.c{background:#333}}</style><h1>Postern mocks on ${esc(machine())}</h1>${body}`);
   });
@@ -158,15 +163,29 @@ function buildApp() {
   return app;
 }
 let srv = null; let status = { listening: false, host: null, port: null, error: null };
-function listen(c) {
+function listen(c, tlsPair) {
   return new Promise((resolve, reject) => {
-    const server = http.createServer({ maxHeaderSize: 16384 }, buildApp());
+    const server = tlsPair ? https.createServer({ maxHeaderSize: 16384, cert: tlsPair.cert, key: tlsPair.key, minVersion: 'TLSv1.2' }, buildApp()) : http.createServer({ maxHeaderSize: 16384 }, buildApp());
     server.headersTimeout = 15_000; server.requestTimeout = 30_000; server.keepAliveTimeout = 5_000; server.maxConnections = 1000;
     const host = c.shareOnLan ? '0.0.0.0' : '127.0.0.1';
     server.once('error', reject);
-    server.listen(c.port, host, () => { server.off('error', reject); server.on('error', (e) => console.error('mock listener:', e.message)); resolve({ server, host }); });
+    server.listen(tlsPair ? c.httpsPort : c.port, host, () => { server.off('error', reject); server.on('error', (e) => console.error('mock listener:', e.message)); resolve({ server, host }); });
   });
 }
+/* ---- the same mocks over https, on a second port. It follows the first listener: on when that is on, for the same callers. ---- */
+let srvTls = null; let tlsStatus = { listening: false, port: null, error: null }; let tlsKey = '';
+/** The names people reach this computer by: they go into the certificate. */
+const certNames = () => [...new Set(['localhost', machine().toLowerCase(), machine().toLowerCase() + '.local', ...(cfg.publicHost ? [cfg.publicHost] : []), '127.0.0.1', '::1', ...lanAddresses().map((a) => a.ip)])].filter((n) => net.isIP(n) || /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(n));
+async function syncTls(force = false) {
+  const want = cfg.https === true && cfg.listen !== false && status.listening; const key = want ? `${status.host}:${cfg.httpsPort}` : '';
+  if (!force && key === tlsKey && (!want || tlsStatus.listening)) return;
+  await closeServer(srvTls); srvTls = null; tlsKey = key; tlsStatus = { listening: false, port: cfg.httpsPort, error: null }; if (!want) return;
+  try { srvTls = (await listen(cfg, mocktls.pair(certNames()))).server; tlsStatus = { listening: true, port: cfg.httpsPort, error: null }; console.log(`Mock listener on https://${status.host}:${cfg.httpsPort}`); }
+  catch (e) { tlsStatus.error = niceErr(e); console.error('Mock listener (https) could not start:', tlsStatus.error); }
+}
+/** For the request sender: Postern trusts its own mock certificate at its own addresses, and only there. */
+export const ownCertFor = (u) => (tlsStatus.listening && u.protocol === 'https:' && Number(u.port || 443) === tlsStatus.port && own().has(u.hostname.replace(/^\[|\]$/g, '').toLowerCase()) ? mocktls.describe()?.pem : null);
+const tlsInfo = () => ({ on: cfg.https === true, ...tlsStatus, cert: mocktls.describe() });
 const closeServer = (server) => new Promise((r) => { if (!server) return r(); server.close(() => r()); server.closeAllConnections?.(); setTimeout(r, 1000).unref(); });
 const niceErr = (e) => e.code === 'EADDRINUSE' ? 'That port is already in use by another program' : e.code === 'EACCES' ? 'Not allowed to use that port (ports below 1024 need extra rights)' : e.message;
 
@@ -178,9 +197,9 @@ export async function startPublic() {
   if (cfg.listen === false) { status = { listening: false, host: null, port: cfg.port, error: null }; console.log('Mock server is switched off (Settings → Mock sharing).'); await applyMdns().catch(() => {}); schedulePeers(); return; }
   try { const { host, server } = await listen(cfg); srv = server; status = { listening: true, host, port: cfg.port, error: null }; console.log(`Mock listener on http://${host}:${cfg.port}`); }
   catch (e) { status = { listening: false, host: null, port: cfg.port, error: niceErr(e) }; console.error('Mock listener could not start:', status.error); }
-  await applyMdns().catch(() => {}); schedulePeers();
+  await syncTls(); await applyMdns().catch(() => {}); schedulePeers();
 }
-export async function stopPublic() { await closeServer(srv); srv = null; await stopMdns(); clearInterval(peerTimer); }
+export async function stopPublic() { await closeServer(srvTls); srvTls = null; await closeServer(srv); srv = null; await stopMdns(); clearInterval(peerTimer); }
 
 /** Admin applies new settings. The old listener keeps running until the new one is really up; on failure nothing changes. */
 /* ---- internet exposure is time-limited unless the owner asks to keep it: 1 hour (default), 8 hours, or until switched off ---- */
@@ -218,7 +237,7 @@ export async function applySettings(inp) {
   }
   if (!next.internetExposure) { next.internetKeep = false; disarmInternet(); }
   else if (turningOn) { next.internetKeep = hours === 0; armInternet(hours); }
-  cfg = next; compiled = compile(cfg); writeFile(cfg); sharedCache.at = 0;
+  cfg = next; compiled = compile(cfg); writeFile(cfg); sharedCache.at = 0; await syncTls();
   await applyMdns().catch(() => {}); schedulePeers();
   return { settings: getSettings(), status };
 }
@@ -325,8 +344,10 @@ export function resolveMock(user, raw) {
 /* ---------------- HTTP API for the app (signed in) ---------------- */
 export const publicApi = Router();
 const mustAdmin = (req) => { if (req.user.id !== adminId()) throw httpError(403, 'Only the first account on this machine can change sharing settings'); };
-publicApi.get('/settings', (req, res) => res.json({ mode: modeOf(), internetUntil, settings: getSettings(), status, isAdmin: req.user.id === adminId(), mdnsError, defaults: DEFAULTS, appPort: APP_PORT }));
-publicApi.put('/settings', async (req, res) => { mustAdmin(req); const r = await applySettings(req.noBody ? undefined : req.body); res.json({ ...r, mode: modeOf(), internetUntil, isAdmin: true, mdnsError }); });
+publicApi.get('/settings', (req, res) => res.json({ tls: tlsInfo(), mode: modeOf(), internetUntil, settings: getSettings(), status, isAdmin: req.user.id === adminId(), mdnsError, defaults: DEFAULTS, appPort: APP_PORT }));
+publicApi.put('/settings', async (req, res) => { mustAdmin(req); const r = await applySettings(req.noBody ? undefined : req.body); res.json({ ...r, tls: tlsInfo(), mode: modeOf(), internetUntil, isAdmin: true, mdnsError }); });
+publicApi.post('/tls/renew', async (req, res) => { mustAdmin(req); mocktls.renew(certNames()); await syncTls(true); res.json({ tls: tlsInfo() }); });
+publicApi.put('/tls/own', async (req, res) => { mustAdmin(req); mocktls.useOwn(req.body); await syncTls(true); res.json({ tls: tlsInfo() }); });
 /* ---- live activity for the status indicator (counts only; callers' names only for your own mocks, or all for the admin) ---- */
 const ring = [], blocked = [];
 calls.on('call', (e) => { if (e.scope === 'app' || isLoopback(e.ip)) return; ring.push(e); if (ring.length > 300) ring.shift(); });
@@ -359,7 +380,7 @@ publicApi.put('/mode', async (req, res) => {
 });
 publicApi.get('/info', (req, res) => {
   const addrs = lanAddresses(); const host = machine();
-  res.json({ machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), internetUntil, isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, publicHost: cfg.publicHost, publicPort: cfg.publicPort, publicBase: publicBase(), rememberLevel: cfg.rememberLevel === true, version: VERSION });
+  res.json({ httpsPort: tlsStatus.listening ? tlsStatus.port : null, machine: host, mdnsName: /^[a-z0-9-]+$/i.test(host) ? host.toLowerCase() + '.local' : null, addresses: addrs, port: cfg.port, status, mode: modeOf(), internetUntil, isAdmin: req.user.id === adminId(), shareOnLan: cfg.shareOnLan, announce: cfg.announce && cfg.shareOnLan, sharedCount: sharedMocks().length, publicHost: cfg.publicHost, publicPort: cfg.publicPort, publicBase: publicBase(), rememberLevel: cfg.rememberLevel === true, version: VERSION });
 });
 publicApi.post('/detect-ip', async (req, res) => {
   mustAdmin(req); const ip = await detectPublicIp();

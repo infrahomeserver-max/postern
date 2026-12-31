@@ -1,3 +1,4 @@
+import { CookieJar } from './api/Cookies.jsx';
 import { useState, useEffect } from 'react';
 import { api, pickFile, useDocs } from '../api.js';
 import { Icon, useToast, PasswordInput, NumBox } from '../ui.jsx';
@@ -56,7 +57,7 @@ function FileTypes() {
 }
 
 
-const NET_DEFAULTS = { timeoutMs: 30000, followRedirects: true, verifySsl: true, maxResponseMB: 20, userAgent: '', proxyMode: 'none', proxyUrl: '', proxyUser: '', proxyPass: '', proxyBypass: 'localhost,127.0.0.1', caPem: '', clientCertPem: '', clientKeyPem: '', clientKeyPass: '', sftpConnectTimeoutSec: 15, sftpKeepaliveSec: 20, sftpRetries: 0, sftpConcurrency: 64, sftpChunkKB: 64 };
+const NET_DEFAULTS = { keepCookies: false, timeoutMs: 30000, followRedirects: true, verifySsl: true, maxResponseMB: 20, userAgent: '', proxyMode: 'none', proxyUrl: '', proxyUser: '', proxyPass: '', proxyBypass: 'localhost,127.0.0.1', caPem: '', clientCertPem: '', clientKeyPem: '', clientKeyPass: '', sftpConnectTimeoutSec: 15, sftpKeepaliveSec: 20, sftpRetries: 0, sftpConcurrency: 64, sftpChunkKB: 64 };
 function LocalServer() {
   const shell = window.posternShell; const [st, setSt] = useState(null); const [val, setVal] = useState(''); const [msg, setMsg] = useState('');
   useEffect(() => { shell?.getPort?.().then((r) => { setSt(r); setVal(r.fixed ? String(r.fixed) : ''); }).catch(() => {}); }, []); // eslint-disable-line
@@ -86,6 +87,8 @@ function Network() {
   const [sub, setSub] = useState(() => { try { return localStorage.getItem('dh.netTab') || 'requests'; } catch { return 'requests'; } });
   const pickSub = (t) => { setSub(t); try { localStorage.setItem('dh.netTab', t); } catch { /* ignore */ } };
   useEffect(() => { if (docs.items && !n) setN({ ...NET_DEFAULTS, ...(saved || {}), id: 'network' }); }, [docs.items]); // eslint-disable-line
+  useEffect(() => { if (n && saved && (saved.keepCookies === true) !== n.keepCookies) setN((p) => ({ ...p, keepCookies: saved.keepCookies === true })); }, [saved?.keepCookies]); // eslint-disable-line -- it can also be switched on a response
+  const [jar, setJar] = useState(false);
   if (!n) return <div className="skeleton" style={{ height: 120 }} />;
   const set = (p) => { const next = { ...n, ...p }; setN(next); docs.save(next); };
   const Num = (k, lo, hi) => <NumBox id={'net-' + k} min={lo} max={hi} empty={NET_DEFAULTS[k]} value={n[k]} onChange={(v) => set({ [k]: v })} />;
@@ -101,6 +104,7 @@ function Network() {
       <label htmlFor="net-timeoutMs">Timeout (ms)</label>{Num('timeoutMs', 100, 300000)}
       <label htmlFor="net-followRedirects">Follow redirects</label><input id="net-followRedirects" type="checkbox" checked={n.followRedirects} onChange={(e) => set({ followRedirects: e.target.checked })} />
       <label htmlFor="net-verifySsl">Verify SSL certificates</label><input id="net-verifySsl" type="checkbox" checked={n.verifySsl} onChange={(e) => set({ verifySsl: e.target.checked })} />
+      <label htmlFor="net-keepCookies" title="Cookies a site sets go along on the next request to that site">Keep cookies between requests</label><div className="row" style={{ gap: 10 }}><input id="net-keepCookies" type="checkbox" checked={n.keepCookies} onChange={(e) => set({ keepCookies: e.target.checked })} /><button type="button" className="btn sm" onClick={() => setJar(true)}>Saved cookies…</button>{jar && <CookieJar onClose={() => setJar(false)} />}</div>
       <label htmlFor="net-maxResponseMB" title="The most a request downloads. Anything larger is cut off.">Max download size (MB)</label>{Num('maxResponseMB', 1, 200)}
       <label htmlFor="net-userAgent">User-Agent</label><input id="net-userAgent" value={n.userAgent} placeholder="(default)" onChange={(e) => set({ userAgent: e.target.value })} />
     </div><div className="form" {...only('proxy')}>

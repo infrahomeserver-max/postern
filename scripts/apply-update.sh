@@ -18,6 +18,12 @@ if (( RELEASE )) && [[ -n $BUMP ]] && ! [[ $BUMP =~ ^(patch|minor|major|[0-9]+\.
 (( RELEASE && NOTAG )) && die "--no-tag and --release do not go together: --release is the one that tags."
 if [[ -n $PATCH && -n $BUMP ]]; then die "A patch file already carries its version, so --release=$BUMP cannot be combined with it (that would bump twice).$IND_NL""Use --release FILE alone, or --release=$BUMP without a file."; fi
 if (( RELEASE )) && [[ -z $PATCH && -n $BUMP ]]; then :; else [[ -n $PATCH && -f $PATCH ]] || die "Give the patch file: scripts/apply-update.sh ~/Downloads/postern-X.Y.Z.patch"; fi
+# The name and the reason of every failed test: the last lines of the output rarely show them.
+failed_tests() {
+  ui_ev "✖" "$C_R" "Failed:"
+  awk '/^not ok /{ sub(/^not ok [0-9]+ - /, ""); print; on = 1; next } on && /^  \.\.\./ { on = 0 } on && /^  (location|error):/ { more = /\|-?$/; print "    " substr($0, 3); next } on && more && /^    / { print "    " $0; more = 0 }' "$1" | cut -c1-300 | head -n 40 | sed "s/^/$IND/"
+  ui_info "the whole output is in $1"
+}
 cd "$HERE/.."
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "This is not a git clone."
 git remote get-url origin 2>/dev/null | grep -q "postern" || die "This clone's origin is not Postern. Run this from your Postern clone."
@@ -52,7 +58,7 @@ ui_ok "$C_M$OLD$C_0 → $C_M$NEW$C_0 · $(git log -1 --format=%s | cut -c1-60)"
 if (( TEST )); then
   ui_step "Checking"
   ui_run "Installing packages" npm-ci 40 npm ci --silent --no-audit --no-fund || die "npm ci failed (output above). The patch is applied locally but not pushed: git reset --hard @{u} undoes it."
-  ui_run "Running the tests" tests 25 node --test tests/*.test.mjs || die "The tests failed (output above). The patch is applied locally but not pushed: git reset --hard @{u} undoes it."
+  ui_run "Running the tests" tests 25 node --test --test-reporter=tap tests/*.test.mjs || { failed_tests "$UI_LOG"; die "The tests failed (see above). The patch is applied locally but not pushed: git reset --hard @{u} undoes it."; }
   if (( RELEASE )); then ui_run "Building the app" build 20 npm run build --silent || die "The build failed (output above). Nothing is pushed."; fi
 fi
 

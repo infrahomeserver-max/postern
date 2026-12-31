@@ -28,3 +28,7 @@ test('what is open in a request tab belongs to that tab, not to the window', () 
   const at = resp.indexOf('export default function Response('); assert.ok(at > 0); assert.doesNotMatch(resp.slice(at), /useState\(/, 'the response pane is shared by all tabs, so state in it leaks from one request to the next');
   assert.match(resp, /const sub = view\.res/); assert.match(resp, /<BodyView key=\{tab\.tid/);
 });
+test('the left panel of Requests switches its own list, not something in the open tab', () => {
+  const app = readFileSync(new URL('../web/src/modules/api/index.jsx', import.meta.url), 'utf8'); const side = /<Sidebar [^]*?\/>/.exec(app)[0];
+  assert.match(side, /view=\{view\} setView=\{setView\}/); assert.match(app, /<Editor [^>]*setView=\{setTabView\}/); assert.match(app, /<Response [^>]*setView=\{setTabView\}/);
+});

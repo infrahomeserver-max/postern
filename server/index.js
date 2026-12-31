@@ -9,6 +9,8 @@ import { PORT } from './config.js';
 import { authRouter, requireAuth, csrfGuard } from './auth.js';
 import { docsRouter } from './docs.js';
 import { httpRouter } from './http.js';
+import { wsRouter } from './wsclient.js';
+import { flushCookies } from './cookies.js';
 import { sftpRouter, sitesRouter, localRouter } from './sftp.js';
 import { mockRouter, mockApi, rebuildIndex } from './mock.js';
 import { publicApi, usageApi, startPublic, stopPublic } from './publicsrv.js';
@@ -56,7 +58,7 @@ app.use('/mock/rec', recordProxy); // an API being recorded: unguessable token, 
 app.use('/mock', mockRouter); // public, unguessable-URL mock endpoints (no session, no CSRF header)
 
 const api = express.Router();
-const KNOWN = /^\/(docs|http|sites|sftp|local|mocks|record|public|usage)(\/|$)/;
+const KNOWN = /^\/(docs|http|ws|sites|sftp|local|mocks|record|public|usage)(\/|$)/;
 // Liveness ping (no session). In desktop mode the page pings while it is open; see the idle exit below.
 let lastPing = Date.now();
 api.get('/ping', (_req, res) => { lastPing = Date.now(); res.set('Cache-Control', 'no-store').json({ app: 'postern' }); });
@@ -70,6 +72,7 @@ api.use((req, res, next) => (KNOWN.test(req.path) ? requireAuth(req, res, next) 
 api.use(express.json({ limit: '25mb' }), bodyOrEmpty);
 api.use('/docs', requireAuth, docsRouter);
 api.use('/http', requireAuth, httpRouter);
+api.use('/ws', requireAuth, wsRouter);
 api.use('/sites', requireAuth, sitesRouter);
 api.use('/sftp', requireAuth, sftpRouter);
 api.use('/local', requireAuth, localRouter);
@@ -104,7 +107,7 @@ app.use((err, req, res, _next) => {
 rebuildIndex(); scheduleCopies();
 const host = process.env.HOST || '127.0.0.1';
 const server = app.listen(PORT, host, () => console.log(`Postern listening on http://${host}:${server.address().port}`));
-const shutdown = () => { try { usage.flush(); } catch { /* ignore */ } stopPublic().catch(() => {}); server.close(() => process.exit(0)); server.closeAllConnections?.(); setTimeout(() => process.exit(0), 1500).unref(); };
+const shutdown = () => { try { flushCookies(); } catch { /* ignore */ } try { usage.flush(); } catch { /* ignore */ } stopPublic().catch(() => {}); server.close(() => process.exit(0)); server.closeAllConnections?.(); setTimeout(() => process.exit(0), 1500).unref(); };
 startPublic().catch((e) => console.error('mock listener:', e.message));
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 // Desktop fallback (no app window to wait on): exit once the page has stopped pinging for DEVHUB_IDLE_EXIT seconds.

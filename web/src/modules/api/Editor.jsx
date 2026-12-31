@@ -35,7 +35,7 @@ const AUTH_NOTE = {
   digest: 'Code generation cannot include the digest answer because it depends on the server’s challenge.', aws: 'Code generation cannot include the signature because it depends on the send time.', oauth2: 'Click “Get new access token”, then send. The token is saved in this request.',
 };
 
-function AuthPane({ req, set, vars }) {
+function AuthPane({ req, set, vars }) { const ws = !!req.ws;
   const a = req.auth; const toast = useToast();
   const up = (patch) => set({ auth: { ...a, ...patch } });
   const [busy, setBusy] = useState(false);
@@ -50,8 +50,8 @@ function AuthPane({ req, set, vars }) {
         <Field label="Type">
           <select value={a.type} onChange={(e) => up({ type: e.target.value })}>
             <option value="none">No auth</option>
-            <optgroup label="Simple"><option value="basic">Basic auth</option><option value="bearer">Bearer token</option><option value="apikey">API key</option><option value="jwt">JWT bearer (HMAC)</option></optgroup>
-            <optgroup label="Challenge / signature"><option value="digest">Digest auth</option><option value="aws">AWS Signature v4</option><option value="oauth1">OAuth 1.0</option></optgroup>
+            <optgroup label="Simple"><option value="basic">Basic auth</option><option value="bearer">Bearer token</option><option value="apikey">API key</option>{!ws && <option value="jwt">JWT bearer (HMAC)</option>}</optgroup>
+            {!ws && <optgroup label="Challenge / signature"><option value="digest">Digest auth</option><option value="aws">AWS Signature v4</option><option value="oauth1">OAuth 1.0</option></optgroup>}
             <optgroup label="OAuth 2.0"><option value="oauth2">OAuth 2.0 (token request)</option></optgroup>
           </select>
         </Field>
@@ -206,8 +206,8 @@ function SoapBar({ req, set, onSwitchOp, onLoadOps }) {
   );
 }
 
-export default function Editor({ tab, set, setView, onSend, onSave, onCode, running, vars, onCancel, onSwitchOp, onLoadOps }) {
-  const req = tab.req; const soap = !!req.soap; const picked = tab.view?.req; const sub = !picked || picked === (soap ? 'params' : 'assert') ? (soap ? 'body' : 'params') : picked; const setSub = (req) => setView({ req });
+export default function Editor({ tab, set, setView, onSend, onSave, onCode, running, vars, onCancel, onSwitchOp, onLoadOps, socket, onMessage }) {
+  const req = tab.req; const soap = !!req.soap, ws = !!req.ws; const picked = tab.view?.req; const sub = ws ? (['message', 'params', 'auth', 'headers', 'settings'].includes(picked) ? picked : 'message') : !picked || picked === 'message' || picked === (soap ? 'params' : 'assert') ? (soap ? 'body' : 'params') : picked; const setSub = (req) => setView({ req });
   const onUrl = (url) => set({ url, params: paramsFromUrl(url, req.params) });
   const onParams = (params) => set({ params, url: urlFromParams(req.url, params) });
   const nEn = (a) => a.filter(x => x.enabled !== false && x.key).length;
@@ -217,17 +217,17 @@ export default function Editor({ tab, set, setView, onSend, onSave, onCode, runn
   return (
     <div className="col" style={{ minHeight: 0, flex: 1 }}>
       <div className="urlbar">
-        {soap ? <span className="soap-badge" title="SOAP requests are always sent with HTTP POST">SOAP · POST</span>
+        {ws ? <span className="soap-badge" title="A connection that stays open: both sides can send messages at any time">WebSocket</span> : soap ? <span className="soap-badge" title="SOAP requests are always sent with HTTP POST">SOAP · POST</span>
           : <MethodSelect value={req.method} methods={METHODS} onChange={(m) => set({ method: m })} />}
-        <input data-tour="req-url" value={req.url} placeholder={soap ? 'SOAP endpoint — e.g. https://host/service' : "Enter URL or paste cURL — e.g. https://api.example.com/users/{{id}}"} spellCheck={false} aria-label="Request URL"
+        <input data-tour="req-url" value={req.url} placeholder={ws ? 'wss://example.com/live' : soap ? 'SOAP endpoint — e.g. https://host/service' : "Enter URL or paste cURL — e.g. https://api.example.com/users/{{id}}"} spellCheck={false} aria-label="Request URL"
           onChange={(e) => onUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onSend()} />
-        {running ? <button className="btn danger" onClick={onCancel}>Cancel</button> : <button data-tour="req-send" className="btn primary" onClick={onSend} style={{ paddingInline: 22 }}><Icon n="send" s={14} />Send</button>}
+        {ws ? <button data-tour="req-send" data-testid="ws-connect" className={'btn ' + (socket === 'closed' ? 'primary' : 'danger')} onClick={socket === 'closed' ? onSend : onCancel} style={{ paddingInline: 18 }}>{socket === 'closed' ? 'Connect' : socket === 'open' ? 'Disconnect' : 'Cancel'}</button> : running ? <button className="btn danger" onClick={onCancel}>Cancel</button> : <button data-tour="req-send" className="btn primary" onClick={onSend} style={{ paddingInline: 22 }}><Icon n="send" s={14} />Send</button>}
         <button data-tour="req-save" className="btn" onClick={onSave} title="Save (Ctrl+S)"><Icon n="save" s={14} />Save</button>
-        <button className="btn" onClick={onCode} title="Generate code"><Icon n="code" s={14} /></button>
+        {!ws && <button className="btn" onClick={onCode} title="Generate code"><Icon n="code" s={14} /></button>}
       </div>
       {unresolved.length > 0 && <div style={{ padding: '0 14px 6px', fontSize: 12 }} className="muted"><span style={{ color: 'var(--warn)' }}>⚠ Unresolved variables:</span> {unresolved.map(u => <code key={u} style={{ marginRight: 6 }}>{`{{${u}}}`}</code>)} — select an environment or define them.</div>}
       {soap && <SoapBar req={req} set={set} onSwitchOp={onSwitchOp} onLoadOps={onLoadOps} />}
-      <Tabs value={sub} onChange={setSub} tabs={soap ? [
+      <Tabs value={sub} onChange={setSub} tabs={ws ? [{ id: 'message', label: 'Message' }, { id: 'params', label: 'Params', badge: nEn(req.params) || null }, { id: 'auth', label: 'Auth', dot: req.auth.type !== 'none' }, { id: 'headers', label: 'Headers', badge: nEn(req.headers) || null }, { id: 'settings', label: 'Settings' }] : soap ? [
         { id: 'body', label: 'Envelope' }, { id: 'headers', label: 'Headers', badge: nEn(req.headers) || null }, { id: 'auth', label: 'Auth', dot: req.auth.type !== 'none' },
         { id: 'assert', label: 'Assertions', badge: (req.soap.assertions || []).filter(a => a.enabled !== false).length || null },
         { id: 'pre', label: 'Pre-request', dot: !!req.preScript }, { id: 'tests', label: 'Tests', dot: !!req.tests }, { id: 'settings', label: 'Settings' }] : [
@@ -235,6 +235,8 @@ export default function Editor({ tab, set, setView, onSend, onSave, onCode, runn
         { id: 'headers', label: 'Headers', badge: nEn(req.headers) || null }, { id: 'body', label: 'Body', dot: req.body.mode !== 'none' },
         { id: 'pre', label: 'Pre-request', dot: !!req.preScript }, { id: 'tests', label: 'Tests', dot: !!req.tests }, { id: 'settings', label: 'Settings' }]} />
       <div className="col" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        {sub === 'message' && <div className="col" style={{ flex: 1, minHeight: 0 }}><div style={{ flex: 1, minHeight: 0 }}><BigText wrapClass="area-big" noFile label="Message" value={req.ws.message} onChange={(message) => set({ ws: { ...req.ws, message } })} placeholder={'{"type":"hello"}   (Ctrl+Enter sends)'} onKeyDown={tabKey} className="grow" minHeight={0} style={{ width: '100%', height: '100%', resize: 'none', borderRadius: 0, border: 0, padding: 12 }} /></div>
+          <div className="row" style={{ padding: '8px 12px', borderTop: '1px solid var(--line)' }}><button className="btn primary" data-testid="ws-send" disabled={socket !== 'open'} onClick={onMessage} title={socket === 'open' ? 'Ctrl+Enter' : 'Connect first'}><Icon n="send" s={13} />Send message</button><span className="muted">{socket === 'open' ? 'Values can use {{variables}}.' : 'Connect first, then send messages.'}</span></div></div>}
         {sub === 'params' && <KVEditor rows={req.params} onChange={onParams} keyPh="Query param" />}
         {sub === 'headers' && <KVEditor rows={req.headers} onChange={(headers) => set({ headers })} keyPh="Header" />}
         {sub === 'auth' && <AuthPane req={req} set={set} vars={vars} />}
@@ -244,7 +246,9 @@ export default function Editor({ tab, set, setView, onSend, onSave, onCode, runn
         {sub === 'tests' && <div className="col" style={{ flex: 1 }}><div className="muted" style={{ padding: '8px 12px' }}>script tests: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response.json()</code>, <code>pm.response.to.have.status(200)</code>.</div><div style={{ flex: 1, minHeight: 0 }}><Area value={req.tests} onChange={(v) => set({ tests: v })} placeholder={"pm.test('status is 200', () => pm.response.to.have.status(200));"} /></div></div>}
         {sub === 'settings' && <div style={{ padding: 16 }}><div className="form" style={{ maxWidth: 520 }}>
           <div className="muted" style={{ gridColumn: '1 / -1', marginBottom: 4 }}>Leave on “Default” to use Settings → Network.</div>
-          <Field label="Follow redirects"><select value={s.followRedirects === undefined ? '' : String(s.followRedirects)} onChange={(e) => set({ settings: { ...s, followRedirects: e.target.value === '' ? undefined : e.target.value === 'true' } })}><option value="">Default</option><option value="true">Yes</option><option value="false">No</option></select></Field>
+          {ws && <Field label="Subprotocols"><input value={req.ws.protocols} onChange={(e) => set({ ws: { ...req.ws, protocols: e.target.value } })} placeholder="optional, e.g. graphql-ws" spellCheck={false} /></Field>}
+          <Field label="Keep cookies"><select value={s.cookies === undefined ? '' : String(s.cookies)} onChange={(e) => set({ settings: { ...s, cookies: e.target.value === '' ? undefined : e.target.value === 'true' } })}><option value="">Default</option><option value="true">Yes</option><option value="false">No</option></select></Field>
+          {!ws && <Field label="Follow redirects"><select value={s.followRedirects === undefined ? '' : String(s.followRedirects)} onChange={(e) => set({ settings: { ...s, followRedirects: e.target.value === '' ? undefined : e.target.value === 'true' } })}><option value="">Default</option><option value="true">Yes</option><option value="false">No</option></select></Field>}
           <Field label="Verify SSL"><select value={s.verifySsl === undefined ? '' : String(s.verifySsl)} onChange={(e) => set({ settings: { ...s, verifySsl: e.target.value === '' ? undefined : e.target.value === 'true' } })}><option value="">Default</option><option value="true">Yes</option><option value="false">No</option></select></Field>
           <Field label="Timeout (ms)"><input type="number" value={s.timeoutMs ?? ''} placeholder="Default" min="100" max="300000" onChange={(e) => set({ settings: { ...s, timeoutMs: e.target.value === '' ? undefined : Number(e.target.value) } })} /></Field></div></div>}
       </div>

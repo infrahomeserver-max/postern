@@ -20,6 +20,13 @@ const CONF = path.join(DATA, 'shell.json');
 const readConf = () => { try { return JSON.parse(fs.readFileSync(CONF, 'utf8')); } catch { return {}; } };
 const writeConf = (c) => { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(CONF, JSON.stringify(c), { mode: 0o600 }); };
 
+// postern run <file> and postern mock <file>: the terminal runner (server/cli). No window, no single-instance lock: it works while Postern is open.
+const words = process.argv.slice(app.isPackaged ? 1 : 2).filter((a) => a !== '--no-sandbox');
+if (['run', 'mock', 'help', '--help', '--version'].includes(words[0])) {
+  const r = require('node:child_process').spawnSync(process.execPath, [path.join(APP_DIR, 'server', 'cli', 'postern.js'), ...words], { stdio: 'inherit', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+  process.exit(r.status ?? 1);
+}
+
 // postern --reset-password <username>: a one-time code for a forgotten password, printed and shown in a box (a Windows app has no console). Works while Postern is open.
 const RESET = process.argv.indexOf('--reset-password');
 if (RESET > 0) {
