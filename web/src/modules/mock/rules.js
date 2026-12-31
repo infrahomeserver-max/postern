@@ -7,11 +7,11 @@
 //   schemaOf(rows, rules, list, kind) -> what is saved on the route
 //   checkResponse(schema, text)    -> { ok, problems, extra, records }
 //   toJsonSchema(schema)           -> JSON Schema (JSON samples)
-import { parseXml } from './samplegen.js';
+import { parseXml, isFrameAttr } from './samplegen.js';
 
 export const RULE_TYPES = [['', 'Any'], ['text', 'Text'], ['integer', 'Whole number'], ['decimal', 'Decimal number'], ['boolean', 'True / false'], ['date', 'Date'], ['datetime', 'Date and time']];
 const local = (n) => String(n).replace(/^.*:/, '');
-const stripType = (p) => String(p || '').replace(/\[[^\]]*\]/g, '');
+const stripType = (p) => String(p || '').replace(/\[[^\]]*\]|\(\d+\)/g, '');
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
 /** The data type the sample's values for one field suggest. */
@@ -45,7 +45,7 @@ export function inferRules(fields, list, kind) {
     const inRows = f.group === 'Each record' && !!list; const total = inRows ? rows : 1;
     const empties = (f.values || []).filter((v) => v === '' || v === 'null').length;
     return { id: f.id, path: absPath(f, list, kind), key: f.key, group: f.group, type: inferType(f), quoted: !!f.orig && f.orig.some((v) => typeof v === 'string'),
-      seen: Math.min((f.values || []).length, total), rows: total, empties, example: (f.values || [])[0] ?? '' };
+      seen: Math.min(f.rows && inRows ? Object.keys(f.rows).length : (f.values || []).length, total), rows: total, empties, example: (f.values || [])[0] ?? '' };
   });
 }
 
@@ -76,10 +76,11 @@ export const hasRule = (x) => !!x && !!(x.type || x.required || x.nullable || nu
 function collect(t, schema) {
   const leaves = new Map(); let records = 0;
   const put = (p, v) => { if (!leaves.has(p)) leaves.set(p, []); leaves.get(p).push(v); };
+  const attrs = schema.fields.some((f) => f.path.includes('/@'));   // rules made before attributes were listed do not report them as unknown
   const listPath = schema.list ? (schema.kind === 'xml' ? stripType(schema.list.path) : (schema.list.path === '$' ? '' : schema.list.path)) : null;
   if (t.startsWith('<')) {
     const { root } = parseXml(t); if (!root) return { error: 'The pasted response is not valid XML.' };
-    (function walk(n, p) { const path = p + '/' + local(n.name); if (listPath !== null && path === listPath) records += 1; if (!n.kids.length) put(path, n.text); n.kids.forEach((k) => walk(k, path)); })(root, '');
+    (function walk(n, p) { const path = p + '/' + local(n.name); if (listPath !== null && path === listPath) records += 1; if (attrs) for (const m of String(n.attrs || '').matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (!isFrameAttr(m[1])) put(path + '/@' + local(m[1]), m[2] ?? m[3] ?? ''); if (!n.kids.length) put(path, n.text); n.kids.forEach((k) => walk(k, path)); })(root, '');
     return { leaves, records };
   }
   let v; try { v = JSON.parse(t); } catch (e) { return { error: 'The pasted response is not valid JSON: ' + e.message }; }

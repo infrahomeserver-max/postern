@@ -620,3 +620,18 @@ table.rt td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-spa
 .wb-menu { position: absolute; left: 0; top: calc(100% + 4px); min-width: 250px; } .wb-menu .mi { padding: 6px 10px; } .wb-key { color: var(--muted); font-size: 11.5px; padding-left: 26px; }
 [data-bar="own"] .overlay { top: var(--wb); } [data-bar="own"] .modal { max-height: calc(100vh / var(--uiz, 1) - var(--wb) - 24px); } [data-bar="own"] .modal.full { height: calc(100vh / var(--uiz, 1) - var(--wb) - 24px); }
 .tree-item.active .muted { color: color-mix(in srgb, var(--muted) 70%, var(--text)); }
+
+/* reviewing the fields of a sample */
+.typed-fields { max-height: var(--h, 270px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; } .typed-fields thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.typed-out { max-height: 150px; overflow: auto; margin: 0; font-size: 11.5px; } .typed-out.tall { max-height: 420px; }
+.typed-find { flex: 0 1 220px; gap: 6px; } .typed-find input { min-width: 0; flex: 1; }
+.typed-json textarea { width: 100%; height: 300px; font-size: 12px; }
+.modal.xwide:not(.full) { width: min(1120px, 96vw); }
+.modal.full .typed, .modal.full .typed-main, .modal.full .typed-side { flex: 1; min-height: 0; display: flex; flex-direction: column; } .modal.full .typed:not(.two) > *, .modal.full .typed-main > *, .modal.full .typed-side > * { flex: none; }
+.modal.full .typed-fields { flex: 1 1 160px !important; max-height: none; min-height: 160px; } .modal.full .typed-out { flex: 1 1 110px !important; max-height: none; min-height: 110px; }
+.modal.full .typed-main { flex: 3 1 300px; } .modal.full .typed-side { flex: 1 1 130px; } .modal.full .typed-side:has(.tall) { flex: 3 1 260px; }
+.modal.full .typed-json { flex: 1 1 200px !important; display: flex; flex-direction: column; min-height: 200px; } .modal.full .typed-json textarea { flex: 1; height: auto; }
+@media (min-width: 1300px) { .modal.full .typed.two { flex-direction: row; gap: 16px; } .modal.full .typed.two .typed-main { flex: 1 0 1020px; min-width: 0; } .modal.full .typed.two .typed-side { flex: 1 1 200px; min-width: 0; border-left: 1px solid var(--line); padding-left: 14px; } .modal.full .typed.two .typed-side:has(.tall) { flex: 1 1 55%; } .modal.full .typed.two .typed-main:has(+ .typed-side .tall) { flex: 1 1 45%; } }
+.fname { display: flex; align-items: baseline; gap: 5px; max-width: 290px; min-width: 120px; } .fname b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 40px; } .fname-in { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; } .fname-attr { font-size: 10px; flex: none; }
+.modal.full .fname { max-width: 560px; }
+.differ { display: block; font-size: 10.5px; opacity: .9; } .echo-chip { font-size: 9.5px; padding: 0 5px; } .route-clash.soft { border-color: var(--line); background: var(--panel2, var(--panel)); }

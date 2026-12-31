@@ -17,7 +17,7 @@ import FieldRules from './FieldRules.jsx';
 import { Fold, BigText } from './ui.jsx';
 import MockTree from './Tree.jsx';
 import DocNotices from '../../DocNotices.jsx';
-import { clashes, routeLabel } from './clash.js';
+import { clashes, routeLabel, takenBy, freePath } from './clash.js';
 import { exampleOf as phExample, findPlaceholders } from './placeholders.js';
 import Filters from './Filters.jsx';
 import { takePendingMock } from './pending.js';
@@ -113,7 +113,7 @@ function RouteCopy({ route, mock, base, copy }) {
   </>;
 }
 const places = new Map();   // where you were in each open route (scroll position, chosen example), so switching tabs does not lose it
-function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, ask, clash, onGo, onReplaced }) {
+function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, clash, hides, onGo, onReplaced }) {
   const area = useRef(null);
   const scs = route.scenarios || []; const place = places.get(route.id) || {}; const [view, setView] = useState(place.view || ''); const pageRef = useRef(null);
   useLayoutEffect(() => { if (pageRef.current && place.top) pageRef.current.scrollTop = place.top; }, []); // eslint-disable-line
@@ -160,6 +160,8 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, a
         <button className="btn ghost" data-testid="route-delete" onClick={onDelete} title="Delete this route" aria-label="Delete route"><Icon n="trash" s={13} />Delete</button>
         <Pop name="route-copy" label="Copy" icon="copy" right tour="mock-copy" title="Copy the address of this route: full address, cURL, mock:// or open it in Requests"><RouteCopy route={route} mock={mock} base={base} copy={copy} /></Pop></div>
       {clash && <div className="route-clash" role="alert" data-testid="route-clash"><Icon n="warn" s={15} /><span className="grow">This route never answers: {routeLabel(clash)}{clash.name ? ` (${clash.method} ${clash.path})` : ''} stands above it and takes every call to it. Change the path or method, or drag this route above it in the list.</span><button className="btn sm" onClick={() => onGo(clash.id)}>Show that route</button></div>}
+      {!clash && hides && <div className="route-clash soft" role="status" data-testid="route-double"><Icon n="warn" s={15} /><span className="grow">Another route below has the same address. Only this one answers. For more than one answer, use the examples of this route.</span><button className="btn sm" onClick={() => onGo(hides.id)}>Show it</button></div>}
+      {route.echo && <div className="route-clash soft" role="status" data-testid="echo-on"><Icon n="code" s={15} /><span className="grow"><b>Echo is on.</b> Every call gets its own request back. Your response body is kept below and answers again when you turn Echo off.</span><button className="btn sm" data-testid="echo-off" onClick={() => set({ echo: false })}>Turn off</button></div>}
       <Fold id="examples" title="Example responses" hint={`${scs.length + 1} answer${scs.length ? "s" : ""} · the dot marks the one that answers calls`}>
       <div className="scn" data-tour="mock-scenarios" data-testid="scenarios">
         <div className="scn-list">
@@ -200,9 +202,9 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, a
       <Fold id="body" title="Response body" hint={sc ? 'of this example' : 'a template: placeholders fill in fresh values on every call'}>
         <div className="fold-tools" data-testid="body-tools" role="toolbar" aria-label="Body tools">
           <Pop name="insert-ph" label="Insert placeholder" icon="plus" sm float keepOpen panel title="Put a value that changes on every call where the cursor is"><InsertMenu onPick={insert} /></Pop>
-          <button className="btn sm" data-testid="field-rules-btn" title="What each field may look like: data type, required, empty allowed, length. Check a real response against them." onClick={() => setRulesOpen(true)}><Icon n="shield" s={13} />Field rules{route.schema ? ` · ${route.schema.fields.length}` : ''}</button>
+          <button className="btn sm" data-testid="field-rules-btn" title="See and change what each field becomes and how often it repeats. Check a real response." onClick={() => setRulesOpen(true)}><Icon n="shield" s={13} />Field rules</button>
           <button className="btn sm" data-testid="filters-btn" title="Make the answer depend on the request: only some values, put the value in the answer, dates inside a requested range" onClick={() => setFiltersOpen(true)}><Icon n="search" s={13} />Request filters{route.filters?.length ? ` · ${route.filters.length}` : ''}</button>
-          <button className="btn sm" data-testid="echo-body" title="Reply with the whole request as JSON: method, path, query, headers (including Authorization), body and the decoded bearer token" onClick={async () => { const b = (cur.body || '').trim(); if (b && b !== '{{echo}}' && !(await ask?.('Replace the body?', 'The body now holds your template. Echo the request replaces all of it with the request itself.', false))) return; replaceBody('{{echo}}', 'Body replaced by Echo'); }}><Icon n="code" s={13} />Echo the request</button>
+          <button className={'btn sm' + (route.echo ? ' primary' : '')} data-testid="echo-body" aria-pressed={!!route.echo} title="For testing: answer with the whole request as JSON (method, path, query, headers including Authorization, body and the decoded bearer token). Your body is kept." onClick={() => set({ echo: !route.echo })}><Icon n="code" s={13} />Echo the request: {route.echo ? 'on' : 'off'}</button>
           {onRebuild && <button className="btn sm" data-testid="rebuild-sample" title="Fill this route’s body again from a sample response. The route’s name, path, status and examples stay as they are." onClick={onRebuild}><Icon n="file" s={13} />Rebuild from a sample…</button>}
         </div>
         <BigText areaRef={area} value={cur.body || ''} onChange={(v, how) => (how && (cur.body || '').trim() ? replaceBody(v, how === 'clear' ? 'Body cleared' : how === 'format' ? 'Body formatted' : 'Body replaced') : setCur({ body: v }))} label="Response body" className="grow mono" minHeight={200} />
@@ -227,7 +229,7 @@ function RouteEditor({ route, onChange, onDelete, mock, base, copy, onRebuild, a
       </div>
       </details>
       {filtersOpen && <Filters route={route} mock={mock} onChange={set} onClose={() => setFiltersOpen(false)} />}
-      {rulesOpen && <FieldRules route={route} onChange={set} onClose={() => setRulesOpen(false)} />}
+      {rulesOpen && <FieldRules route={route} body={cur.body || ''} onBody={(b) => replaceBody(b, 'Field rule changed')} onChange={set} onClose={() => setRulesOpen(false)} />}
     </div>
   );
 }
@@ -302,18 +304,21 @@ function Preview({ res, original }) {
 
 function FromSample({ onClose, onCreate, mocks = [], preset, initial }) {
   const [text, setText] = useState(initial?.text || ''); const [gen, setGen] = useState(null); const [typed, setTyped] = useState(false); const [keep, setKeep] = useState(''); const items = 3;
-  const [method, setMethod] = useState(initial?.method || 'GET'); const [path, setPath] = useState(initial?.path || '/records'); const [status, setStatus] = useState(initial?.status || 200); const [target, setTarget] = useState(preset?.target || 'new'); const [mockId, setMockId] = useState(preset?.mockId || mocks[0]?.id || ''); const rebuild = target === 'rebuild' && !!preset?.routeId;
-  const tm = mocks.find((m) => m.id === mockId); const done = (o) => onCreate({ ...o, target, mockId, routeId: preset?.routeId });
+  const [method, setMethod] = useState(initial?.method || 'GET'); const [path, setPath] = useState(initial?.path || '/records'); const [status, setStatus] = useState(initial?.status || 200); const [target, setTarget] = useState(preset?.target || 'new'); const [mockId, setMockId] = useState(preset?.mockId || mocks[0]?.id || ''); const [routeId, setRouteId] = useState(preset?.routeId || ''); const rebuild = target === 'rebuild' && !!routeId;
+  const tm = mocks.find((m) => m.id === mockId); const done = (o) => onCreate({ ...o, target, mockId, routeId });
+  const full = path.startsWith('/') ? path : '/' + path; const dup = target === 'add' ? takenBy(tm?.routes, { method, path: full }) : null; const same = dup && dup.method === method && dup.path === full;
+  const warn = dup && <div className="route-clash" role="alert" data-testid="smp-dup" style={{ marginTop: 8 }}><Icon n="warn" s={15} /><span className="grow">{same ? <>“{tm.name}” already has <b className="mono">{method} {full}</b>. The new route would never answer.</> : <>{routeLabel(dup)} in “{tm.name}” already takes calls to <b className="mono">{method} {full}</b>. The new route would never answer.</>}</span>
+    <button type="button" className="btn sm" data-testid="dup-free" onClick={() => setPath(freePath(tm.routes, method, full))}>Use {freePath(tm.routes, method, full)}</button>{same && !dup.soapOperation && <button type="button" className="btn sm" data-testid="dup-replace" onClick={() => { setRouteId(dup.id); setTarget('rebuild'); }}>Replace that route’s body</button>}</div>;
   const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [tpl, setTpl] = useState(null); const [asIs, setAsIs] = useState(true);
   const fromTemplate = (id) => { const t = FORMATS.flatMap(g => g.items).find(x => x.id === id); if (!t) { setTpl(null); return; } setTpl(t); setAsIs(true); setText(t.body); setMethod(t.method); setPath(t.path); setStatus(t.status); setKeep(''); };
   const run = () => { setErr(''); if (!(tpl && asIs && text === tpl.body)) { setTyped(true); return; } try { setRes(anonymize(text, { keep: keep.split(/[,\s]+/), maxItems: items, verbatim: !!tpl && asIs && text === tpl.body })); } catch (e) { setRes(null); setErr(e.message); } };
   return (
-    <Modal title="Create a mock from a sample" onClose={onClose} expandable wide={!!res || typed} footer={typed
-      ? <><button className="btn" onClick={() => setTyped(false)}>Back</button><button className="btn primary" data-testid="typed-create" disabled={!gen} onClick={() => done({ method, path, status, gen })}>{rebuild ? 'Replace this route’s body' : target === 'add' ? 'Add to ' + (tm?.name || 'this mock') : 'Create mock server'}</button></>
+    <Modal title="Create a mock from a sample" onClose={onClose} expandable wide={typed ? 'x' : !!res} footer={typed
+      ? <><button className="btn" onClick={() => setTyped(false)}>Back</button><button className="btn primary" data-testid="typed-create" disabled={!gen} onClick={() => done({ method, path, status, gen })}>{rebuild ? 'Replace this route’s body' : target === 'add' ? (dup ? 'Add anyway to ' : 'Add to ') + (tm?.name || 'this mock') : 'Create mock server'}</button></>
       : res
       ? <><button className="btn" onClick={() => setRes(null)}>Back</button><button className="btn primary" disabled={res.leaks.length > 0} onClick={() => done({ method, path, status, body: res.output, kind: res.kind })}>{rebuild ? 'Replace this route’s body' : target === 'add' ? 'Add route to ' + (tm?.name || 'this mock') : 'Create mock'}</button></>
       : <button className="btn" onClick={onClose}>Cancel</button>}>
-      {typed ? <SampleStep text={text} onChange={setGen} /> : !res ? <>
+      {(typed || res) && warn}{typed ? <SampleStep text={text} onChange={setGen} /> : !res ? <>
         <p className="muted" style={{ marginTop: 0 }}>Paste or choose a real JSON or XML response. You get the <b>same structure with fake values</b>, and a list becomes as many records as you want. You review every field before anything is created. Nothing from your sample is stored or sent anywhere.</p>
         <div className="row" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
           <select value={tpl?.id || ''} onChange={(e) => fromTemplate(e.target.value)} aria-label="Start from a known system" style={{ maxWidth: 260 }}>
@@ -326,8 +331,9 @@ function FromSample({ onClose, onCreate, mocks = [], preset, initial }) {
         {!rebuild && <><div className="row" style={{ flexWrap: 'wrap' }}><span className="muted" title="The mock answers this method + path">Route</span><select value={method} onChange={(e) => setMethod(e.target.value)} style={{ width: 96 }} aria-label="Method">{METHODS.map(m => <option key={m}>{m}</option>)}</select>
           <input className="grow mono" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Route path" /><NumBox min={100} max={599} value={status} onChange={setStatus} style={{ width: 70 }} aria-label="Status" title="HTTP status the mock returns (200 = OK, 201 = created, 404 = not found, 500 = server error)" /></div>
         <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>The route is what a client calls (method + path); the number on the right is the HTTP status the mock replies with (200 = OK).</div></>}
+        {warn}
         <div className="row" style={{ marginTop: 8, flexWrap: 'wrap', gap: 14 }} data-testid="smp-target">
-          {preset?.routeId && <label className="row"><input type="radio" data-testid="smp-rebuild" checked={target === 'rebuild'} onChange={() => setTarget('rebuild')} />Replace the body of this route <span className="muted">(name, path, status and examples stay)</span></label>}
+          {routeId && <label className="row"><input type="radio" data-testid="smp-rebuild" checked={target === 'rebuild'} onChange={() => setTarget('rebuild')} />Replace the body of this route <span className="muted">(name, path, status and examples stay)</span></label>}
           {mocks.length > 0 && <label className="row"><input type="radio" data-testid="smp-add" checked={target === 'add'} onChange={() => setTarget('add')} />Add as a route to <select value={mockId} onChange={(e) => { setMockId(e.target.value); setTarget('add'); }} aria-label="Mock to add to" style={{ maxWidth: 220 }}>{mocks.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
           <label className="row"><input type="radio" data-testid="smp-new" checked={target === 'new'} onChange={() => setTarget('new')} />New mock</label></div>
         {err && <div className="err-text" role="alert" style={{ marginTop: 8 }}>{err}</div>}
@@ -454,7 +460,7 @@ export default function MockModule({ active }) {
   useEffect(() => { const h = () => setSel('__record'); addEventListener('postern:open-recording', h); if (window.__posternOpenRecording) { window.__posternOpenRecording = false; h(); } return () => removeEventListener('postern:open-recording', h); }, []);
   const route = mock?.routes?.find(r => r.id === rsel);
   const setRoute = (r) => save({ ...mock, routes: mock.routes.map(x => x.id === r.id ? r : x) });
-  const addRoute = (m0 = mock) => { const r = { id: rid(), enabled: true, method: 'GET', path: '/new', name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...m0, routes: [...(m0.routes || []), r] }); if (m0.id !== sel) { wantRoute.current = r.id; setSel(m0.id); } else setRsel(r.id); };
+  const addRoute = (m0 = mock) => { const r = { id: rid(), enabled: true, method: 'GET', path: freePath(m0.routes || [], 'GET', '/new'), name: '', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{\n  "message": "hello"\n}', delay: 0 }; save({ ...m0, routes: [...(m0.routes || []), r] }); if (m0.id !== sel) { wantRoute.current = r.id; setSel(m0.id); } else setRsel(r.id); };
   const openMock = (id) => { wantRoute.current = null; setSel(id); };
   const openRoute = (mid, rid) => { if (mid === sel) setRsel(rid); else { wantRoute.current = rid; setSel(mid); } };
   /* ---- undo: the item goes back into the mock as it is now, so later edits of other routes stay ---- */
@@ -541,7 +547,7 @@ export default function MockModule({ active }) {
           </div>
           <div className="row" style={{ flex: 1, minHeight: 0, alignItems: 'stretch' }}>
             <div className="col grow" style={{ minWidth: 0 }} ref={rightBox}>
-              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={() => deleteRoute(mock, route)} clash={clash[route.id]} onGo={setRsel} onReplaced={(before, said) => bodyReplaced(mock.id, before, said)} mock={mock} base={shared || url} copy={copy} ask={dlg.confirm} onRebuild={() => actions.rebuildSample(mock.id, route.id)} /> : <div className="empty">Select a route to edit its response</div>}</div>
+              <div className="col" style={{ height: logOpen ? split + '%' : 'calc(100% - 36px)', minHeight: 0 }}>{route ? <RouteEditor key={route.id} route={route} onChange={setRoute} onDelete={() => deleteRoute(mock, route)} clash={clash[route.id]} hides={ordered.find((r) => clash[r.id]?.id === route.id && r.method === route.method && r.path === route.path && (r.soapOperation || '') === (route.soapOperation || ''))} onGo={setRsel} onReplaced={(before, said) => bodyReplaced(mock.id, before, said)} mock={mock} base={shared || url} copy={copy} onRebuild={() => actions.rebuildSample(mock.id, route.id)} /> : <div className="empty">Select a route to edit its response</div>}</div>
               <div className="resizer" onMouseDown={dragY} onDoubleClick={() => { setSplit(62); try { localStorage.removeItem('mockSplit'); } catch { /* ignore */ } }} role="separator" aria-orientation="horizontal" aria-label="Resize request log" title="Drag to resize, double-click to reset" />
               <div style={{ height: logOpen ? (100 - split) + '%' : 36, minHeight: 0 }} className="col"><Logs mock={mock} active={active} show={logOpen} onToggle={toggleLog} /></div>
             </div>
@@ -564,7 +570,7 @@ export default function MockModule({ active }) {
         if (o.target === 'rebuild' && tgt) {
           const old = (tgt.routes || []).find((x) => x.id === o.routeId);
           if (old) {
-            const nr = { ...old, body: r.body, headers: (old.headers || []).some((h) => /^content-type$/i.test(h.key)) ? old.headers : ct };
+            const nr = { ...old, echo: false, body: r.body, headers: (old.headers || []).some((h) => /^content-type$/i.test(h.key)) ? old.headers : ct };
             if (r.schema) nr.schema = r.schema; else delete nr.schema;
             if (r.paging) { nr.paging = r.paging; if (r.repeatable) nr.repeatable = true; } else { delete nr.paging; delete nr.repeatable; }
             nr.scenarios = (old.scenarios || []).map((sc) => (sc.empty ? { ...sc, body: emptyFromTemplate(g.body) } : sc));
@@ -574,7 +580,7 @@ export default function MockModule({ active }) {
         else if (o.target === 'add' && tgt) { await mocks.save({ ...tgt, routes: [...(tgt.routes || []), r] }, { immediate: true }); setSel(tgt.id); setRsel(r.id); toast('Route added with fake data', 'success'); }
         else { await create('Mock from sample', [r], wantFolder.current); wantFolder.current = ''; toast('Mock server created with fake data', 'success'); }
       }} />}
-      {pick && <FromCollection onClose={() => setPick(false)} onCreate={async (c) => { setPick(false); const m = await create(c.name + ' (mock)', routesFromCollection(c)); toast(`Created ${m.routes.length} routes from “${c.name}”`, 'success'); }} />}
+      {pick && <FromCollection onClose={() => setPick(false)} onCreate={async (c) => { setPick(false); const m = await create(c.name + ' (mock)', routesFromCollection(c)); const k = Object.keys(clashes(m.routes)).length; toast(`Created ${m.routes.length} routes from “${c.name}”${k ? `. ${k} of them share an address with another and will not answer: look for the warning sign in the list` : ''}`, k ? 'warn' : 'success', k ? { ms: 9000 } : {}); }} />}
       <DocNotices docs={mocks} what="mock" />
       {dlg.el}
     </>

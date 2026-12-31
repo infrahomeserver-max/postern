@@ -40,7 +40,7 @@ test('JSON: list detection, total mapped to page.total, nested arrays cut, valid
 test('field type overrides are honoured', () => {
   const an = analyse(JSONS); const f = fieldsOf(an).find((x) => x.key === 'status'); assert.equal(f.id, 'row:status');
   let r = build(an, { 'row:status': 'text' }); assert.match(r.body, /"status": "\{\{\$pick /);
-  r = build(an, { 'row:worker': 'keep' }); assert.match(r.body, /"worker": "Rina Das"/); assert.ok(r.warnings.length === 0);
+  r = build(an, { 'row:worker': 'keep' }); assert.match(r.body, /"worker": "\{\{\$turn Rina Das\|Amit Sharma\|Meera Iyer\}\}"/, 'kept values come back in the order of the sample'); assert.ok(r.warnings.length === 0);
   r = build(an, { 'row:email': 'keep' }); assert.ok(r.warnings.some((w) => /looks real/.test(w)));
 });
 

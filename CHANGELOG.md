@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.48
+
+- **Fixed, private data**: when a tag stood twice in a record with something different inside (for example `Fiscal_Period` with an id and again with an end date), the second one was copied into the mock with its real value and was not listed. Both are now listed and replaced. If you made a mock from such a sample, use *Rebuild from a sample* on the route.
+- **From a sample, fields**: XML attributes such as `Descriptor` are listed. Names show where a field sits: *Company › WID*, *Ledger_Type › WID*. Search box, and *Set all to…* (keep as is, automatic, repeat as in the sample).
+- **Repeats**: for each field, *By chance*, *Never (unique)*, *Same in all* or *After N* records. It holds across pages and calls.
+- **Keep as is** gives the sample's own values in the order of its records, instead of the first one every time.
+- **Field rules** on a route show what every field becomes and let you change it, for every mock you have. *Table* or *JSON*; the JSON can be pasted for a similar sample.
+- **Echo the request** is a switch. Your body stays saved and answers again when you turn it off.
+- **Same address**: a warning before a route is added that would never answer, with a free path or *Replace that route's body*. New routes get a free path.
+- The window for a sample is wider, and expanding it makes the field list and the answer larger.
+- New placeholders: `{{$code AA9}}`, `{{$turn a|b|c}}`, and `~every=N` at the end of any `{{$…}}`.
+
 ## 0.2.47
 
 - **Transfer, site form**: opens as a window over the page instead of filling it, also while you are connected. The gear tab that led back to it is gone: use the pencil on a site's row, or right-click a site or its tab.

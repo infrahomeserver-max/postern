@@ -37,6 +37,6 @@ test('routes have a right-click and ⋯ menu with delete, duplicate and rebuild'
   assert.equal((tree.match(/onContextMenu=/g) || []).length, 3);   // folder, mock and route rows
 });
 
-test('Echo the request asks before it replaces a body', () => {
-  assert.match(idx, /Replace the body\?/);
+test('Echo the request is a switch and never replaces a body', () => {
+  assert.match(idx, /set\(\{ echo: !route\.echo \}\)/); assert.doesNotMatch(idx, /replaceBody\('\{\{echo/);
 });

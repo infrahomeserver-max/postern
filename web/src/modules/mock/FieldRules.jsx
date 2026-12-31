@@ -1,16 +1,45 @@
-import { useMemo, useState } from 'react';
-import { Modal, useToast } from '../../ui.jsx';
+import { useEffect, useMemo, useState } from 'react';
+import { Icon, Modal, useToast } from '../../ui.jsx';
 import { pickFile } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
 import { BigText } from './ui.jsx';
-import { analyse, build } from './samplegen.js';
+import { analyse, build, previewValue } from './samplegen.js';
+import { templateFields, setType, setEvery, setFixed, fixedText, SET_TYPES } from './tplfields.js';
+import { FieldName, Repeats, labelOf, find } from './fieldparts.jsx';
+import { rulesToJson } from './rulesjson.js';
 import { inferRules, suggest, schemaOf, checkResponse, toJsonSchema, RULE_TYPES, hasRule } from './rules.js';
 
 const numOrNull = (v) => (v === '' || Number(v) < 0 ? null : Math.floor(Number(v)));
 const SEV = { missing: 'warn', empty: 'warn', 'wrong type': 'warn', 'too long': 'warn', 'too short': 'warn' };
 
+/** A fixed value is stored when you leave the box, not on every key: the list is read from the body again each time. */
+function Fixed({ f, kind, onSet }) {
+  const was = fixedText(f, kind); const [v, setV] = useState(was); useEffect(() => { setV(was); }, [was]);
+  return <input className="mono" value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v !== was && onSet(v)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} aria-label={'Value of ' + labelOf(f)} style={{ width: '100%', minWidth: 110 }} spellCheck={false} />;
+}
+/** What each field of the body becomes, read from the body itself: works for every mock, also one typed by hand. */
+function Becomes({ body, onBody }) {
+  const toast = useToast(); const [q, setQ] = useState(''); const [json, setJson] = useState(false);
+  const t = useMemo(() => templateFields(body), [body]); if (t.error) return <div className="muted" style={{ padding: '10px 0' }} data-testid="becomes-none">{t.error}</div>;
+  const list = find(t.fields, q); const made = t.fields.filter((f) => f.type !== 'keep').length; const text = json ? rulesToJson(t.fields, { fixed: (f) => (f.turn ? undefined : fixedText(f, t.kind)) }) : '';
+  return <div data-testid="becomes" className="typed">
+    <div className="row" style={{ gap: 8, marginBottom: 6, flexWrap: 'wrap' }}><span className="row typed-find"><Icon n="search" s={13} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Find in ${t.fields.length} fields`} aria-label="Find a field" spellCheck={false} /></span>
+      <span className="muted">{made} made up · {t.fields.length - made} kept as is</span>{t.more && <span className="chip warn">Only the first 2,000 fields are shown</span>}<span className="grow" />
+      {json && <button type="button" className="btn sm" onClick={() => copyWithToast(text, toast, 'Rules copied')}><Icon n="copy" s={12} />Copy</button>}
+      <span className="seg" role="group" aria-label="Show the rules as"><button type="button" className={json ? '' : 'on'} aria-pressed={!json} onClick={() => setJson(false)}>Table</button><button type="button" className={json ? 'on' : ''} aria-pressed={json} onClick={() => setJson(true)} data-testid="becomes-json">JSON</button></span></div>
+    {json ? <pre className="mono typed-out tall" tabIndex={0} aria-label="Rules as JSON" data-testid="becomes-json-text">{text}</pre> : <div className="typed-fields" style={{ '--h': '360px' }}><table className="tbl" style={{ width: '100%', fontSize: 12.5 }} data-testid="becomes-table">
+      <thead><tr><th style={{ textAlign: 'left' }}>Field</th><th style={{ textAlign: 'left' }}>Becomes</th><th style={{ textAlign: 'left' }}>For example</th>{t.hasList && <th style={{ textAlign: 'left' }}>Repeats</th>}</tr></thead>
+      <tbody>{list.map((f) => { const other = f.type === 'other' || f.type === 'pick' || f.turn; return <tr key={f.id} data-field={f.key}><td><FieldName f={f} /></td>
+        <td><select value={f.turn ? 'turn' : f.type} onChange={(e) => onBody(setType(body, f, e.target.value, t.kind))} aria-label={'Type of ' + labelOf(f)} style={{ width: 150 }}>{other && <option value={f.turn ? 'turn' : f.type} disabled>{f.turn ? 'Sample values in turn' : f.type === 'pick' ? 'One of a list' : 'Own placeholder'}</option>}{SET_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
+        <td className="mono">{f.type === 'keep' && !f.turn ? <Fixed f={f} kind={t.kind} onSet={(v) => onBody(setFixed(body, f, v, t.kind))} /> : <span title={f.text}>{(() => { const v = f.type === 'other' ? f.text : previewValue(f.text, f.id, 0, 'shape'); return v.length > 36 ? v.slice(0, 35) + '…' : v; })()}</span>}</td>
+        {t.hasList && <td><Repeats f={f} value={f.every} onChange={(v) => onBody(setEvery(body, f, v, t.kind))} disabled={!f.inRow || f.type === 'keep' || f.type === 'other' || f.byRule} why={!f.inRow ? 'once per answer' : f.byRule ? 'set by the date rule' : f.turn ? 'in turn' : f.type === 'keep' ? 'same in all' : ''} /></td>}</tr>; })}{!list.length && <tr><td colSpan={4} className="muted">No field has that name.</td></tr>}</tbody></table></div>}
+    <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>This is read from the response body and changes it. Every change can be undone.</div>
+  </div>;
+}
+
 /** The field rules of one route: edit them, check a real response against them, copy them as JSON Schema. */
-export default function FieldRules({ route, onChange, onClose }) {
+export default function FieldRules({ route, body, onBody, onChange, onClose }) {
+  const [tab, setTab] = useState('becomes'); const TABS = [['becomes', 'What each field becomes'], ['check', `Checks for real responses${route.schema ? ` · ${route.schema.fields.length}` : ''}`]];
   const toast = useToast(); const schema = route.schema || null;
   const [sample, setSample] = useState(''); const [err, setErr] = useState('');
   const [resp, setResp] = useState(''); const [out, setOut] = useState(null);
@@ -33,8 +62,9 @@ export default function FieldRules({ route, onChange, onClose }) {
   const copySchema = () => { const j = toJsonSchema(schema); if (!j || j.error) { toast(j?.error || 'Nothing to copy', 'warn'); return; } copyWithToast(JSON.stringify(j, null, 2), toast, 'JSON Schema copied'); };
   const ruled = useMemo(() => (schema ? schema.fields.filter(hasRule).length : 0), [schema]);
 
-  return <Modal title="Field rules" onClose={onClose} wide expandable footer={<button className="btn" onClick={onClose}>Close</button>}>
-    {!schema ? <div data-testid="rules-empty">
+  return <Modal title="Field rules" onClose={onClose} wide="x" expandable footer={<button className="btn" onClick={onClose}>Close</button>}>
+    <div className="tabs" role="tablist" style={{ marginBottom: 10 }}>{TABS.map(([v, l]) => <button key={v} type="button" role="tab" aria-selected={tab === v} className={'tab' + (tab === v ? ' active' : '')} data-testid={'rules-tab-' + v} onClick={() => setTab(v)}>{l}</button>)}</div>
+    {tab === 'becomes' ? <Becomes body={body} onBody={onBody} /> : !schema ? <div data-testid="rules-empty">
       <p className="muted" style={{ marginTop: 0 }}>Optional. Rules say what each field may look like: its data type, whether it must be there, whether it may be empty, and its length. Paste a real response to list its fields. Everything starts as “none”.</p>
       <BigText value={sample} onChange={setSample} noFile minHeight={150} label="Sample response for the rules" placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' style={{ height: 150 }} />
       {err && <div className="err-text" role="alert">{err}</div>}

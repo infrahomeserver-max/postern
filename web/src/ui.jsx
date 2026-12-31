@@ -55,7 +55,7 @@ export function Modal({ title, onClose, children, footer, wide, expandable }) {
   useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={'modal' + (wide ? ' wide' : '') + (full ? ' full' : '')} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={'modal' + (wide ? ' wide' : '') + (wide === 'x' ? ' xwide' : '') + (full ? ' full' : '')} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-h"><span className="grow">{title}</span>{expandable && <button className="icon-btn" onClick={() => setFull(!full)} aria-label={full ? 'Shrink window' : 'Expand window'} title={full ? 'Shrink window' : 'Expand window'}><Icon n={full ? 'shrink' : 'expand'} /></button>}<button className="icon-btn" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
         <div className="modal-b">{children}</div>
         {footer && <div className="modal-f">{footer}</div>}

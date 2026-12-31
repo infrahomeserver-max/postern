@@ -112,6 +112,7 @@ function cleanRoute(rt) {
   }
   if (rt.schema !== undefined) { const sc = cleanSchema(rt.schema); if (sc) out.schema = sc; else delete out.schema; }
   if (rt.filters !== undefined) { const fl = cleanFilters(rt.filters); if (fl.length) out.filters = fl; else delete out.filters; }
+  if (rt.echo !== undefined) { if (rt.echo === true) out.echo = true; else delete out.echo; }   // answers with the request itself for a while; the body stays saved
   if (rt.repeatable !== undefined) out.repeatable = rt.repeatable === true;
   if (rt.activeScenario !== undefined) out.activeScenario = String(rt.activeScenario || '').slice(0, 60);
   if (rt.paging !== undefined && rt.paging !== null) {
@@ -219,7 +220,7 @@ export function decodeJwt(auth) {
 const NUL = '\uE000'; // a ~null=N token that came up empty: becomes null (JSON) or nothing (XML, text)
 function render(tpl, ctx, mode) { // mode: 'json' | 'xml' | falsy — keeps bodies valid when values contain quotes / markup
   const out = String(tpl ?? '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, k) => {
-    let v = k.startsWith('$') ? dynamic(callerDates(k, ctx.query), ctx.__rnd, ctx.__n) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
+    let v = k.startsWith('$') ? dynamic(callerDates(k, ctx.query), ctx.__rnd, ctx.__n, ctx.__base) : /(^|\.)__/.test(k) ? undefined : path(ctx, k);
     if (v === null && k.startsWith('$')) return NUL;
     if (v === undefined || v === null) return '';
     if (k === 'echo' && typeof v === 'object') { const j = JSON.stringify(v, null, 2); return mode === 'xml' ? escXml(j) : j; } // the whole request as JSON: use it alone as the body
@@ -345,10 +346,12 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   }
   let forced = null;   // a request that breaks a request filter (value not allowed, missing, not a date)
   if (route?.filters?.length) { const bad = checkFilters(route.filters, req.query); if (bad) { const sc = (route.scenarios || []).find((x) => sameCI(x.name, bad.otherwise)); if (sc) scenario = sc; else forced = { status: 400, headers: [{ key: 'Content-Type', value: 'application/json' }], body: JSON.stringify({ error: bad.message }), delay: 0 }; } }
+  if (route?.echo === true) { scenario = null; page = null; forced = { status: 200, headers: [{ key: 'Content-Type', value: 'application/json' }], body: '{{echo}}', delay: 0 }; }
   const resp = forced ? forced : scenario ? { ...route, ...scenario } : route || (unmatchedSoap ? { status: 500, headers: [{ key: 'Content-Type', value: soap.version === '1.2' ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8' }], body: soapFault(soap.version, `No mock operation matches ${soap.operation ? escXml(soap.operation) : 'this request'}`) } : mock.fallback || { status: 404, body: '{"error":"No mock route matches {{method}} {{path}}"}' });
   if (page && Number(req.query?.limit) > PAGE_MAX) res.set('X-Mock-Note', `At most ${PAGE_MAX} records per call`);
   const status = clampStatus(req.query?.mockStatus ?? req.get('x-mock-status')) ?? Math.min(599, Math.max(100, Number(resp.status) || 200));
   const bodyText = resp.body ?? '';
+  ctx.__base = `${mock.id}:${route?.id || ''}`;
   const seedBase = route?.repeatable === true ? `${mock.id}:${route.id}` : '';
 
   const callDelay = Number(req.query?.mockDelay ?? req.get('x-mock-delay'));

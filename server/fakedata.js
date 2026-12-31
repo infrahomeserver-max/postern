@@ -110,14 +110,42 @@ function ruledDate(args, rnd, n, seedText) {
   if (once && n !== undefined) { if (n >= slots.length && over === 'stop') return DATE_STOP; return dayToIso(slots[keep(`o|${slots.length}|${seedText}`, () => shuffled(slots.length, seeded('dates:' + seedText)))[n % slots.length]]); }
   return dayToIso(slots[Math.floor(rnd() * slots.length)]);
 }
-/** {{$fn arg arg}} helpers. rnd is the random source: seeded for repeatable data, crypto otherwise. */
-export function dynamic(k, rnd = cryptoRand, n) {
+/* ---- how often a value comes back: {{$company ~every=5 ~as=x1}} ----
+   ~every=0  never: every record has its own value      ~every=1  the same value in every record      ~every=N  N different values, then from the start again
+   ~as=NAME  keeps two fields with the same placeholder apart. The values depend only on the route and the field, so page 2 goes on where page 1 stopped. */
+const lists = new Map(); let listed = 0;
+/** A value nobody has yet, when chance no longer finds one (more records than there are names, numbers or days). */
+function beyond(k, taken, i, base) {
+  const a = k.trim().split(/\s+/); const fn = a[0].toLowerCase(); const key = base + '|next'; let v;
+  if (/^\$(random)?(int|integer|amount|decimal)$/.test(fn)) { const dec = /int/.test(fn) ? 0 : numArg(a[3], 2), step = 10 ** -dec, w = dec ? 0 : numArg(a[3], 0); let x = lists.get(key) ?? numArg(a[1], 0); do { v = x.toFixed(dec).padStart(w, '0'); x += step; } while (taken.has(v)); lists.set(key, x); return v; }
+  if (/^\$(random)?date$/.test(fn)) { let x = lists.get(key) ?? isoToDay(a[1], Date.UTC(2025, 0, 1)); do { v = dayToIso(x); x += DAY; } while (taken.has(v)); lists.set(key, x); return v; }
+  if (/^\$pick$/.test(fn)) { const o = k.trim().slice(5).split('|').map((x) => x.trim()).filter(Boolean); return o.length ? o[i % o.length] : ''; }   // a fixed choice cannot give more than it has
+  return null;
+}
+function spread(k, f, n, base) {
+  const key = `${base}|${f.as || ''}|${f.max ?? ''}|${k}`; let l = lists.get(key);
+  if (!l) { if (lists.size > 400 || listed > 1e6) { lists.clear(); listed = 0; } l = { v: [], has: new Set() }; lists.set(key, l); }
+  const at = f.every ? n % f.every : n;
+  while (l.v.length <= at) {
+    const i = l.v.length; let v = '';
+    for (let t = 0; t < 40; t++) { v = trimTo(String(dynamicBase(k, seeded(`${key}:${i}:${t}`), i)), f, seeded(`${key}:${i}`)); if (!l.has.has(v)) break; }
+    if (l.has.has(v)) { const b = beyond(k, l.has, i, key); if (b !== null) v = b; else { let j = i + 1, w; do { const end = (/^\$(random)?(code|phone|email)\b/i.test(k) ? '' : ' ') + j++; w = v.includes('@') ? v.replace('@', end.trim() + '@') : (f.max !== undefined ? v.slice(0, Math.max(0, f.max - end.length)) : v) + end; } while (l.has.has(w) && j < i + 1e5); v = w; } }
+    l.v.push(v); l.has.add(v); listed++;
+  }
+  return l.v[at];
+}
+const trimTo = (v, f, rnd) => { if (f.min !== undefined && v.length < f.min) { const abc = 'abcdefghijklmnopqrstuvwxyz0123456789'; while (v.length < f.min) v += abc[Math.floor(rnd() * abc.length)]; } return f.max !== undefined ? v.slice(0, f.max) : v; };
+/** Values of {{$turn a|b|c}}: the sample's own values, one record after the other. Characters that mean something in a placeholder are written as %XX. */
+export const turnValue = (v) => (v === null ? '%00' : String(v).replace(/[%{}|~"\\<>&\r\n\t]|^ | $|  /g, (c) => [...c].map((x) => '%' + x.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).join('')));
+/** {{$fn arg arg}} helpers. rnd is the random source: seeded for repeatable data, crypto otherwise. base names the route, for ~every. */
+export function dynamic(k, rnd = cryptoRand, n, base = '') {
   // Filters at the end of a token: ~min=N / ~max=N (length of the text) and ~null=N (N % of the calls give no value at all).
-  const f = {}; k = String(k).replace(/\s~(min|max|null)=(\d{1,5})/g, (_, a, n) => { f[a] = Number(n); return ''; });
+  const f = {}; k = String(k).replace(/\s~(min|max|null|every)=(\d{1,6})/g, (_, a, n) => { f[a] = Number(n); return ''; }).replace(/\s~as=(\w{1,12})/g, (_, a) => { f.as = a; return ''; });
   if (f.null && rnd() * 100 < f.null) return null;
+  if (/^\$turn(\s|$)/i.test(k)) { const l = k.slice(6).split('|'); const v = l[(n || 0) % l.length]; return v === '%00' ? null : v.replace(/%([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))); }
+  if (f.every !== undefined && n !== undefined) { if (/^\$seq\b/i.test(k)) return dynamicBase(k, rnd, f.every ? n % f.every : n); return spread(k, f, n, base); }
   let v = String(dynamicBase(k, rnd, n));
-  if (f.min !== undefined && v.length < f.min) { const abc = 'abcdefghijklmnopqrstuvwxyz0123456789'; while (v.length < f.min) v += abc[Math.floor(rnd() * abc.length)]; }
-  if (f.max !== undefined) v = v.slice(0, f.max);
+  v = trimTo(v, f, rnd);
   return v;
 }
 function dynamicBase(k, rnd, n) {
@@ -126,6 +154,8 @@ function dynamicBase(k, rnd, n) {
   switch (fn) {
     case 'guid': case 'uuid': { const b = Array.from({ length: 16 }, () => Math.floor(rnd() * 256)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = b.map((x) => x.toString(16).padStart(2, '0')).join(''); return String(args[0] || '').toLowerCase() === 'plain' ? h : `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; }
     case 'open': return '{{';   // {{$open}}: two braces that are part of the answer, not a placeholder
+    case 'seq': return String((n || 0) + 1).padStart(numArg(args[0], 0), '0');   // the record number
+    case 'code': return String(args[0] || 'AAA').replace(/[A9a]/g, (c) => (c === '9' ? String(Math.floor(rnd() * 10)) : String.fromCharCode((c === 'a' ? 97 : 65) + Math.floor(rnd() * 26))));   // {{$code AA9}}: letters and digits in the same places
     case 'timestamp': return String(Math.floor(Date.now() / 1000));
     case 'isotimestamp': return new Date().toISOString();
     case 'int': case 'integer': { const lo = numArg(args[0], 0), hi = numArg(args[1], 999); return String(lo + Math.floor(rnd() * (Math.max(hi, lo) - lo + 1))).padStart(numArg(args[2], 0), '0'); }

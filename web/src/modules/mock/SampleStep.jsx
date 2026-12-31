@@ -1,10 +1,29 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { analyse, build, previewValue, tokenFor, TYPES, fillTemplate } from './samplegen.js';
+import { analyse, build, previewValue, tokenFor, TYPES, fillRecords, unXml } from './samplegen.js';
+import { FieldName, Repeats, labelOf, find } from './fieldparts.jsx';
+import { rulesToJson, rulesFromJson } from './rulesjson.js';
 import { inferRules, suggest, schemaOf, RULE_TYPES } from './rules.js';
 import DateRule from './DateRule.jsx';
-import { NumBox } from '../../ui.jsx';
+import { Icon, NumBox, useToast } from '../../ui.jsx';
+import { copyWithToast } from '../../clip.js';
 
 const short = (s, n = 26) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+
+/** How often each field comes back in the sample: always the same, never, or in a fixed round. */
+export function repeatsOfSample(fields) {
+  const out = {};
+  for (const f of fields) { if (!f.id.startsWith('row:') || !f.rows || f.n < 2 || f.type === 'keep' || Object.keys(f.rows).length < f.n) continue; const v = f.rows.map(String), d = new Set(v).size; if (d === 1) out[f.id] = 1; else if (d === v.length) out[f.id] = 0; else if (v.every((x, i) => x === v[i % d]) && new Set(v.slice(0, d)).size === d) out[f.id] = d; }
+  return out;
+}
+const differ = (f) => { if (!f.rows || f.n < 2) return ''; const v = Object.values(f.rows), d = new Set(v.map(String)).size; return d === 1 ? 'same in all' : d === v.length ? 'all different' : `${d} different`; };
+/** The rules as text: read, copy, change, or paste the ones of another sample. */
+function JsonRules({ json, fields, onApply }) {
+  const toast = useToast(); const [txt, setTxt] = useState(json); const [err, setErr] = useState(''); const [note, setNote] = useState(''); useEffect(() => { setTxt(json); }, [json]);
+  const apply = () => { setErr(''); setNote(''); try { const r = rulesFromJson(txt, fields); onApply(r); setNote(`${r.used} field${r.used === 1 ? '' : 's'} set${r.unknown.length ? `. Not in this sample: ${r.unknown.slice(0, 5).join(', ')}${r.unknown.length > 5 ? ` and ${r.unknown.length - 5} more` : ''}` : ''}`); } catch (e) { setErr(e.message); } };
+  return <div className="typed-json"><textarea className="mono" value={txt} onChange={(e) => { setTxt(e.target.value); setNote(''); }} spellCheck={false} aria-label="Rules as JSON" data-testid="rules-json" />
+    <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}><button type="button" className="btn sm primary" disabled={txt === json} onClick={apply} data-testid="rules-json-apply">Apply changes</button><button type="button" className="btn sm" onClick={() => copyWithToast(txt, toast, 'Rules copied')}><Icon n="copy" s={12} />Copy</button>
+      {err ? <span className="err-text" role="alert">{err}</span> : <span className="muted" style={{ fontSize: 12 }} role="status">{note || 'Holds names and rules only, no values of your sample. You can paste it for a similar sample.'}</span>}</div></div>;
+}
 
 /** Typed preview: every field of the sample, what it becomes, and how many records the mock will serve. */
 export default function SampleStep({ text, onChange }) {
@@ -13,8 +32,9 @@ export default function SampleStep({ text, onChange }) {
   const [choices, setChoices] = useState({}); const [region] = useState(() => { try { return localStorage.getItem('dh.mockRegion') || 'mixed'; } catch { return 'mixed'; } }); const [li, setLi] = useState(null);   // names: chosen in Settings > Mock sharing > Fake data
   const [total, setTotal] = useState(250); const [size, setSize] = useState(100); const [same, setSame] = useState(true); const [nodata, setNodata] = useState(true); const [errors, setErrors] = useState(true);
   const [useRules, setUseRules] = useState(false); const [rules, setRules] = useState({}); const [dates, setDates] = useState({}); const [openDate, setOpenDate] = useState(null);
+  const [every, setEvery] = useState({}); const [q, setQ] = useState(''); const [mode, setMode] = useState('table'); const [allTo, setAllTo] = useState('');
   const listIndex = li ?? an.listIndex;
-  const res = useMemo(() => (an.error ? null : build(an, choices, { listIndex, region, rules: useRules ? rules : null, dates })), [an, choices, listIndex, region, useRules, rules, dates]);
+  const res = useMemo(() => (an.error ? null : build(an, choices, { listIndex, region, rules: useRules ? rules : null, dates, every })), [an, choices, listIndex, region, useRules, rules, dates, every]);
   const info = useMemo(() => (res ? inferRules(res.fields, res.list, an.kind) : []), [res]); // eslint-disable-line
   const infoById = useMemo(() => Object.fromEntries(info.map((r) => [r.id, r])), [info]);
   const ruleOf = (id) => ({ type: '', required: false, nullable: false, min: null, max: null, ...rules[id] });
@@ -22,9 +42,12 @@ export default function SampleStep({ text, onChange }) {
   const numOrNull = (v) => (v === '' || Number(v) < 0 ? null : Math.floor(Number(v)));
   const hasList = !!res?.list;
   useEffect(() => { if (res) onChange({ body: res.body, kind: an.kind, hasList, total, size, same, nodata, errors, stats: res.stats, warnings: res.warnings, schema: useRules ? schemaOf(info, rules, res.list, an.kind) : null }); else onChange(null); }, [res, total, size, same, nodata, errors, useRules, rules]); // eslint-disable-line
-  const sample = useMemo(() => { if (!res) return ''; try { return fillTemplate(res.body).split('\n').slice(0, 24).join('\n'); } catch { return ''; } }, [res]);
+  const sample = useMemo(() => { if (!res) return ''; try { return fillRecords(res.body, 3).split('\n').slice(0, 400).join('\n'); } catch { return ''; } }, [res]);
   if (an.error) return <div className="err-text" role="alert">{an.error}</div>;
-  return <div data-testid="typed-step">
+  const shown = find(res.fields, q); const json = mode === 'json' ? rulesToJson(res.fields, { list: res.list?.name, total, size, rules: useRules ? rules : {}, dates }) : '';
+  const setAll = (t) => { setAllTo(''); if (t === 'sample-repeats' || t === 'no-repeats') { const s = repeatsOfSample(shown); setEvery((e) => { const n = { ...e }; for (const f of shown) { delete n[f.id]; if (t === 'sample-repeats' && s[f.id] !== undefined) n[f.id] = s[f.id]; } return n; }); return; } setChoices((c) => { const n = { ...c }; for (const f of shown) { if (t === 'auto') delete n[f.id]; else n[f.id] = t; } return n; }); };
+  const fromJson = (r) => { setChoices((c) => ({ ...c, ...r.choices })); setEvery((e) => { const n = { ...e }; for (const id of Object.keys(r.choices)) delete n[id]; return { ...n, ...r.every }; }); setDates((d) => ({ ...d, ...r.dates })); if (Object.keys(r.rules).length) { setUseRules(true); setRules((x) => ({ ...x, ...r.rules })); } if (r.records) setTotal(r.records); if (r.perPage) setSize(r.perPage); };
+  return <div className="typed two" data-testid="typed-step"><div className="typed-main">
     <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
       <b data-testid="typed-stats">{res.stats.replaced} replaced · {res.stats.kept} kept</b>
       {res.warnings.map((w, i) => <span key={i} className="chip warn" role="alert">{w}</span>)}
@@ -55,30 +78,38 @@ export default function SampleStep({ text, onChange }) {
       </div>
       {useRules && <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>The rules are saved with the route, so you can check a real response against them later. In the fake data they set lengths and “sometimes empty” for names, e-mails, text and similar fields, and a changed data type changes what is generated. IDs with a prefix, dates and amounts keep their own format.</div>}
     </div>
-    <div style={{ maxHeight: useRules ? 330 : 250, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 8 }}>
+    <div className="row" style={{ gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
+      <span className="row typed-find"><Icon n="search" s={13} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Find in ${res.fields.length} fields`} aria-label="Find a field" data-testid="field-find" spellCheck={false} /></span>
+      <select value={allTo} onChange={(e) => setAll(e.target.value)} aria-label="Set all fields" data-testid="set-all" disabled={mode === 'json' || !shown.length} style={{ width: 190 }}><option value="">{q.trim() ? `Set these ${shown.length} to…` : 'Set all to…'}</option>
+        <optgroup label="Becomes"><option value="keep">Keep as is</option><option value="auto">Automatic (start again)</option></optgroup>{hasList && <optgroup label="Repeats"><option value="sample-repeats">Repeat as in the sample</option><option value="no-repeats">By chance</option></optgroup>}</select>
+      <span className="grow" />
+      <span className="seg" role="group" aria-label="Show the rules as"><button type="button" className={mode === 'table' ? 'on' : ''} aria-pressed={mode === 'table'} onClick={() => setMode('table')}>Table</button><button type="button" className={mode === 'json' ? 'on' : ''} aria-pressed={mode === 'json'} onClick={() => setMode('json')} data-testid="rules-as-json">JSON</button></span>
+    </div>
+    {mode === 'json' ? <JsonRules json={json} fields={res.fields} onApply={fromJson} /> : <div className="typed-fields" style={{ '--h': useRules ? '330px' : '270px' }}>
       <table className="tbl" style={{ width: '100%', fontSize: 12.5 }} data-testid="field-table">
-        <thead><tr><th style={{ textAlign: 'left' }}>Field</th><th style={{ textAlign: 'left' }}>Your sample</th><th style={{ textAlign: 'left' }}>Becomes</th><th />{useRules && <><th style={{ textAlign: 'left' }}>Data type</th><th style={{ textAlign: 'left' }}>In sample</th><th>Required</th><th title="The field may be null or empty. Generated data is then sometimes empty (about 1 in 5)">Null ok</th><th>Min</th><th>Max</th></>}</tr></thead>
-        <tbody>{res.fields.map((f, i, all) => <Fragment key={f.id}>
-          {(i === 0 || all[i - 1].group !== f.group) && all.some((x) => x.group !== f.group) && <tr key={'g' + f.group}><td colSpan={useRules ? 10 : 4} className="muted" style={{ fontSize: 11 }}>{f.group}</td></tr>}
+        <thead><tr><th style={{ textAlign: 'left' }}>Field</th><th style={{ textAlign: 'left' }}>Your sample</th><th style={{ textAlign: 'left' }}>Becomes</th><th />{hasList && <th style={{ textAlign: 'left' }} title="How often the same value comes back from record to record">Repeats</th>}{useRules && <><th style={{ textAlign: 'left' }}>Data type</th><th style={{ textAlign: 'left' }}>In sample</th><th>Required</th><th title="The field may be null or empty. Generated data is then sometimes empty (about 1 in 5)">Null ok</th><th>Min</th><th>Max</th></>}</tr></thead>
+        <tbody>{!shown.length && <tr><td colSpan={11} className="muted">No field has that name.</td></tr>}{shown.map((f, i, all) => <Fragment key={f.id}>
+          {(i === 0 || all[i - 1].group !== f.group) && all.some((x) => x.group !== f.group) && <tr key={'g' + f.group}><td colSpan={useRules ? 11 : 5} className="muted" style={{ fontSize: 11 }}>{f.group}</td></tr>}
           <tr key={f.id} data-field={f.key}>
-            <td className="mono">{short(f.key, 22)}</td><td className="muted">{short(f.values[0])}</td>
-            <td className="mono">{f.type === 'keep' ? <span className="muted">{short(f.values[0])}</span> : short(previewValue(tokenFor(f.c, true) || '', f.id + '1'), 34)}</td>
-            <td><select value={f.type} onChange={(e) => setChoices({ ...choices, [f.id]: e.target.value })} aria-label={'Type of ' + f.key} style={{ maxWidth: 140 }}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}{v === f.auto ? ' (auto)' : ''}</option>)}</select>{f.type === 'date' && <button type="button" className="btn sm ghost" data-testid={'date-open-' + f.key} aria-expanded={openDate === f.id} onClick={() => setOpenDate(openDate === f.id ? null : f.id)} title="Choose how the dates are picked">{dates[f.id] ? 'Date rule ✓' : 'Date rule'}</button>}</td>
+            <td><FieldName f={f} /></td><td className="muted"><span title={String(f.values[0] ?? '')}>{short(an.kind === 'xml' ? unXml(String(f.values[0] ?? '')) : f.values[0], 22)}</span>{hasList && differ(f) && <span className="differ">{differ(f)}</span>}</td>
+            <td className="mono">{f.type === 'keep' ? <span className="muted">{hasList && f.rows && new Set(Object.values(f.rows).map(String)).size > 1 ? 'the sample’s values in turn' : short(f.values[0])}</span> : short(previewValue(tokenFor(f.c, true) || '', f.id + '1'), 34)}</td>
+            <td><select value={f.type} onChange={(e) => setChoices({ ...choices, [f.id]: e.target.value })} aria-label={'Type of ' + labelOf(f)} style={{ maxWidth: 140 }}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}{v === f.auto ? ' (auto)' : ''}</option>)}</select>{f.type === 'date' && <button type="button" className="btn sm ghost" data-testid={'date-open-' + f.key} aria-expanded={openDate === f.id} onClick={() => setOpenDate(openDate === f.id ? null : f.id)} title="Choose how the dates are picked">{dates[f.id] ? 'Date rule ✓' : 'Date rule'}</button>}</td>
+            {hasList && <td><Repeats f={f} value={every[f.id]} onChange={(v) => setEvery((e) => { const n = { ...e }; if (v === undefined) delete n[f.id]; else n[f.id] = v; return n; })} disabled={!f.id.startsWith('row:') || f.type === 'keep' || !!dates[f.id]} why={f.type === 'keep' ? 'as in the sample' : dates[f.id] ? 'set by the date rule' : 'once per answer'} /></td>}
           
             {useRules && (() => { const r = ruleOf(f.id), n = infoById[f.id] || {}; return <>
-              <td><select value={r.type} onChange={(e) => setRule(f.id, { type: e.target.value })} aria-label={'Data type of ' + f.key} style={{ width: 146 }}>{RULE_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
+              <td><select value={r.type} onChange={(e) => setRule(f.id, { type: e.target.value })} aria-label={'Data type of ' + labelOf(f)} style={{ width: 146 }}>{RULE_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
               <td className="muted" style={{ whiteSpace: 'nowrap', fontSize: 11.5 }} title="In how many of the sample's records the field appeared">{n.seen}/{n.rows}{n.empties ? ` · empty ${n.empties}` : ''}</td>
-              <td style={{ textAlign: 'center' }}><input type="checkbox" checked={r.required} onChange={(e) => setRule(f.id, { required: e.target.checked })} aria-label={'Required: ' + f.key} /></td>
-              <td style={{ textAlign: 'center' }}><input type="checkbox" checked={r.nullable} onChange={(e) => setRule(f.id, { nullable: e.target.checked })} aria-label={'Null ok: ' + f.key} /></td>
-              <td><input type="number" min="0" placeholder="none" value={r.min ?? ''} onChange={(e) => setRule(f.id, { min: numOrNull(e.target.value) })} style={{ width: 62 }} aria-label={'Minimum length of ' + f.key} /></td>
-              <td><input type="number" min="0" placeholder="none" value={r.max ?? ''} onChange={(e) => setRule(f.id, { max: numOrNull(e.target.value) })} style={{ width: 62 }} aria-label={'Maximum length of ' + f.key} /></td></>; })()}
+              <td style={{ textAlign: 'center' }}><input type="checkbox" checked={r.required} onChange={(e) => setRule(f.id, { required: e.target.checked })} aria-label={'Required: ' + labelOf(f)} /></td>
+              <td style={{ textAlign: 'center' }}><input type="checkbox" checked={r.nullable} onChange={(e) => setRule(f.id, { nullable: e.target.checked })} aria-label={'Null ok: ' + labelOf(f)} /></td>
+              <td><input type="number" min="0" placeholder="none" value={r.min ?? ''} onChange={(e) => setRule(f.id, { min: numOrNull(e.target.value) })} style={{ width: 62 }} aria-label={'Minimum length of ' + labelOf(f)} /></td>
+              <td><input type="number" min="0" placeholder="none" value={r.max ?? ''} onChange={(e) => setRule(f.id, { max: numOrNull(e.target.value) })} style={{ width: 62 }} aria-label={'Maximum length of ' + labelOf(f)} /></td></>; })()}
           </tr>
-        </Fragment>)}</tbody></table></div>
+        </Fragment>)}</tbody></table></div>}
     {(() => { const f = res.fields.find((x) => x.id === openDate && x.type === 'date'); if (!f) return null; return <div style={{ marginTop: 8 }}>
-      <div className="muted" style={{ fontSize: 12 }}>Dates of <b className="mono">{f.key}</b></div>
+      <div className="muted" style={{ fontSize: 12 }}>Dates of <b>{labelOf(f)}</b></div>
       <DateRule values={f.values.map((v) => String(v).slice(0, 10)).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v))} from={dates[f.id]?.from || f.c.from || '2025-01-01'} to={dates[f.id]?.to || f.c.to || '2025-12-31'} st={dates[f.id]} onChange={(st) => setDates((d) => ({ ...d, [f.id]: st }))} total={hasList ? total : 0} hasList={hasList} /></div>; })()}
-    <div className="row" style={{ fontSize: 11.5, margin: '6px 0 2px', gap: 8 }}><span className="muted">What one call returns (first lines, already formatted)</span><span className="grow" />
-      <button type="button" className="btn sm" data-testid="sample-taller" onClick={() => setTall((t) => !t)}>{tall ? 'Smaller' : 'Show more'}</button></div>
-    <pre className="mono" style={{ maxHeight: tall ? 420 : 130, overflow: 'auto', margin: 0, fontSize: 11.5 }} data-testid="typed-sample">{sample}</pre>
+    </div><div className="typed-side"><div className="row" style={{ fontSize: 11.5, margin: '6px 0 2px', gap: 8 }}><span className="muted">What one call returns (the first {hasList ? 'records' : 'lines'})</span><span className="grow" />
+      <button type="button" className="icon-btn" data-testid="sample-taller" aria-expanded={tall} aria-label={tall ? 'Show less of the answer' : 'Show more of the answer'} title={tall ? 'Show less' : 'Show more'} onClick={() => setTall((t) => !t)}><Icon n={tall ? 'shrink' : 'expand'} s={14} /></button></div>
+    <pre className={'mono typed-out' + (tall ? ' tall' : '')} tabIndex={0} aria-label="What one call returns" data-testid="typed-sample">{sample}</pre></div>
   </div>;
 }
