@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Icon, useContextMenu } from '../../ui.jsx';
+import { TabTools } from '../../panels.jsx';
 import { closeTab, dropTab } from './tabs.js';
 
 /** The routes that are open, above the editor. A click switches, the middle button or × closes, dragging reorders. */
 export default function MockTabs({ tabs, setTabs, mocks, sel, rsel, saveState, onOpen, onNone }) {
   const [ctx, menuEl] = useContextMenu(); const box = useRef(null); const drag = useRef(null); const [at, setAt] = useState(null);
-  useEffect(() => { box.current?.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [sel, rsel, tabs.length]);
   if (!tabs.length) return null;
   const several = new Set(tabs.map((t) => t.m)).size > 1;
   const close = (list) => { // list = the tabs to close
@@ -36,5 +36,5 @@ export default function MockTabs({ tabs, setTabs, mocks, sel, rsel, saveState, o
           </div>);
       })}
       {menuEl}
-    </div></div>);
+    </div><TabTools strip={box} tabs={tabs.map((t) => { const m = mocks.find((x) => x.id === t.m), r = m?.routes?.find((x) => x.id === t.r); return r && { label: `${r.soapOperation || r.soapAction ? 'SOAP' : r.method}  ${r.name || r.soapOperation || r.path}${several ? '  · ' + m.name : ''}`, on: t.m === sel && t.r === rsel, run: () => onOpen(t.m, t.r) }; }).filter(Boolean)} /></div>);
 }

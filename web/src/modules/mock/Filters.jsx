@@ -45,14 +45,14 @@ export default function Filters({ route, mock, onChange, onClose }) {
   const names = [...new Set([...Object.keys(seen), ...inTemplates])]; const offer = names.filter((n) => !have.has(n));
   return <Modal title="Request filters" onClose={onClose} wide expandable footer={<button className="btn" onClick={onClose}>Close</button>}>
     <div data-testid="filters-box" style={{ display: "flex", flexDirection: "column", gap: 12, flex: "0 0 auto" }}>
-      <p className="muted" style={{ margin: 0 }}>Make the answer follow the request. Each filter reads one query parameter (the part after <code>?</code> in the address) and does something with it. A parameter with nothing set is ignored.</p>
+      <p className="muted" style={{ margin: 0 }}>Each filter reads one query parameter and applies it to the answer.</p>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <button className="btn sm" data-testid="filters-add" onClick={() => set([...rows, { id: uid(), kind: 'param', param: '', only: [], required: false, otherwise: '', echo: [] }])}>+ Add filter</button>
         <button className="btn sm" data-testid="filters-add-range" title="Dates in the answer fall between a start and an end parameter" onClick={() => set([...rows, { id: uid(), kind: 'range', start: '', end: '', fields: [] }])}>+ Add date range</button>
       </div>
       <div className="rqf-seen" data-testid="filters-seen">
-        {offer.length ? <><span className="muted">Parameters your client sent or the body reads. Click one to add it:</span>{offer.map((n) => <button key={n} type="button" className="chip" data-testid="filters-seen-chip" onClick={() => addNamed(n)} title={seen[n] !== undefined ? 'last value: ' + seen[n] : 'read by the body as {{query.' + n + '}}'} style={{ cursor: 'pointer' }}>+ <span className="mono">{n}</span></button>)}</>
-          : loaded && !names.length ? <span className="muted">Parameter names appear here once this route has been called with a query string (for example <code>?company=A1</code>), or when the body reads <code>{'{{query.name}}'}</code>. You can also type a name.</span> : null}
+        {offer.length ? <><span className="muted">Seen so far:</span>{offer.map((n) => <button key={n} type="button" className="chip" data-testid="filters-seen-chip" onClick={() => addNamed(n)} title={seen[n] !== undefined ? 'last value: ' + seen[n] : 'read by the body as {{query.' + n + '}}'} style={{ cursor: 'pointer' }}>+ <span className="mono">{n}</span></button>)}</>
+          : loaded && !names.length ? <span className="muted">Names appear here after a call with a query string. You can also type one.</span> : null}
       </div>
       <datalist id="fl-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
       <datalist id="fl-fields">{fields.map((n) => <option key={n} value={n} />)}</datalist>
@@ -60,7 +60,7 @@ export default function Filters({ route, mock, onChange, onClose }) {
       {rows.map((r) => <div key={r.id} className="rqf-row" data-testid="filter-row">
         {r.kind === 'range' ? <>
           <div className="rqf-head"><b className="grow">Date range</b><button className="icon-btn" aria-label="Remove this filter" data-testid="filter-remove" onClick={() => set(rows.filter((x) => x.id !== r.id))}>✕</button></div>
-          <div className="muted" style={{ fontSize: 12.5 }} title="Accepts a date or a timestamp, with milliseconds or microseconds and a time zone. A date alone as the end means the whole day. The dates are written in the time zone of the request and in the shape of your sample.">Dates in the answer fall between the start and the end parameter.</div>
+          
           <div className="rqf-grid">
             <label>Start parameter</label><input className="mono" list="fl-names" onFocus={pick} value={r.start} onChange={(e) => upd(r.id, { start: e.target.value })} aria-label="Start parameter" data-testid="range-start" placeholder="e.g. from_date" />
             <label>End parameter</label><input className="mono" list="fl-names" onFocus={pick} value={r.end} onChange={(e) => upd(r.id, { end: e.target.value })} aria-label="End parameter" data-testid="range-end" placeholder="e.g. to_date" />

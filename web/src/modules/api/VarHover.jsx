@@ -71,7 +71,7 @@ function Pop({ pop, lookup, save, hasEnv, envName, envList, activeEnvId, popRef,
     <div className="var-pop" ref={popRef} style={{ left, ...(flip ? { bottom: innerHeight - pop.rect.top + 6 } : { top: below }) }} role="dialog" aria-label={`Variable ${name}`} onMouseEnter={onEnter} onMouseLeave={onLeave}>
       <div className="row" style={{ gap: 8 }}><code className="mono grow ellipsis" title={name}>{'{{' + name + '}}'}</code>
         <span className={'chip ' + (dyn ? 's3' : info.scope ? 'ok' : 's4')}>{dyn ? 'dynamic' : info.scope ? info.label : 'not defined'}</span></div>
-      {dyn ? <p className="muted" style={{ margin: '8px 0 0' }}>A built-in value generated fresh each time the request is sent.</p> : <>
+      {dyn ? <p className="muted" style={{ margin: '8px 0 0' }}>New value on every send</p> : <>
         <label className="muted" style={{ fontSize: 11.5, display: 'block', margin: '8px 0 3px' }}>{info.scope ? 'Current value' : 'Set a value'}</label>
         <div className="row" style={{ gap: 4 }}>
           <input className="grow mono" type={info.secret && !show ? 'password' : 'text'} value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && changed) go(); }} spellCheck={false} aria-label={`Value of ${name}`} />

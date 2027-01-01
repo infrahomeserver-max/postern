@@ -58,6 +58,6 @@ export default function Usage({ dlg }) {
       <label className="set-toggle" style={{ margin: 0 }}><input type="checkbox" checked={d.keep} onChange={(e) => keep(e.target.checked)} /><span><b>Keep usage data</b> <span className="muted">counts and sizes only, never bodies or headers, kept 90 days</span></span></label>
       <button className="btn" onClick={clear}>Clear usage</button>
     </div>
-    <p className="muted" style={{ fontSize: 12 }}>Totals cover this Postern only. Sizes are the body bytes Postern sent and received, not exact network traffic.</p>
+    <p className="muted" style={{ fontSize: 12 }}>Body bytes only, for this Postern.</p>
   </>;
 }

@@ -62,9 +62,9 @@ export function ImportModal({ onClose, onApply }) {
         style={{ border: `2px dashed ${drag ? 'var(--accent)' : 'var(--line)'}`, borderRadius: 10, padding: 22, textAlign: 'center', marginBottom: 12 }}>
         <Icon n="upload" s={24} c="var(--muted)" />
         <div style={{ margin: '8px 0' }}>Drop files here, or <button className="btn sm" onClick={async () => { const f = await pickFile('.json,.txt,.wsdl,.xml'); if (f) files([f]); }}>choose a file</button></div>
-        <div className="muted">WSDL (SOAP) · Collection & environment files (v2.x) · OpenAPI 3 / Swagger JSON · Postern backups</div>
+        <div className="muted">Collection and environment files (v2.x) · SOAP test projects (XML) · WSDL · OpenAPI 3 / Swagger JSON · Postern backups</div>
       </div>
-      <div className="muted" style={{ marginBottom: 6 }}>…or a URL (WSDL, e.g. <code>https://host/service?wsdl</code>, or an OpenAPI JSON)</div>
+      <div className="muted" style={{ marginBottom: 6 }}>…or a URL (WSDL or OpenAPI)</div>
       <form className="row" style={{ marginBottom: 12 }} onSubmit={(e) => { e.preventDefault(); if (url.trim()) fromUrl(); }}>
         <input className="grow" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/service?wsdl" aria-label="Import URL" spellCheck={false} /><button className="btn" disabled={!url.trim() || busy}>Import from URL</button></form>
       <div className="muted" style={{ marginBottom: 6 }}>…or paste a cURL command / JSON / WSDL XML</div>
@@ -79,7 +79,7 @@ export function CodeModal({ prepared, onClose }) {
   const [lang, setLang] = useState('curl'); const [code, setCode] = useState(''); const toast = useToast();
   useEffect(() => { import('./convert.js').then(m => setCode(m.codegen(lang, prepared))); }, [lang, prepared]);
   return (
-    <Modal wide title="Generate code" onClose={onClose} footer={<button className="btn" onClick={() => copyWithToast(code, toast)}><Icon n="copy" s={13} />Copy</button>}>
+    <Modal wide title="Generate code" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={() => copyWithToast(code, toast)}><Icon n="copy" s={13} />Copy</button></>}>
       <Tabs value={lang} onChange={setLang} tabs={[{ id: 'curl', label: 'cURL' }, { id: 'fetch', label: 'JavaScript (fetch)' }, { id: 'python', label: 'Python (requests)' }]} />
       <pre className="code" style={{ background: 'var(--input)', borderRadius: 8, marginTop: 10, maxHeight: 360 }}>{code}</pre>
     </Modal>
@@ -123,7 +123,7 @@ export function RunnerModal({ collection, env, globals, onClose, onEnvChanged })
   const failedReq = rows.filter(r => r.error || r.tests.some(t => !t.pass)).length;
   return (
     <Modal wide title={`Run “${collection.name}”`} onClose={() => { stop.current = true; onClose(); }}
-      footer={<>{rows.length > 0 && <button className="btn" onClick={() => download(`${collection.name}-run.json`, JSON.stringify(rows, null, 2))}><Icon n="download" s={13} />Export results</button>}
+      footer={<>{rows.length > 0 && <button className="btn" onClick={() => download(`${collection.name}-run.json`, JSON.stringify(rows, null, 2))}><Icon n="download" s={13} />Export results</button>}<span className="grow" /><button className="btn" onClick={() => { stop.current = true; onClose(); }}>Close</button>
         {state === 'running' ? <button className="btn danger" onClick={() => { stop.current = true; }}>Stop</button> : <button className="btn primary" onClick={start}><Icon n="play" s={12} />{state === 'done' ? 'Run again' : 'Run'}</button>}</>}>
       <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
         <span className="chip">{list.length} requests</span><span className="chip">Env: {env?.name || 'none'}</span>

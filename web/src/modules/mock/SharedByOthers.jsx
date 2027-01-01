@@ -19,10 +19,10 @@ export default function SharedByOthers({ active, q, toast, onAll }) {
   const inRequests = (m) => { setPendingReq({ name: m.name, method: 'GET', url: 'mock://' + m.path, headers: m.requireKey ? [{ key: 'X-Mock-Key', value: '', enabled: true }] : [] }); dispatchEvent(new CustomEvent('postern:goto', { detail: 'api' })); };
   return (
     <div className="mt-others" data-testid="shared-others">
-      <div className="tree-item mt-folder" onClick={flip}><button type="button" className="tree-arrow" aria-label={open ? 'Fold shared by others' : 'Open shared by others'} aria-expanded={open}>{open ? '▾' : '▸'}</button><Icon n="globe" s={14} c="var(--accent2)" /><b className="grow ellipsis">Shared by others</b><span className="muted" style={{ fontSize: 10.5 }}>{list.length}</span></div>
+      <div className="tree-item mt-folder" onClick={flip}><button type="button" className="tree-arrow" aria-label={open ? 'Fold shared by others' : 'Open shared by others'} aria-expanded={open}><Icon n={open ? 'chevd' : 'chev'} s={12} /></button><Icon n="globe" s={14} c="var(--accent2)" /><b className="grow ellipsis">Shared by others</b><span className="muted num">{list.length}</span></div>
       {open && <div className="mt-children">
         {list.map((m) => <div key={m.on + '|' + m.url} className="tree-item mt-other" tabIndex={0} data-testid="shared-row" title={`${m.name}\n${m.url}\nShared by ${m.owner} on ${m.on}${m.requireKey ? '\nNeeds a key: ask ' + m.owner : ''}`}>
-          <Icon n={m.requireKey ? 'lock' : 'server'} s={13} c="var(--muted)" /><span className="ellipsis" style={{ minWidth: 0 }}>{m.name}</span><span className="muted ellipsis grow" style={{ fontSize: 10.5, minWidth: 0 }}>{m.owner}</span>
+          <Icon n={m.requireKey ? 'lock' : 'braces'} s={13} c="var(--muted)" /><span className="ellipsis" style={{ minWidth: 0 }}>{m.name}</span><span className="muted ellipsis grow" style={{ fontSize: 10.5, minWidth: 0 }}>{m.owner}</span>
           <span className="row-tools">
             <button type="button" className="icon-btn" data-testid="shared-copy" title="Copy the address" aria-label={'Copy the address of ' + m.name} onClick={() => copyWithToast(m.url, toast, 'Address copied')}><Icon n="copy" s={13} /></button>
             <button type="button" className="icon-btn" data-testid="shared-mock" title="Copy the mock:// address, for a Postern request" aria-label={'Copy the mock:// address of ' + m.name} onClick={() => copyWithToast('mock://' + m.path, toast, 'mock:// address copied')}><Icon n="link" s={13} /></button>

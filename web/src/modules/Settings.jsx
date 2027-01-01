@@ -1,5 +1,5 @@
 import { CookieJar } from './api/Cookies.jsx';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { api, pickFile, useDocs } from '../api.js';
 import { Icon, useToast, PasswordInput, NumBox } from '../ui.jsx';
 import { useDialogs } from '../dialogs.jsx';
@@ -12,6 +12,8 @@ import { useUi, UI_DEFAULTS } from '../prefs.js';
 import PublicServer from './PublicServer.jsx';
 import { REGIONS } from './mock/regions.js';
 import Usage from './Usage.jsx';
+import { findSettings } from './settingsIndex.js';
+import { LOG_SIZES, RATES, useMockPrefs, saveMockPrefs } from './mock/mockprefs.js';
 import { useUpdateState, UpdateProgress, UpdateCard, toneOn, chime } from '../update.jsx';
 
 const Card = ({ icon, title, children }) => (
@@ -46,7 +48,7 @@ function FileTypes() {
   const rows = Object.entries(prefs.assoc).sort(([a], [b]) => a.localeCompare(b));
   return (
     <div className="col" style={{ gap: 10 }}>
-      <p className="muted" style={{ margin: 0 }}>What double-clicking a file in Transfer does: copy it to the other pane (or download it when only one pane is open), edit it, preview it, or ask. Set a default, then override per file type. Right-click → Open with still lets you choose once.</p>
+      <p className="muted" style={{ margin: 0 }}>What double-clicking a file in Transfer does.</p>
       <label className="row" style={{ gap: 8 }}><span style={{ width: 120 }}>Default for all files</span><select value={prefs.default} onChange={(e) => setDefault(e.target.value)} aria-label="Default file action">{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       {rows.map(([x, a]) => <div key={x} className="row" style={{ gap: 8 }}><code className="mono" style={{ width: 120 }}>.{x}</code>
         <select value={a} onChange={(e) => setAssoc(x, e.target.value)} aria-label={'Action for .' + x}>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
@@ -78,7 +80,15 @@ function FakeData() {
   const [v, setV] = useState(() => { try { return localStorage.getItem('dh.mockRegion') || 'mixed'; } catch { return 'mixed'; } });
   return <div className="form"><label htmlFor="fd-region">Language of fake names</label>
     <select id="fd-region" value={v} onChange={(e) => { setV(e.target.value); try { localStorage.setItem('dh.mockRegion', e.target.value); } catch { /* private mode */ } }}>{REGIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-    <span /><span className="muted">Names, e-mails, cities and phone numbers in a mock made from a sample response come from this language or region. It applies to the next mock you create from a sample.</span></div>;
+    <span /><span className="muted">For the next mock you create from a sample.</span></div>;
+}
+function MockDefaults() {
+  const p = useMockPrefs(); const toast = useToast(); const save = (x) => saveMockPrefs(x).catch((e) => toast(e.message, 'error'));
+  return <div className="form"><label htmlFor="mk-log">Request log length</label><div className="row" style={{ gap: 8 }}><select id="mk-log" data-testid="mk-log" value={p.logMax} onChange={(e) => save({ logMax: Number(e.target.value) })} style={{ width: 170 }}>{LOG_SIZES.map((n) => <option key={n} value={n}>Last {n.toLocaleString()} calls{n === 100 ? ' (default)' : ''}</option>)}</select><span className="muted">For each mock. Kept while Postern is open.</span></div>
+    <label htmlFor="mk-rate">Calls per second</label><div className="row" style={{ gap: 8 }}><select id="mk-rate" data-testid="mk-rate" value={p.rate} onChange={(e) => save({ rate: Number(e.target.value) })} style={{ width: 170 }}>{RATES.map((n) => <option key={n} value={n}>{n ? `At most ${n.toLocaleString()}${n === 200 ? ' (default)' : ''}` : 'No limit'}</option>)}</select><span className="muted">For each mock. From the internet always 200.</span></div>
+    <label htmlFor="mk-total">Total records in a new mock</label><div className="row" style={{ gap: 8 }}><NumBox id="mk-total" min={1} max={100000} empty={250} value={p.total ?? 250} onChange={(total) => save({ total })} style={{ width: 110 }} /></div>
+    <label htmlFor="mk-size">Records per page in a new mock</label><div className="row" style={{ gap: 8 }}><NumBox id="mk-size" min={1} max={10000} empty={100} value={p.size ?? 100} onChange={(size) => save({ size })} style={{ width: 110 }} /></div>
+    <span /><span className="muted">For new mocks. Existing ones stay as they are.</span></div>;
 }
 function Network() {
   const docs = useDocs('settings');
@@ -86,6 +96,7 @@ function Network() {
   const [n, setN] = useState(null);
   const [sub, setSub] = useState(() => { try { return localStorage.getItem('dh.netTab') || 'requests'; } catch { return 'requests'; } });
   const pickSub = (t) => { setSub(t); try { localStorage.setItem('dh.netTab', t); } catch { /* ignore */ } };
+  useEffect(() => { const h = (e) => pickSub(e.detail); addEventListener('postern:net-tab', h); return () => removeEventListener('postern:net-tab', h); }, []);
   useEffect(() => { if (docs.items && !n) setN({ ...NET_DEFAULTS, ...(saved || {}), id: 'network' }); }, [docs.items]); // eslint-disable-line
   useEffect(() => { if (n && saved && (saved.keepCookies === true) !== n.keepCookies) setN((p) => ({ ...p, keepCookies: saved.keepCookies === true })); }, [saved?.keepCookies]); // eslint-disable-line -- it can also be switched on a response
   const [jar, setJar] = useState(false);
@@ -131,7 +142,7 @@ function Network() {
       <label htmlFor="net-sftpConcurrency">Parallel transfer requests</label>{Num('sftpConcurrency', 1, 128)}
       <label htmlFor="net-sftpChunkKB">Transfer chunk size (KB)</label>{Num('sftpChunkKB', 16, 1024)}
     </div><div className="form" {...only('server')}><LocalServer /></div>
-    <p className="muted" style={{ marginTop: 18 }}>Changes apply to the next request or connection. Proxy passwords and keys are stored encrypted on the server and never shown again. Certificates apply to all hosts.</p>
+    <p className="muted" style={{ marginTop: 18 }}>Applies to the next request or connection. Secrets are stored encrypted.</p>
     </div></div>
   );
 }
@@ -142,6 +153,8 @@ const SECTIONS = ['Look and feel', ['appearance', 'sun', 'Appearance'], ['interf
   'Data', ['usage', 'pulse', 'Usage'], ['backup', 'save', 'Backup & restore'],
   'Account', ['account', 'lock', 'Account & security'],
   'Help', ['shortcuts', 'code', 'Shortcuts'], ['about', 'box', 'About & updates']];
+
+const PAGES = Object.fromEntries(SECTIONS.filter((x) => typeof x !== 'string').map((x) => [x[0], x[2]]));
 
 const Toggle = ({ label, hint, checked, onChange }) => (
   <label className="set-toggle"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /><span><b>{label}</b>{hint && <span className="muted"> {hint}</span>}</span></label>
@@ -165,7 +178,7 @@ function WindowBar() {
   const shell = window.posternShell; const [st, setSt] = useState(null);
   useEffect(() => { shell?.getShellPrefs?.().then(setSt).catch(() => {}); }, []); // eslint-disable-line
   if (!st?.canOwnBar) return null;
-  return <><label>Window bar</label><div><Seg label="Window bar" value={st.ownBar ? 'own' : 'system'} onChange={(v) => shell.setShellPrefs({ systemBar: v === 'system' })} options={[['own', 'Postern’s colours'], ['system', 'System']]} /><div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Choose System if the window buttons are missing or in the wrong place. Needs a restart.</div></div></>;
+  return <><label>Window bar</label><div><Seg label="Window bar" value={st.ownBar ? 'own' : 'system'} onChange={(v) => shell.setShellPrefs({ systemBar: v === 'system' })} options={[['own', 'Postern’s colours'], ['system', 'System']]} /><div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Needs a restart.</div></div></>;
 }
 function RequestPrefs() {
   const [u, set] = useUi(); const hist = useDocs('history'); const toast = useToast();
@@ -182,13 +195,13 @@ function RequestPrefs() {
       <div className="col" style={{ gap: 4 }}><div className="row" style={{ gap: 8 }}><label htmlFor="viewer-limit"><b>Response viewer limit</b></label>
         <select id="viewer-limit" value={u.viewerKB} onChange={(e) => set({ viewerKB: Number(e.target.value) })} data-testid="viewer-limit" style={{ flex: 'none', width: 170 }}>
           <option value={512}>512 KB (default)</option><option value={5120}>5 MB</option><option value={51200}>50 MB</option><option value={0}>No limit</option></select></div>
-        <span className="muted">How much of a response the screen shows at once. Nothing is lost: Show all loads the rest. Very large responses can slow the app.</span></div>
+        <span className="muted">Show all loads the rest. Very large responses can slow the app.</span></div>
       <Toggle label="Keep request history" hint="(every sent request is listed under History)" checked={u.keepHistory} onChange={(keepHistory) => set({ keepHistory })} />
       <div className="row" style={{ gap: 8 }}><button className="btn sm" disabled={!hist.items?.length} onClick={async () => { await hist.clear(); toast('History cleared', 'success'); }}>Clear history{hist.items?.length ? ` (${hist.items.length})` : ''}</button>
-        <span className="muted">Timeouts, redirects, proxy and certificates are under Network.</span></div>
+        </div>
     </div>);
 }
-const SHORTCUTS = [['Ctrl/⌘ + Enter', 'Send the request'], ['Ctrl/⌘ + S', 'Save the request to a collection'], ['Ctrl/⌘ + T', 'New request tab'], ['Middle-click a tab', 'Close the tab'], ['Drag a tab', 'Reorder tabs'], ['Ctrl/⌘ + F', 'Find in the response (uses the selected text)'], ['Ctrl/⌘ + A', 'Select the whole response'], ['Middle-click a route tab (Mocks)', 'Close the tab'], ['Esc', 'Close a menu or dialog'], ['Double-click a file (SFTP)', 'Run its default action (see File types)'], ['Right-click', 'Context menu on collections, requests and files']];
+const SHORTCUTS = [['Ctrl/⌘ + Enter', 'Send the request'], ['Ctrl/⌘ + S', 'Save the request to a collection'], ['Ctrl/⌘ + T', 'New request tab'], ['Middle-click a tab', 'Close the tab'], ['Drag a tab', 'Reorder tabs'], ['Ctrl/⌘ + F', 'Find in the response, a body or a script (uses the selected text)'], ['Ctrl/⌘ + A', 'Select the whole response'], ['Middle-click a route tab (Mocks)', 'Close the tab'], ['Esc', 'Close a menu or dialog'], ['Double-click a file (SFTP)', 'Run its default action (see File types)'], ['Right-click', 'Context menu on collections, requests and files']];
 const Shortcuts = () => (<table className="kv" style={{ maxWidth: 560 }}><tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td style={{ width: 230 }}><code className="mono">{k}</code></td><td>{d}</td></tr>)}</tbody></table>);
 const REPO_URL = 'https://github.com/infrahomeserver-max/postern/releases/latest/download';
 export const INSTALL_CMDS = {
@@ -249,7 +262,11 @@ export default function Settings({ user }) {
   const [tab, setTabRaw] = useState(() => { try { return fix(localStorage.getItem('dh.settingsTab')); } catch { return 'about'; } });
   const setTab = (t) => setTabRaw(fix(t));
   const pickTab = (t) => { setTab(t); try { localStorage.setItem('dh.settingsTab', t); } catch { /* ignore */ } };
-  const toast = useToast(); const dlg = useDialogs();
+  const toast = useToast(); const dlg = useDialogs(); const body = useRef(); const [find, setFind] = useState(''); const hits = findSettings(find, PAGES, !!window.posternShell);
+  /** Opens the page of a setting, scrolls to it and marks it for a moment. Some pages load first, so it looks a few times. */
+  const goTo = (h) => { pickTab(h.page); if (h.sub) { try { localStorage.setItem('dh.netTab', h.sub); } catch { /* private mode */ } } let n = 0;
+    const look = () => { if (h.sub) dispatchEvent(new CustomEvent('postern:net-tab', { detail: h.sub })); const el = [...(body.current?.querySelectorAll('label, h3, h4, b, button, strong') || [])].find((e) => e.offsetParent && e.textContent.trim().startsWith(h.name));
+      if (!el) { if (++n < 15) setTimeout(look, 100); return; } el.scrollIntoView({ block: 'center' }); el.classList.add('set-found'); setTimeout(() => el.classList.remove('set-found'), 2500); }; setTimeout(look, 50); };
   useEffect(() => { const h = (e) => setTab(e.detail); addEventListener('postern:settings-tab', h); return () => removeEventListener('postern:settings-tab', h); }, []);
   const [pw, setPw] = useState({ current: '', next: '' }); const [busy, setBusy] = useState(false);
 
@@ -261,9 +278,11 @@ export default function Settings({ user }) {
   return (
     <div className="set-wrap">
       <nav className="set-nav" aria-label="Settings sections">
-        {SECTIONS.map((x) => typeof x === 'string' ? <div key={x} className="set-group">{x}</div> : <button key={x[0]} data-tour={'set-' + x[0]} className={'set-item' + (tab === x[0] ? ' active' : '')} aria-current={tab === x[0] ? 'page' : undefined} onClick={() => pickTab(x[0])}><Icon n={x[1]} s={16} />{x[2]}</button>)}
+        <input type="search" className="set-find" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setFind(''); if (e.key === 'Enter' && hits[0]) goTo(hits[0]); }} placeholder="Find a setting" aria-label="Find a setting" spellCheck={false} />
+        {find.trim() ? <div role="group" aria-label="Settings found" className="col" style={{ gap: 2 }}>{hits.map((h) => <button key={h.page + h.name} type="button" className="set-item set-hit" data-testid="set-hit" onClick={() => goTo(h)}><span>{h.name}<span className="muted">{PAGES[h.page]}</span></span></button>)}<span className="muted" role="status" style={{ padding: '8px 10px', fontSize: 12 }}>{hits.length ? '' : 'No setting has these words.'}</span></div>
+          : SECTIONS.map((x) => typeof x === 'string' ? <div key={x} className="set-group">{x}</div> : <button key={x[0]} data-tour={'set-' + x[0]} className={'set-item' + (tab === x[0] ? ' active' : '')} aria-current={tab === x[0] ? 'page' : undefined} onClick={() => pickTab(x[0])}><Icon n={x[1]} s={16} />{x[2]}</button>)}
       </nav>
-      <div className="set-body">
+      <div className="set-body" ref={body}>
       <div style={{ maxWidth: 1240 }}>
         {tab === 'appearance' && (<>
         <Card icon="sun" title="Appearance"><Appearance /></Card>
@@ -273,7 +292,7 @@ export default function Settings({ user }) {
         {tab === 'network' && (<>
         <Card icon="globe" title="Network"><Network /></Card>
         </>)}
-        {tab === 'sharing' && <><PublicServer /><Card icon="mock" title="Fake data"><FakeData /></Card></>}
+        {tab === 'sharing' && <><PublicServer /><Card icon="mock" title="Mocks"><MockDefaults /></Card><Card icon="mock" title="Fake data"><FakeData /></Card></>}
         {tab === 'usage' && (<Card icon="pulse" title="Usage"><Usage dlg={dlg} /></Card>)}
         {tab === 'files' && (<>
         <Card icon="filter" title="Speed limit and name filter"><TransferSettings dlg={dlg} toast={toast} /></Card>
@@ -284,8 +303,8 @@ export default function Settings({ user }) {
         <Card icon="link" title="Use with other tools">
           <p className="muted" style={{ marginTop: 0 }}>The backup is Postern's own format, for moving everything between Postern installs. For other tools use standard files:</p>
           <ul className="muted" style={{ margin: '0 0 0 18px', padding: 0, lineHeight: 1.7 }}>
-            <li><b>Requests and environments:</b> in Requests, a collection's menu → Export writes a standard collection file, and an environment has Export too. Other API tools can import them. Postern imports collection, environment, OpenAPI/Swagger, WSDL and cURL files.</li>
-            <li><b>Transfer sites:</b> Postern's format only (no passwords).</li>
+            <li><b>Requests and environments:</b> in Requests, a collection's menu → Export writes a collection file, OpenAPI 3 or a SOAP test project, and an environment has Export too. Postern imports collection, environment, SOAP test project, OpenAPI/Swagger, WSDL and cURL files.</li>
+            <li><b>Transfer sites:</b> ⇅ above the site list, for Postern or as XML for other transfer tools. Never with passwords.</li>
             <li><b>Mocks:</b> Postern's format only; other tools cannot read them.</li>
           </ul>
         </Card>

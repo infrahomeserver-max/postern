@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef } from 'react';
 import { Icon, Tabs, Spinner, useToast } from '../../ui.jsx';
+import { SectionBar } from '../../panels.jsx';
 import { useUi } from '../../prefs.js';
 import { fmtBytes, download } from '../../api.js';
 import { copyWithToast } from '../../clip.js';
@@ -96,7 +97,7 @@ export function fileNameOf(resp) {
   n ||= /filename\s*=\s*"?([^";]+)"?/i.exec(cd)?.[1]; if (!n) { try { n = decodeURIComponent(new URL(resp.url).pathname.split('/').pop()); } catch { /* none */ } }
   n = String(n || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(-120).replace(/^\.+/, ''); return /\.\w{1,8}$/.test(n) ? n : 'response.bin';
 }
-export default function Response({ tab, setView, onExample, onClear, onMock }) {
+export default function Response({ p, tab, setView, onExample, onClear, onMock }) {
   const view = tab.view || {}; const sub = view.res || 'body'; const setSub = (res) => setView({ res });
   const back = view.back && view.back.of === tab.resp ? view.back.n : 0; const setBack = (n) => setView({ back: n ? { n, of: tab.resp } : null });   // a new response shows itself
   // the last few responses of this request tab are kept in memory (not saved anywhere) so two sends can be compared
@@ -104,15 +105,16 @@ export default function Response({ tab, setView, onExample, onClear, onMock }) {
   if (tab.resp && mem.current.last[tab.tid] !== tab.resp) { const prev = mem.current.last[tab.tid]; if (prev) mem.current.past[tab.tid] = [prev, ...(mem.current.past[tab.tid] || [])].slice(0, 5); mem.current.last[tab.tid] = tab.resp; }
   const past = mem.current.past[tab.tid] || [];
   const r = back ? past[back - 1] || tab.resp : tab.resp;
-  if (tab.running) return <div className="empty"><div className="col" style={{ alignItems: 'center', gap: 10 }}><Spinner />Sending request…</div></div>;
-  if (tab.error) return <div className="empty"><div><div className="chip err" style={{ marginBottom: 10 }}>Request failed</div><div style={{ maxWidth: 480 }}>{tab.error}</div></div></div>;
-  if (!r) return <div className="empty"><div><Icon n="send" s={30} c="var(--muted)" /><div style={{ marginTop: 10 }}>Enter a URL and press <b>Send</b> (Ctrl+Enter) to get a response</div></div></div>;
+  const bare = (info, body) => <div className="col" style={{ flex: 1, minHeight: 0 }}><SectionBar title="Response" p={p} testid="resp-bar" info={info} />{!p.isMin && body}</div>;
+  if (tab.running) return bare(<span className="muted">Sending…</span>, <div className="empty"><div className="col" style={{ alignItems: 'center', gap: 10 }}><Spinner />Sending request…</div></div>);
+  if (tab.error) return bare(<span className="chip err">Failed</span>, <div className="empty"><div><div className="chip err" style={{ marginBottom: 10 }}>Request failed</div><div style={{ maxWidth: 480 }}>{tab.error}</div></div></div>);
+  if (!r) return bare(null, <div className="empty"><div><Icon n="send" s={30} c="var(--muted)" /><div style={{ marginTop: 10 }}>Press <b>Send</b> (Ctrl+Enter) to get a response</div></div></div>);
   const cls = 's' + Math.min(5, Math.max(2, Math.floor(r.status / 100)));
   const passed = tab.tests.filter(t => t.pass).length;
   const cookies = r.headers.filter(([k]) => k === 'set-cookie').map(([, v]) => { const [nv, ...attrs] = v.split(';'); const i = nv.indexOf('='); return { name: nv.slice(0, i), value: nv.slice(i + 1), attrs: attrs.join(';').trim() }; });
   return (
     <div className="col" style={{ flex: 1, minHeight: 0 }}>
-      <div className="row" style={{ padding: '6px 12px', gap: 12, flexWrap: 'wrap' }}>
+      <SectionBar title="Response" p={p} testid="resp-bar" info={<>
         <span className={'chip ' + cls} title="HTTP status">{r.status} {r.statusText}</span>
         <span className="muted" title={`Time to first byte: ${r.ttfbMs} ms`}>{r.timeMs} ms</span>
         <span className="muted">{fmtBytes(r.size)}</span>
@@ -120,13 +122,14 @@ export default function Response({ tab, setView, onExample, onClear, onMock }) {
         {r.notForwarded && <span className="chip warn" data-testid="not-forwarded" title={`The redirect went to another site (${r.url}). These headers hold secrets, so they were not sent there: ${r.notForwarded.join(', ')}. To call that site with them, use its address directly.`}>{r.notForwarded.length === 1 ? r.notForwarded[0] : `${r.notForwarded.length} secret headers`} not sent on</span>}
         {past.length > 0 && <select className="sm" data-testid="past-responses" value={back} onChange={(e) => setBack(Number(e.target.value))} aria-label="Earlier responses" title="Responses you got earlier from this request (kept only while the app is open)">
           <option value={0}>Latest response</option>{past.map((p, i) => <option key={i} value={i + 1}>{`${i + 1} send${i ? 's' : ''} ago · ${p.status} · ${p.timeMs} ms · ${fmtBytes(p.size)}`}</option>)}</select>}
-        <span className="grow" />
-        {onMock && r.isText !== false && r.status > 0 && <button data-tour="mock-this" data-testid="mock-this" className="btn sm ghost" title="Create a mock server that answers like this, with fake data" onClick={() => onMock(r)}><Icon n="server" s={12} />Mock this response</button>}
-        {onExample && r.isText !== false && <button className="btn sm ghost" title="Keep this response as a named example (used by Mock servers)" onClick={() => onExample(r)}><Icon n="save" s={12} />Save as example</button>}
-        {onClear && <button className="btn sm ghost" title="Clear this response" onClick={onClear}><Icon n="x" s={12} />Clear</button>}
-      </div>
+      </>}>
+        {onMock && r.isText !== false && r.status > 0 && <button data-tour="mock-this" data-testid="mock-this" className="btn sm" title="Create a mock server that answers like this, with fake data" onClick={() => onMock(r)}><Icon n="server" s={12} />Mock this response</button>}
+        {onExample && r.isText !== false && <button className="btn sm" title="Keep this response as a named example (used by Mock servers)" onClick={() => onExample(r)}><Icon n="save" s={12} />Save as example</button>}
+        {onClear && <button className="btn sm" title="Clear this response" onClick={onClear}>Clear</button>}
+      </SectionBar>
+      {!p.isMin && <>
       {back > 0 && <div className="row" role="status" style={{ padding: '4px 12px', background: 'var(--panel2)', gap: 8 }}><span className="muted">Showing an earlier response.</span><button className="btn sm" onClick={() => setBack(0)}>Back to the latest</button></div>}
-      {r.url && <div className="row" style={{ padding: '0 12px 6px', gap: 6 }}><span className="muted" style={{ fontSize: 11.5 }}>Sent to</span><span className="muted ellipsis mono grow" style={{ fontSize: 12 }} title={r.url}>{r.url}</span></div>}
+      {r.url && <div className="row" style={{ padding: '7px 12px 3px', gap: 6 }}><span className="muted" style={{ fontSize: 12 }}>Sent to</span><span className="muted ellipsis mono grow" style={{ fontSize: 12 }} title={r.url}>{r.url}</span></div>}
       {r.fault && <div className="row" role="alert" style={{ padding: '6px 12px', background: 'rgba(248,113,113,.12)', borderBottom: '1px solid var(--line)', gap: 8, alignItems: 'baseline' }}>
         <span className="chip err">SOAP Fault</span><b>{r.fault.code}</b><span className="grow">{r.fault.message}</span>{r.fault.detail && <span className="muted ellipsis" style={{ maxWidth: 260 }} title={r.fault.detail}>{r.fault.detail}</span>}</div>}
       <Tabs value={sub} onChange={setSub} tabs={[
@@ -139,6 +142,7 @@ export default function Response({ tab, setView, onExample, onClear, onMock }) {
       {sub === 'cookies' && (cookies.length ? <div style={{ overflow: 'auto' }}><table className="kv"><thead><tr><th>Name</th><th>Value</th><th>Attributes</th></tr></thead><tbody>{cookies.map((c, i) => <tr key={i}><td style={{ padding: '5px 10px' }}>{c.name}</td><td className="mono" style={{ padding: '5px 10px' }}>{c.value}</td><td className="muted" style={{ padding: '5px 10px' }}>{c.attrs}</td></tr>)}</tbody></table></div> : <div className="empty">No cookies were set</div>)}
       {sub === 'tests' && (tab.tests.length ? <div style={{ overflow: 'auto', padding: 10 }}>{tab.tests.map((t, i) => <div key={i} className="row" style={{ padding: '5px 4px', alignItems: 'flex-start' }}><span className={'chip ' + (t.pass ? 'ok' : 'err')}>{t.pass ? 'PASS' : 'FAIL'}</span><div><div>{t.name}</div>{t.error && <div className="muted mono" style={{ fontSize: 12 }}>{t.error}</div>}</div></div>)}</div> : <div className="empty"><div>{(tab.req.tests || '').trim() ? 'No tests ran for this response.' : 'This request has no tests yet.'}<div style={{ marginTop: 10 }}><button type="button" className="btn sm" data-testid="open-tests" onClick={() => setView({ req: 'tests' })}>{(tab.req.tests || '').trim() ? 'Show the tests' : 'Write a test'}</button></div></div></div>)}
       {sub === 'console' && (tab.logs.length ? <pre className="code">{tab.logs.map(l => `[${l.src || 'script'}] ${l.level}: ${l.text}`).join('\n')}</pre> : <div className="empty">Nothing logged</div>)}
+      </>}
     </div>
   );
 }

@@ -5,11 +5,17 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const tmpDir = (n = 'x') => fs.mkdtempSync(path.join(os.tmpdir(), `postern-test-${n}-`));
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
-export async function start(dir, env = {}) {
+/** Waits until a server answers: as long as it needs (a busy disk or many tests at once make it slow), but not after it has stopped. `gone()` = has it stopped? */
+export async function up(url, gone = () => false, ms = 90000) { for (const t0 = Date.now(); Date.now() - t0 < ms && !gone();) { try { const r = await fetch(url, { signal: AbortSignal.timeout(5000) }); await r.arrayBuffer(); return true; } catch { await sleep(60); } } return false; }
+/** For tests that start the server themselves: waits for it, and says what happened when it does not come up. */
+export async function ready(url, proc) { if (await up(url, () => proc.exitCode !== null || proc.signalCode !== null)) return; throw new Error(proc.exitCode !== null ? `the server stopped while starting, with code ${proc.exitCode}` : `the server did not answer at ${url}`); }
+export { freePort };
+export async function start(dir, env = {}, again = 3) {
   const port = await freePort(); let log = ''; let code = null;
   const p = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'production', PORT: String(port), POSTERN_MOCK_PORT: String(await freePort()), DEVHUB_DATA: dir, POSTERN_BACKUP_DELAY_MS: '3600000', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', (d) => { log += d; }); p.stderr.on('data', (d) => { log += d; }); const exited = new Promise((r) => p.on('exit', (c, s) => { code = c ?? s; r(); }));
-  const base = `http://127.0.0.1:${port}`; for (let i = 0; i < 100 && code === null; i++) { try { if ((await fetch(base + '/api/ping')).ok) break; } catch { /* not up yet */ } await sleep(60); }
+  const base = `http://127.0.0.1:${port}`; const ok = await up(base + '/api/ping', () => code !== null);
+  if (!ok && code !== null && again > 0 && !env.PORT && /EADDRINUSE|already in use/i.test(log)) return start(dir, env, again - 1);   // another program took the port in between
   return { base, get log() { return log; }, get dead() { return code; }, async stop(sig = 'SIGTERM') { if (code === null) p.kill(sig); await exited; } };
 }
 export function client(base) {

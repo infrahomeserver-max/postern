@@ -41,14 +41,14 @@ export default function Backups({ dlg, toast }) {
       <div className="row" style={{ gap: 8 }}><button className="btn primary" data-testid="bk-repair" disabled={!!busy} onClick={() => run('repair', async () => { const r = await api('/backup/repair', { method: 'POST' }); refresh(); toast(r.fixed ? `${r.fixed} brought back from the automatic copies${r.left ? `, ${r.left} not found in any copy` : ''}` : 'No copy has a readable version', r.fixed ? 'success' : 'error'); load(); })}>Bring back from the copies</button>
         <button className="btn" disabled={!!busy} onClick={async () => { if (await dlg.confirm('Remove the damaged items?', 'They cannot be read any more. Try “Bring back from the copies” first.')) run('repair', async () => { await api('/backup/remove-damaged', { method: 'POST' }); load(); }); }}>Remove them</button></div></Card>}
     <Card icon="hist" title="Automatic copies">
-      <p className="muted" style={{ marginTop: 0 }}>Postern copies everything once a day on this computer, encrypted like your data. Use a copy to go back after a mistake or a disk fault. For a lost or broken computer, download a backup below and keep it somewhere else.</p>
+      <p className="muted" style={{ marginTop: 0 }}>One encrypted copy a day, on this computer. For a lost or broken computer, download a backup below.</p>
       {err && <div className="err-text" role="alert">{err}</div>}{!st && !err && <Spinner />}
       {st && <>
         {st.isAdmin ? <div className="row" style={{ gap: 16, flexWrap: 'wrap', marginBottom: 10 }}>
           <label className="set-toggle"><input type="checkbox" data-testid="bk-auto" checked={st.auto} onChange={(e) => setConf({ auto: e.target.checked })} /><span><b>Copy every day</b></span></label>
           <label className="row" style={{ gap: 6 }}>Keep the last <NumBox min={1} max={60} value={st.keep} onChange={(keep) => setConf({ keep })} style={{ width: 64 }} aria-label="Copies to keep" /></label>
           <button className="btn" data-testid="bk-now" disabled={!!busy} onClick={() => run('now', async () => { await api('/backup/now', { method: 'POST' }); toast('Copy made', 'success'); await load(); })}><Icon n="save" s={14} />{busy === 'now' ? 'Copying…' : 'Copy now'}</button></div>
-          : <p className="muted">The first account on this computer decides how often copies are made. You can go back to your own items in any of them.</p>}
+          : <p className="muted">The first account sets how often. Anyone can go back to their own items.</p>}
         {st.lastError && <div className="err-text" role="alert" style={{ marginBottom: 8 }}>The last automatic copy failed: {st.lastError}</div>}
         {st.copies.length ? <table className="kv bk-list" data-testid="bk-list"><thead><tr><th>Made</th><th>Type</th><th>Your items</th><th>Size</th><th aria-label="Action" /></tr></thead><tbody>
           {st.copies.map((c) => <tr key={c.name}><td>{when(c.at)}</td><td>{KIND[c.kind]}</td><td>{c.counts ? inCopy(c.counts) : <span className="muted">your account is not in it</span>}</td><td>{fmtBytes(c.size)}</td><td>{c.counts && <button className="btn sm" disabled={!!busy} onClick={() => fromCopy(c)}>Go back to this</button>}</td></tr>)}</tbody></table>

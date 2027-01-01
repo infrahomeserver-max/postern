@@ -6,6 +6,7 @@ import { httpError } from './auth.js';
 import { checkMockDoc, refreshIndex } from './mock.js';
 import { docs as store } from './db.js';
 import crypto from 'node:crypto';
+import { note, keep, versions, version as oldMock, forget, forgetAll } from './mockhistory.js';
 
 const KINDS = new Set(['collection', 'environment', 'history', 'settings', 'mock']);
 const LIMITS = { history: 200 };
@@ -30,6 +31,11 @@ docsRouter.get('/:kind', (req, res) => {
 /** The version of every item of a kind, so an open window can see cheaply whether another one changed something. */
 docsRouter.get('/:kind/versions', (req, res) => res.set('Cache-Control', 'no-store').json(docs.versions(req.user.id, req.params.kind)));
 
+/** Earlier versions of a mock. */
+docsRouter.get('/mock/:id/history', (req, res) => res.set('Cache-Control', 'no-store').json(versions(req.user.id, req.params.id)));
+docsRouter.post('/mock/:id/history', (req, res) => { if (!keep(req.user.id, req.params.id)) throw httpError(404, 'This mock no longer exists'); res.json({ ok: true }); });
+docsRouter.get('/mock/:id/history/:at', (req, res) => { const d = oldMock(req.user.id, req.params.id, Number(req.params.at)); if (!d) throw httpError(404, 'That version is no longer kept'); res.json(d); });
+
 docsRouter.put('/:kind/:id', (req, res) => {
   const { kind, id } = req.params;
   if (!ID.test(id)) throw httpError(400, 'Bad id');
@@ -47,6 +53,7 @@ docsRouter.put('/:kind/:id', (req, res) => {
   if (req.noBody || !req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw httpError(400, 'Body must be an object');
   let { _updated, ...data } = req.body;
   if (kind === 'mock') data = checkMockDoc(data, req.user.id, id);
+  if (kind === 'mock') note(req.user.id, id, docs.get(req.user.id, 'mock', id), data);
   if (kind === 'settings') { const prev = docs.get(req.user.id, 'settings', id) || {}; for (const f of SECRET_FIELDS) if (data[f] === '__keep__') data[f] = prev[f] || ''; }
   const version = docs.put(req.user.id, kind, id, data); if (kind === 'settings') { dropNetCache(req.user.id); dropTxSettings(req.user.id); } if (kind === 'mock') refreshIndex(req.user.id);
   if (LIMITS[kind]) docs.trim(req.user.id, kind, LIMITS[kind]);
@@ -67,5 +74,5 @@ docsRouter.post('/:kind/bulk', (req, res) => {
   res.json({ ok: true, count: items.length });
 });
 
-docsRouter.delete('/:kind', (req, res) => { docs.clear(req.user.id, req.params.kind); if (req.params.kind === 'mock') refreshIndex(req.user.id); res.json({ ok: true }); });
-docsRouter.delete('/:kind/:id', (req, res) => { docs.del(req.user.id, req.params.kind, req.params.id); if (req.params.kind === 'mock') refreshIndex(req.user.id); res.json({ ok: true }); });
+docsRouter.delete('/:kind', (req, res) => { docs.clear(req.user.id, req.params.kind); if (req.params.kind === 'mock') forgetAll(req.user.id); if (req.params.kind === 'mock') refreshIndex(req.user.id); res.json({ ok: true }); });
+docsRouter.delete('/:kind/:id', (req, res) => { docs.del(req.user.id, req.params.kind, req.params.id); if (req.params.kind === 'mock') forget(req.user.id, req.params.id); if (req.params.kind === 'mock') refreshIndex(req.user.id); res.json({ ok: true }); });

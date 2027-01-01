@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 
 const P = {
-  dots: 'M5 12h.01M12 12h.01M19 12h.01', sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6', filter: 'M4 5h16l-6 8v6l-4-2v-4z', wrap: 'M4 6h16M4 12h13a3 3 0 010 6h-4M15 16l-2 2 2 2M4 18h5', table: 'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14', swap: 'M7 4v13M3 13l4 4 4-4M17 20V7M13 11l4-4 4 4',
+  dots: 'M5 11.500v1M12 11.500v1M19 11.500v1', sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6', filter: 'M4 5h16l-6 8v6l-4-2v-4z', wrap: 'M4 6h16M4 12h13a3 3 0 010 6h-4M15 16l-2 2 2 2M4 18h5', table: 'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14', swap: 'M7 4v13M3 13l4 4 4-4M17 20V7M13 11l4-4 4 4',
   api: 'M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4',
   transfer: 'M7 20V5M3 9l4-4 4 4M17 4v15M13 15l4 4 4-4',
   mock: 'M6 20V10a6 6 0 0112 0v10l-2.5-2-2 2L12 18l-1.5 2-2-2zM10 11h.01M14 11h.01',
@@ -13,10 +13,13 @@ const P = {
   collapse: 'M7 9l5-5 5 5M7 15l5 5 5-5', panel: 'M3 5h18v14H3zM9 5v14', expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', shrink: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5', chevl: 'M15 6l-6 6 6 6',
   plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18',
   refresh: 'M20 11a8 8 0 10-2.3 5.7M20 4v7h-7',
+  lines: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   send: 'M4 12l16-8-6 17-3-7z', save: 'M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7',
   gear: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12l2-1-1-3-2 .5-1.5-1.5.5-2-3-1-1 2h-2l-1-2-3 1 .5 2L6 8.5 4 8l-1 3 2 1v2l-2 1 1 3 2-.5L7.5 19l-.5 2 3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3-2-1z',
   term: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h4', db: 'M5 6c0-1.5 3-3 7-3s7 1.5 7 3-3 3-7 3-7-1.5-7-3zM5 6v12c0 1.5 3 3 7 3s7-1.5 7-3V6M5 12c0 1.5 3 3 7 3s7-1.5 7-3',
+  mockback: 'M9 12H2M5 9l-3 3 3 3M12 19.500v-8.500a5 5 0 0110 0v8.500l-1.700-1.500-1.650 1.500-1.650-1.500-1.650 1.500-1.700-1.500zM15.500 11.500h.01M18.500 11.500h.01',
+  braces: 'M9 4C5.500 4 7.500 10.500 4 12c3.500 1.500 1.500 8 5 8M15 4c3.500 0 1.500 6.500 5 8-3.500 1.500-1.500 8-5 8M12 9.500v.01M12 14.500v.01',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01', sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
   moon: 'M20 14A8 8 0 1110 4a7 7 0 0010 10z', copy: 'M9 9h11v11H9zM5 15V5h10', download: 'M12 3v12M7 10l5 5 5-5M5 20h14', upload: 'M12 17V5M7 10l5-5 5 5M5 20h14',
   undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3', warn: 'M12 4l9 16H3zM12 10v4M12 17v.5',
@@ -74,7 +77,7 @@ export const Tabs = ({ tabs, value, onChange }) => (
 /* HTTP method picker: custom menu so every verb keeps its colour on every OS */
 export function MethodSelect({ value, onChange, methods }) {
   const [open, setOpen] = useState(false); const ref = useRef(null);
-  useEffect(() => { if (!open) return; const h = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); }; const k = (e) => e.key === 'Escape' && setOpen(false); addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); }; }, [open]);
+  useOneMenu(open, () => setOpen(false));
   return (
     <div className="mpick" ref={ref}>
       <button type="button" className={'btn m-' + value} aria-haspopup="listbox" aria-expanded={open} aria-label="Method" onClick={() => setOpen(o => !o)}>{value}<Icon n="chevd" s={12} c="var(--muted)" /></button>
@@ -133,18 +136,41 @@ export function NumBox({ value, min = 0, max = Infinity, empty, onChange, classN
     {note && <span className="numbox-note" role="status">Allowed: {range}</span>}</span>);
 }
 
+/** Arrow keys in an open menu: up and down, Home and End, right into a submenu and left out of it. */
+function menuKeys(e) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'ArrowRight', 'ArrowLeft'].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return; const on = document.activeElement; if (on?.matches?.('input:not([type=checkbox]), textarea, select')) return;
+  const main = [...document.querySelectorAll('.ctx:not(.ctx-sub), .tree-menu, .mpop-list:not(.panel)')].pop(); if (!main) return; const sub = on?.closest?.('.ctx-sub');
+  const items = (box) => [...box.querySelectorAll('button, a[href], input[type=checkbox]')].filter((x) => !x.disabled && x.offsetParent && (x.closest('.ctx-sub') || main) === (sub === box ? sub : main));
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const has = on?.closest?.('.has-sub'); const to = e.key === 'ArrowRight' && !sub ? has?.querySelector('.ctx-sub button:not(:disabled)') : e.key === 'ArrowLeft' && sub ? has?.querySelector(':scope > button') : null; if (to) { e.preventDefault(); to.focus(); } return; }
+  const list = items(sub || main); if (!list.length) return; const i = list.indexOf(on); e.preventDefault(); list[e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : i < 0 ? (e.key === 'ArrowUp' ? list.length - 1 : 0) : (i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length].focus();
+}
+/** Only one menu is open at a time: opening one tells the others to close. Also closes on a press or right-click elsewhere, on scrolling and on Escape. */
+export function useOneMenu(open, close, inside = '.tree-menu, .ctx, .mpop, .mpick, [aria-haspopup="menu"][aria-expanded="true"]') {
+  const me = useRef(Symbol('menu')); const shut = useRef(close); shut.current = close;
+  useEffect(() => {
+    if (!open) return undefined; const mine = me.current; dispatchEvent(new CustomEvent('postern:menu', { detail: mine }));
+    const other = (e) => { if (e.detail !== mine) shut.current(); }; const press = (e) => { if (!e.target.closest?.(inside)) shut.current(); }; const key = (e) => { if (e.key === 'Escape') shut.current(); else menuKeys(e); };
+    addEventListener('postern:menu', other); addEventListener('mousedown', press, true); addEventListener('keydown', key); addEventListener('blur', close);
+    return () => { removeEventListener('postern:menu', other); removeEventListener('mousedown', press, true); removeEventListener('keydown', key); removeEventListener('blur', close); };
+  }, [open]); // eslint-disable-line
+}
+/** Right-click and "…" menus: items are { label, icon, run, danger, disabled, checked, sub } or '-'. */
 export function useContextMenu() {
-  const [menu, setMenu] = useState(null);
-  useEffect(() => { if (!menu) return; const h = () => setMenu(null); addEventListener('click', h); addEventListener('blur', h); addEventListener('scroll', h, true); return () => { removeEventListener('click', h); removeEventListener('blur', h); removeEventListener('scroll', h, true); }; }, [menu]);
-  const el = menu && (
-    <div className="ctx" style={{ left: Math.min(menu.x, innerWidth / uiZoom() - 190), top: Math.max(4, Math.min(menu.y, innerHeight / uiZoom() - menu.items.length * 30 - 20)) }} onClick={(e) => e.stopPropagation()}>
-      {menu.items.map((it, i) => it === '-' ? <hr key={i} /> : it.sub ? (
-        <div key={i} className="has-sub"><button disabled={it.disabled}>{it.label}<span style={{ float: 'right', opacity: .6 }}>›</span></button>
-          <div className={'ctx ctx-sub' + (menu.x > innerWidth - 400 ? ' flip' : '')}>{it.sub.map((s, j) => s === '-' ? <hr key={j} /> : <button key={j} disabled={s.disabled} onClick={() => { setMenu(null); s.run(); }}>{s.checked ? '✓ ' : '\u00a0\u00a0 '}{s.label}</button>)}</div></div>
-      ) : <button key={i} disabled={it.disabled} onClick={() => { setMenu(null); it.run(); }}>{it.label}</button>)}
-    </div>);
+  const [menu, setMenu] = useState(null); const close = useCallback(() => setMenu(null), []);
+  useOneMenu(menu, close);
+  useEffect(() => { if (!menu) return undefined; const h = (e) => { if (!e.target.closest?.('.ctx')) setMenu(null); }; addEventListener('scroll', h, true); return () => removeEventListener('scroll', h, true); }, [menu]);
+  const fit = (el) => { if (!el || !menu) return; const z = uiZoom(); el.style.left = Math.max(4, Math.min(menu.x, innerWidth / z - el.offsetWidth - 6)) + 'px'; el.style.top = Math.max(4, Math.min(menu.y, innerHeight / z - el.offsetHeight - 6)) + 'px'; };
+  const icons = (list) => list.some((x) => x?.icon || x?.checked !== undefined);
+  const face = (it, has) => <>{has && <span className="ctx-i">{it.checked ? <Icon n="check" s={13} /> : it.icon ? <Icon n={it.icon} s={13} /> : null}</span>}<span className="grow ellipsis">{it.label}</span></>;
+  const entry = (it, i, has) => it === '-' ? <hr key={i} /> : it.heading ? <div key={i} className="ctx-h">{it.heading}</div> : it.sub ? (
+    <div key={i} className="has-sub"><button type="button" role="menuitem" aria-haspopup="menu" disabled={it.disabled}>{face(it, has)}<span className="ctx-more"><Icon n="chev" s={12} /></span></button>
+      <div role="menu" className={'ctx ctx-sub' + (menu.x > innerWidth / uiZoom() - 460 ? ' flip' : '') + (menu.y > innerHeight / uiZoom() * 0.55 ? ' up' : '')}>{it.sub.map((s, j) => entry(s, j, icons(it.sub)))}</div></div>
+  ) : <button key={i} type="button" role="menuitem" title={it.title} className={it.danger ? 'danger' : undefined} disabled={it.disabled} onClick={() => { setMenu(null); it.run(); }}>{face(it, has)}</button>;
+  const el = menu && <div className="ctx" role="menu" ref={fit} style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>{menu.items.map((it, i) => entry(it, i, icons(menu.items)))}</div>;
   return [(e, items) => { e.preventDefault(); e.stopPropagation?.(); const z = uiZoom(); setMenu({ x: e.clientX / z, y: e.clientY / z, items }); }, el];
 }
+/** Opens a menu made with useContextMenu under a button instead of at the pointer. */
+export const under = (e) => { const b = e.currentTarget.getBoundingClientRect(); return { preventDefault() { e.preventDefault(); }, stopPropagation() { e.stopPropagation(); }, clientX: b.left, clientY: b.bottom + 2 }; };
 
 export function useDebounced(value, ms = 200) {
   const [v, setV] = useState(value);
@@ -153,11 +179,11 @@ export function useDebounced(value, ms = 200) {
 }
 
 /* Side panel that can be dragged to any width (240-700 px), hidden with Ctrl+B and remembered between sessions. */
-// One width and one open/closed state for the side panel of Requests, Mocks and Transfer, so switching between them doesn't move anything.
-export function useSidePanel(_key, def = 340, active = true) {
-  const kw = 'dh.sideW.shared', kc = 'dh.sideC.shared';
+// Each section keeps its own width (what they list differs); shown or hidden is one state for all three. The width of 0.2.52 and earlier is the start value.
+export function useSidePanel(key, def = 340, active = true) {
+  const kw = 'dh.sideW.' + key, kc = 'dh.sideC.shared';
   const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
-  const read = () => { let n = 0, v = null; try { n = Number(localStorage.getItem(kw)); v = localStorage.getItem(kc); } catch { /* */ } return { w: n >= 240 && n <= 700 ? n : def, c: v === null ? innerWidth < 780 : v === '1' }; };
+  const read = () => { let n = 0, v = null; try { n = Number(localStorage.getItem(kw) || localStorage.getItem('dh.sideW.shared')); v = localStorage.getItem(kc); } catch { /* */ } return { w: n >= 240 && n <= 700 ? n : def, c: v === null ? innerWidth < 780 : v === '1' }; };
   const [st, setSt] = useState(read);
   useEffect(() => { const h = () => setSt(read()); addEventListener('postern:side', h); return () => removeEventListener('postern:side', h); }, []); // eslint-disable-line
   const publish = () => dispatchEvent(new Event('postern:side'));

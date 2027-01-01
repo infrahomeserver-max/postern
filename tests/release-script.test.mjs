@@ -232,6 +232,13 @@ test('the unit tests really run before anything is pushed: a failing test stops 
   assert.ok(p);
 });
 
+test('a test that fails once by chance gets a second try, and the update goes on', () => {
+  const s = scratch('0.2.9'); s.patchFor('0.2.10'); s.seq(['completed success 3 3']); const mark = join(s.d, 'was-here');
+  const dev = join(s.d, 'dev'); writeFileSync(join(dev, 'tests', 'chance.test.mjs'), `import {test} from 'node:test'; import fs from 'node:fs'; test('by chance', () => { if (!fs.existsSync(${JSON.stringify(mark)})) { fs.writeFileSync(${JSON.stringify(mark)}, ''); throw new Error('boom'); } });\n`);
+  sh('git add -A && git commit -q --amend --no-edit', dev, s.env); const p = join(s.d, 'postern-0.2.10.patch'); sh(`git format-patch -1 --stdout > "${p}"`, dev, s.env);
+  const r = s.run(`scripts/apply-update.sh --test "${p}"`); assert.equal(r.status, 0, out(r)); assert.match(out(r), /by chance[\s\S]*passed the second time/); assert.equal(s.run('git rev-list --count origin/main..HEAD').stdout.trim(), '0', 'pushed');
+});
+
 test('an already applied patch is recognised even in a long history (git log | grep -q ends in SIGPIPE there)', () => {
   const s = scratch('0.2.9');
   sh('for i in $(seq 1 120); do git commit -q --allow-empty -m "filler commit number $i with a fairly long message so the log output is not tiny at all, really"; done && git push -q origin main', s.work, s.env);

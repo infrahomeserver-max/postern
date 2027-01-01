@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../../api.js';
 
-export const ACTIONS = { transfer: 'Copy to the other pane / download', edit: 'Edit in built-in editor', preview: 'Preview in the app', ask: 'Ask every time' };
+export const ACTIONS = { transfer: 'Copy to the other pane / download', edit: 'Edit in built-in editor', preview: 'Preview in the app', app: 'Open in its app on this computer (desktop app)', ask: 'Ask every time' };
 export const extOf = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
 const ID = 'sftp-prefs', EVT = 'devhub-prefs';
 const DEF = { id: ID, assoc: {}, default: 'transfer' };

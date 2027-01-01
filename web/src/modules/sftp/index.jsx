@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { TabTools } from '../../panels.jsx';
 import { api, uid } from '../../api.js';
 import { Icon, useToast, useContextMenu, useSidePanel } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
@@ -10,7 +11,7 @@ import SiteDialog from './SiteDialog.jsx';
 const blank = () => ({ id: uid(), name: '', protocol: 'sftp', host: '', port: 22, username: '', authType: 'password', password: '', privateKey: '', passphrase: '', defaultPath: '', folder: '', compress: false });
 
 export default function Sftp({ active }) {
-  const toast = useToast(); const dlg = useDialogs(); const panel = useSidePanel('sftp', 340, active);
+  const toast = useToast(); const dlg = useDialogs(); const panel = useSidePanel('sftp', 340, active); const strip = useRef(null);
   const [sites, setSites] = useState(null); const [cfg, setCfg] = useState({ localEnabled: false });
   const [sessions, setSessions] = useState([]); const [cur, setCur] = useState(null);
   const [editing, setEditing] = useState(null); const [fresh, setFresh] = useState(null); const [busy, setBusy] = useState(false); const [connecting, setConnecting] = useState(null); const [selected, setSelected] = useState(null);
@@ -63,12 +64,12 @@ export default function Sftp({ active }) {
         quick={quick} setQuick={setQuick} saveQuick={saveQuick} setSaveQuick={setSaveQuick} />
       <div className="col grow" style={{ minWidth: 0 }}>
         {sessions.length > 0 && (
-          <div className="tabbar"><div className="tabs tabstrip" role="tablist" aria-label="Connections" data-testid="tx-tabs">
+          <div className="tabbar"><div className="tabs tabstrip" role="tablist" aria-label="Connections" data-testid="tx-tabs" ref={strip}>
             {sessions.map((s) => <div key={s.sid} role="tab" tabIndex={0} aria-selected={cur === s.sid} className={'tab' + (cur === s.sid ? ' active' : '')} data-testid="tx-tab" title={`${s.name}\nMiddle-click to disconnect`} onClick={() => show(s.siteId, s.sid)}
               onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(s.siteId, s.sid); } if (e.key === 'Delete') disconnect(s.sid); }}
               onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }} onAuxClick={(e) => { if (e.button === 1) disconnect(s.sid); }} onContextMenu={(e) => tabMenu(e, s)}>
               <Icon n="server" s={13} c="var(--ok)" /><span className="ellipsis">{s.name}</span><button type="button" className="tab-x" tabIndex={-1} onClick={(e) => { e.stopPropagation(); disconnect(s.sid); }} aria-label={'Disconnect ' + s.name}><Icon n="x" s={11} /></button></div>)}
-          </div></div>)}
+          </div><TabTools strip={strip} tabs={sessions.map((s) => ({ label: s.name, on: cur === s.sid, run: () => show(s.siteId, s.sid) }))} /></div>)}
         {sessions.map(s => <Session key={s.sid} sess={s} localEnabled={cfg.localEnabled} active={active && cur === s.sid} onClose={() => disconnect(s.sid)} />)}
         {!sessions.length && <div className="empty grow" data-testid="tx-empty"><div><Icon n="server" s={34} c="var(--muted)" /><h3>File transfer</h3><p className="muted" style={{ maxWidth: 420 }}>{sites?.length ? 'Double-click a site on the left to connect.' : 'Save a server as a site, or use Quick connect.'} Saved passwords are encrypted.</p>
           <button className="btn primary" data-testid="tx-new" onClick={() => create()}><Icon n="plus" s={13} />New site</button></div></div>}

@@ -1,13 +1,17 @@
 // A small SFTP server for tests (ssh2's own server on a temporary folder). hooks: failWrites (disk full), noTemp (new files refused), noPosix (no rename over a file), hang (writes never answered).
-import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
-const { Server, utils: { generateKeyPairSync, sftp: { STATUS_CODE: SC, OPEN_MODE: OM } } } = createRequire(import.meta.url)('ssh2');
+import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { spawn } from 'node:child_process';
+const { Server, utils: { generateKeyPairSync, parseKey, sftp: { STATUS_CODE: SC, OPEN_MODE: OM } } } = createRequire(import.meta.url)('ssh2');
+/* ssh2 writes about 1 of 250 new ed25519 keys in a form it cannot read itself (a key that starts with a zero byte): take the next one then */
+const hostKey = () => { for (;;) { const k = generateKeyPairSync('ed25519').private; if (!(parseKey(k) instanceof Error)) return k; } };
 export async function sshServer(root) {
-  const hooks = { failWrites: false, noTemp: false, noPosix: false, hang: false, refuse: false, deny: null, delay: 0, writes: [], log: [] }; const channels = new Set(); const socks = new Set(); const P = (p) => path.join(root, path.posix.normalize('/' + p));
-  const at = (st) => ({ mode: st.mode, uid: 0, gid: 0, size: st.size, atime: 0, mtime: Math.floor(st.mtimeMs / 1000) });
-  const srv = new Server({ hostKeys: [generateKeyPairSync('ed25519').private] }, (c) => {
+  const hooks = { failWrites: false, noTemp: false, noPosix: false, hang: false, refuse: false, deny: null, delay: 0, writes: [], log: [], exec: false, ran: [], env: {} }; const channels = new Set(); const socks = new Set(); const P = (p) => path.join(root, path.posix.normalize('/' + p));
+  const at = (st) => ({ mode: st.mode, uid: 0, gid: 0, size: st.size, atime: Math.floor(st.atimeMs / 1000), mtime: Math.floor(st.mtimeMs / 1000) });
+  const srv = new Server({ hostKeys: [hostKey()] }, (c) => {
     if (hooks.refuse) { c.on('error', () => {}); c._sock?.destroy(); return; }
     socks.add(c); c._sock?.setNoDelay?.(true);   // as real SSH servers do
-    c.on('error', () => {}).on('close', () => socks.delete(c)).on('authentication', (a) => (a.method === 'password' && a.password === 'pw' ? a.accept() : a.reject(['password']))).on('ready', () => c.on('session', (ok) => ok().on('sftp', (ok2) => {
+    c.on('error', () => {}).on('close', () => socks.delete(c)).on('authentication', (a) => (a.method === 'password' && a.password === 'pw' ? a.accept() : a.reject(['password']))).on('ready', () => c.on('session', (ok) => ok().on('exec', (yes, no, info) => {   // hooks.exec: commands are allowed; the folder in the last argument is meant inside the test folder
+      hooks.ran.push(info.command); if (!hooks.exec) return no?.(); const ch = yes(); const cmd = info.command.replace(/ '(\/[^']*)'$/, (x, p) => ` '${P(p)}'`); const pr = spawn('sh', ['-c', cmd], { env: { ...process.env, ...hooks.env } }); pr.stdout.on('data', (d) => ch.write(d)); pr.on('close', (code) => { ch.exit(code); ch.end(); });
+    }).on('sftp', (ok2) => {
       const s = ok2(); channels.add(s); const H = new Map(); let n = 0; const add = (v) => { const b = Buffer.alloc(4); b.writeUInt32BE(++n); H.set(n, v); return b; }; const get = (b) => H.get(b.readUInt32BE(0));
       const err = (i, e) => s.status(i, e?.code === 'ENOENT' ? SC.NO_SUCH_FILE : SC.FAILURE); const guard = (i, f) => { try { f(); } catch (e) { err(i, e); } };
       s.on('REALPATH', (i, p) => { const q = path.posix.normalize(p === '.' ? '/' : p); s.name(i, [{ filename: q, longname: q, attrs: {} }]); });

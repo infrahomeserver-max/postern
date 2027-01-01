@@ -5,17 +5,16 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import net from 'node:net';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { ready, freePort } from './lib/server.mjs';
 import { digestHeader } from '../server/authsig.js';
 
 let proc, dir, api, cookie, echo, echoPort; const seen = [];
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 before(async () => {
   dir = mkdtempSync(path.join(tmpdir(), 'postern-test-')); const port = await freePort(); api = `http://127.0.0.1:${port}/api`;
   proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DEVHUB_DATA: dir, NODE_ENV: 'production' }, stdio: 'ignore' });
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(`${api}/ping`)).ok) break; } catch { /* starting */ } await new Promise(r => setTimeout(r, 150)); }
+  await ready(`${api}/ping`, proc);
   const r = await fetch(`${api}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'devhub' }, body: JSON.stringify({ username: 'tester', password: 'correct-horse-9' }) });
   cookie = r.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
   echoPort = await freePort();

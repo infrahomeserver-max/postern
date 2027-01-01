@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.2.53
+
+**Fixed first**
+- **An exported collection had no request addresses in other tools.** It has them now. Export again the files you gave to others.
+- **Saving, moving or renaming a site turned its keep-alive and retries off** when they were left on "default". Look at *Advanced* of your sites once: an empty field means the default, 0 means off.
+- Two right-click menus could be open at the same time.
+- In a narrow window the *Copy* menu of a route was cut off.
+- A program that called a mock, paused for more than five seconds and called again could get *connection reset*. Connections on the app's own port now stay open for 65 seconds.
+- The tests that `scripts/apply-update.sh` runs gave up when the computer was busy. They now wait, and a test file that fails is run once more before the update stops.
+
+**Requests**
+- **Back to mock**: the button after *Save*, on a request that calls one of your mocks. It opens the same route.
+- *Save* is grey when there is nothing to save and white when there is.
+- Requests and folders can be moved to another folder or collection, collections and environments duplicated. ▶ on a request opens and sends it.
+- **Find in every text box**: Ctrl+F or *Find* in a body, a SOAP envelope, a script or a mock's answer. Enter and Shift+Enter, or ▼ and ▲, go from match to match. Also in the request log, the WebSocket messages, the transfers and the connection log.
+
+**Mocks**
+- **History**: the last 20 versions of each mock, with what was changed, and *Restore*. In the … menu of a mock. Access keys are never part of it.
+- *Add route* asks for name, method and path, and says when another route would answer instead.
+- A mock can be renamed and duplicated from its menu.
+- A SOAP mock made from a WSDL gives that WSDL at its address with `?wsdl`, with its own address in it.
+- **Calls per second** of a mock can be raised or unlimited: Settings, Mock sharing. Calls from the internet always stay at 200.
+
+**Transfer**
+- **Every panel can be minimized, filled up and dragged**: connection log, both panes, folders, files and transfers.
+- **Open with**: the default app or an app you choose on this computer. A file from a server is opened as a copy; when you save it there, Postern asks whether to upload it. In the desktop app only.
+- **More columns in the file lists**: right-click the headings for *Accessed*, *Changed*, *Created*, *Owner* and *Permissions*, and click a heading to sort by it.
+- **The server's time zone**: the same menu shows the times of server files as on this computer, as on the server, or in UTC. Point at a time to see it on this computer.
+- A site can be renamed and duplicated. Its form has the tabs *General* and *Advanced*.
+
+**Files of other tools**
+- Importing a collection keeps the sign-in, scripts and variables of the collection and its folders, saved examples and descriptions. What cannot come along is named.
+- SOAP test projects (XML) can be imported, and a collection exported as one. A collection can also be exported as OpenAPI 3.
+- Site lists (XML): FTP and FTPS sites and folders in folders are read too, and your sites can be exported for other transfer tools, without passwords.
+
+**Look**
+- The same icons, arrows, buttons and menus in Transfer, Requests and Mocks; Transfer comes first. Mocks have their own icon.
+- One bar for *Response*, *Request log*, *Transfers* and *Connection log*. Round tabs; when they do not fit there are arrows and a list instead of a scrollbar.
+- *Share*, *Settings*, *Request log*, *Copy* and *Delete* in Mocks are icons. All buttons with text have a border. In every window the buttons are at the bottom right, *Cancel* first.
+- Arrow keys, Home and End work in all menus.
+- Each section keeps its own width of the side panel. Softer colour for search matches. Shorter texts on all pages.
+
+## 0.2.52
+
+- **Settings has a search box**: type a word, such as *proxy* or *dark*, and click a result. It opens the page and marks the setting.
+- **Longer request log for mocks**: keep the last 100, 250, 500 or 1,000 calls. Settings, Mock sharing, *Request log length*.
+- **Find in the request log**: by method, address, status, caller or what was sent.
+- **Paging of new mocks**: choose the total and the page size a new mock starts with. Mocks you already have stay as they are.
+- Fixed: an opened call in the request log changed to another one when a new call came in.
+- Fixed: in a route, *Copy* stands on the same line as the other buttons again.
+
 ## 0.2.51
 
 Everything here is off until you switch it on. Your mocks and requests work as before.

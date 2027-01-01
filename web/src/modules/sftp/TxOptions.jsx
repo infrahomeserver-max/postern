@@ -22,13 +22,13 @@ export function FilterForm({ o, save, toast, onDone }) {
   const [f, setF] = useState({ on: true, skip: o.skip, only: o.only }); useEffect(() => setF({ on: o.on || !(o.skip || o.only), skip: o.skip, only: o.only }), [o.on, o.skip, o.only]);
   const out = useMemo(() => nameFilter({ ...f, on: true }), [f]); const go = async (x) => { try { await save(x); onDone?.(); if (!onDone) toast('Saved', 'success'); } catch (e) { toast(e.message, 'error'); } };
   return <form onSubmit={(e) => { e.preventDefault(); go(f); }} data-testid="tx-filter-form">
-    <p className="muted" style={{ marginTop: 0 }}>Counts for what is inside a folder you transfer or compare. A single file you pick yourself always goes.</p>
+    <p className="muted" style={{ marginTop: 0 }}>For files inside a folder. A file you pick yourself always goes.</p>
     <div className="form"><label>Leave out</label><input className="mono" value={f.skip} onChange={(e) => setF({ ...f, skip: e.target.value })} placeholder="*.tmp, Thumbs.db, node_modules/" spellCheck={false} data-testid="tx-skip" />
       <label>Only these files</label><input className="mono" value={f.only} onChange={(e) => setF({ ...f, only: e.target.value })} placeholder="empty = all, e.g. *.csv, *.xlsx" spellCheck={false} data-testid="tx-only" />
       <label>Use the filter</label><div><input type="checkbox" checked={f.on} onChange={(e) => setF({ ...f, on: e.target.checked })} /></div></div>
-    <p className="muted" style={{ fontSize: 12 }}><code>*</code> stands for any text, <code>?</code> for one character. A <code>/</code> at the end means a folder. Separate with commas. Capital letters do not matter.</p>
+    <p className="muted" style={{ fontSize: 12 }}><code>*</code> any text, <code>?</code> one character, <code>/</code> at the end: a folder. Separate with commas.</p>
     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><span className="muted">Example:</span>{TRY.map((n) => { const x = f.on && out?.(n, false); return <span key={n} className={'chip ' + (x ? 'err' : 'ok')} style={x ? { textDecoration: 'line-through' } : undefined}>{n}</span>; })}</div>
-    <div className="row" style={{ gap: 8, marginTop: 14 }}><button className="btn primary" data-testid="tx-filter-save">Save</button>{onDone && <button type="button" className="btn" onClick={onDone}>Cancel</button>}</div>
+    <div className={onDone ? 'form-foot' : 'row'} style={onDone ? undefined : { marginTop: 14 }}>{onDone && <button type="button" className="btn" onClick={onDone}>Cancel</button>}<button className="btn primary" data-testid="tx-filter-save">Save</button></div>
   </form>;
 }
 export const FilterButton = ({ o, save, toast }) => { const [open, setOpen] = useState(false); return <><button className={'btn sm' + (o.on && (o.skip || o.only) ? ' tx-on' : '')} data-testid="tx-filter" onClick={() => setOpen(true)} title={o.on && (o.skip || o.only) ? `On.${o.skip ? ' Leaves out: ' + o.skip : ''}${o.only ? ' Only: ' + o.only : ''}` : 'Leave out files by name, for example *.tmp'}><Icon n="filter" s={13} />Filter{o.on && (o.skip || o.only) ? ': on' : ''}</button>{open && <Modal title="Name filter" onClose={() => setOpen(false)}><FilterForm o={o} save={save} toast={toast} onDone={() => setOpen(false)} /></Modal>}</>; };

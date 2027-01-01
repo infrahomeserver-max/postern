@@ -18,8 +18,8 @@ export default function Home({ user, go, run, openNet, active }) {
   const nColl = colls.items?.length ?? 0, nEnv = envs.items?.length ?? 0, nMock = mocks.items?.length ?? 0;
   const mode = act?.mode;
   const tiles = [
-    { id: 'api', icon: 'api', title: 'Requests', text: 'Send REST and SOAP requests, keep them in collections, use environments.', foot: `${plural(nColl, 'collection')} · ${plural(nEnv, 'environment')}` },
     { id: 'sftp', icon: 'transfer', title: 'Transfer', text: 'Browse and move files over SFTP, with saved connections.', foot: 'SFTP' },
+    { id: 'api', icon: 'api', title: 'Requests', text: 'Send REST and SOAP requests, keep them in collections, use environments.', foot: `${plural(nColl, 'collection')} · ${plural(nEnv, 'environment')}` },
     { id: 'mock', icon: 'mock', title: 'Mocks', text: 'Fake servers that answer like the real thing, for you or your team.', foot: `${plural(nMock, 'mock')}${mode ? ' · ' + (mode === 'off' ? 'server off' : MODE_LABEL[mode]?.toLowerCase()) : ''}` },
     { id: 'settings', icon: 'gear', title: 'Settings', text: 'Appearance, network, mock sharing, backups and your account.', foot: `${NAME} ${VERSION}` },
   ];

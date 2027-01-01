@@ -281,7 +281,7 @@ function buildMenu() {
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.on('web-contents-created', (_e, wc) => { wc.on('will-attach-webview', (ev) => ev.preventDefault()); });
-app.on('before-quit', () => { quitting = true; stopServer(); });
+let openWith = null; app.on('before-quit', () => { quitting = true; stopServer(); }); app.on('will-quit', () => openWith?.clear());
 app.on('window-all-closed', () => app.quit());
 process.on('exit', stopServer);
 for (const sg of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sg, () => { quitting = true; stopServer(); app.quit(); });
@@ -297,6 +297,7 @@ if (RESET < 0) app.whenReady().then(async () => {
   const reset = () => armLock();
   win.webContents.on('before-input-event', reset);
   ipcMain.on('postern:activity', reset);
+  openWith = require('./openwith.cjs').setup({ ipcMain, shell, dialog, getWin: () => win, root: os.homedir(), tempRoot: path.join(app.getPath('userData'), 'open-with'), log: process.env.POSTERN_TEST_OPEN || '' });
   ipcMain.handle('postern:get-port', (e) => { if (!win || e.sender !== win.webContents) return null; return { port, fixed: Number(readConf().fixedPort || 0) || null }; });
   ipcMain.handle('postern:set-port', async (e, n) => {
     if (!win || e.sender !== win.webContents) return { error: 'Not allowed' };

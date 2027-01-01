@@ -2,11 +2,14 @@ import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from 'rea
 import { setJob } from '../../status.js';
 import { api, uid, fmtBytes } from '../../api.js';
 import { Icon, Modal, useToast, Spinner } from '../../ui.jsx';
+import { usePanel, SectionBar, FindBox, useStep } from '../../panels.jsx';
 import { copyWithToast } from '../../clip.js';
 import { useDialogs } from '../../dialogs.jsx';
 import Pane, { join } from './Pane.jsx';
 import { Editor, Preview } from './Viewer.jsx';
-import { usePrefs, ACTIONS } from './prefs.js';
+import { usePrefs, ACTIONS, extOf } from './prefs.js';
+import { useColumns } from './columns.js';
+import { isFtp } from './SiteDialog.jsx';
 import Compare from './Compare.jsx';
 import { useTxOptions, SpeedLimit, FilterButton } from './TxOptions.jsx';
 import { nameFilter } from '../../../../server/namefilter.js';
@@ -31,15 +34,25 @@ function useDir(fetcher, initial, key) {
 }
 
 
+function PickApp({ ctx, onClose, onPick }) {
+  const [q, setQ] = useState(''); const list = ctx.all.filter((a) => a.name.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Modal title={`Open ${ctx.it.name} with`} onClose={onClose} footer={<><button type="button" className="btn" onClick={() => onPick('choose')}>Browse…</button><span className="grow" /><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
+      <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find an app" aria-label="Find an app" style={{ width: '100%', marginBottom: 8 }} onKeyDown={(e) => { if (e.key === 'Enter' && list[0]) onPick(list[0].id); }} />
+      <div className="app-list" role="listbox" aria-label="Apps">{list.map((a) => <button key={a.id} type="button" role="option" aria-selected="false" className="mi" onClick={() => onPick(a.id)}><Icon n="panel" s={13} />{a.name}</button>)}{!list.length && <div className="muted" style={{ padding: 10 }}>No app with that name.</div>}</div>
+    </Modal>);
+}
 function ChooseAction({ ctx, label, onClose, onPick }) {
   const acts = [['transfer', label], ['edit', ACTIONS.edit], ['preview', 'Preview']];
   return (
-    <Modal title={`Open ${ctx.it.name} with…`} onClose={onClose}>
+    <Modal title={`Open ${ctx.it.name} with…`} onClose={onClose} footer={<button type="button" className="btn" onClick={onClose}>Cancel</button>}>
       <div className="col" style={{ gap: 6 }}>{acts.map(([a, l]) => <button key={a} className="btn" style={{ justifyContent: 'flex-start' }} onClick={() => onPick(a)}>{l}</button>)}</div>
       <p className="muted" style={{ marginTop: 10 }}>Set a default per file type in Settings → File transfer.</p>
     </Modal>);
 }
 
+const oldLog = (() => { try { return localStorage.getItem('dh.txLog') === '0' ? 'min' : ''; } catch { return ''; } })();   // folded in 0.2.52 stays folded
+const has = (text, words) => { const t = text.toLowerCase(); return words.toLowerCase().split(/\s+/).filter(Boolean).every((w) => t.includes(w)); };
 const loadView = () => { try { return JSON.parse(localStorage.getItem('dh.txView') || '{}'); } catch { return {}; } };
 
 export default function Session({ sess, localEnabled, active, onClose }) {
@@ -47,7 +60,10 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   const toast = useToast(); const dlg = useDialogs();
   const [log, setLog] = useState(() => [{ t: Date.now(), text: `Connected to ${sess.name}`, kind: 'ok' }]);
   const addLog = useCallback((text, kind = '') => setLog(l => [...l.slice(-299), { t: Date.now(), text, kind }]), []);
-  const rawRemote = useCallback((p) => api(`/sftp/${sid}/list?path=${encodeURIComponent(p)}`), [sid]);
+  const cols = useColumns(); const wantChanged = useRef(false); wantChanged.current = cols.on.includes('ctime') && !isFtp(sess.protocol); const told = useRef(false);
+  const rawRemote = useCallback((p) => api(`/sftp/${sid}/list?path=${encodeURIComponent(p)}${wantChanged.current ? '&changed=1' : ''}`).then((r) => { if (r.changed === false && !told.current) { told.current = true; toast('This server does not report when files were changed: it allows file transfer only, no commands.', 'info', { ms: 7000 }); } return r; }), [sid]); // eslint-disable-line
+  const [zone, setZone] = useState(null); const askZone = useCallback(async () => { try { const { zone: z } = await api(`/sftp/${sid}/zone`); setZone(z); if (!z) toast('This server does not say its time zone: it allows file transfer only, no commands.', 'info', { ms: 7000 }); return z; } catch (e) { toast(e.message, 'error'); return null; } }, [sid]); // eslint-disable-line
+  useEffect(() => { if (cols.zone === 'server' && !zone && !isFtp(sess.protocol)) api(`/sftp/${sid}/zone`).then((r) => setZone(r.zone)).catch(() => {}); }, [cols.zone]); // eslint-disable-line
   const rawLocal = useCallback((p) => api(`/local/list?path=${encodeURIComponent(p)}`), []);
   const logged = useCallback((fn, who) => async (p) => {
     addLog(`${who}Listing directory ${p}`);
@@ -56,9 +72,9 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   }, [addLog]);
   const remoteFetch = useMemo(() => logged(rawRemote, ''), [logged, rawRemote]);
   const localFetch = useMemo(() => logged(rawLocal, 'Local: '), [logged, rawLocal]);
-  const [logOpen, setLogOpenS] = useState(() => { try { return localStorage.getItem('dh.txLog') !== '0'; } catch { return true; } });
-  const setLogOpen = (v) => { setLogOpenS(v); try { localStorage.setItem('dh.txLog', v ? '1' : '0'); } catch { /* */ } };
-  const logBox = useRef(null); useEffect(() => { const el = logBox.current; if (el) el.scrollTop = el.scrollHeight; }, [log, logOpen]);
+  const logP = usePanel('txlog', { size: 92, min: 40, max: 700, mode: oldLog }), queueP = usePanel('txqueue', { size: 150, min: 50, max: 700 });
+  const [logFind, setLogFind] = useState(''); const [qFind, setQFind] = useState('');
+  const logBox = useRef(null); useEffect(() => { const el = logBox.current; if (el) el.scrollTop = el.scrollHeight; }, [log, logP.mode, logP.size]); // eslint-disable-line
   const [remote, goRemote] = useDir(remoteFetch, sess.cwd, sid);
   const [remote2, goRemote2] = useDir(remoteFetch, sess.cwd, sid);
   const [local, goLocal] = useDir(localFetch, '/', 'local');
@@ -234,26 +250,53 @@ export default function Session({ sess, localEnabled, active, onClose }) {
     if (a === 'ask') return setChoose({ id, it });
     const o = otherOf(id), kind = kindOf(id), p = join(dirOf(id), it.name);
     if (a === 'edit') return setViewer({ type: 'edit', kind, path: p });
+    if (a === 'app') { if (shellApi) return openApp(id, it, 'default'); return setChoose({ id, it }); }
     if (a === 'preview') return setViewer({ type: 'preview', kind, path: p });
     if (o) return transfer(id, o, [it.name]);
     if (kind === 'remote') return downloadBrowser(p, it.size, it.name);
     toast('Open the server pane next to Local to copy files', 'info');
   };
   const transferLabel = (id) => { const o = otherOf(id); return o ? (copyLabel(id)) : kindOf(id) === 'remote' ? 'Download' : 'Upload'; };
+  /* apps on this computer: only in the desktop app. A server file is opened as a private copy and goes back after a question. */
+  const shellApi = window.posternShell?.openLocal ? window.posternShell : null; const copies = useRef(new Map()); const [pickApp, setPickApp] = useState(null); const asking = useRef(new Set());
+  const openApp = async (id, it, how) => {
+    const kind = kindOf(id), p = join(dirOf(id), it.name);
+    try {
+      if (kind === 'local') { const r = await shellApi.openLocal(p, how); if (r?.error) toast(r.error, 'error'); return; }
+      if (it.size > 200 * 1024 * 1024) return toast('Files over 200 MB are not opened this way. Download it instead.', 'error');
+      const res = await fetch(`/api/sftp/${sid}/download?path=${encodeURIComponent(p)}`, { headers: { 'X-Requested-With': 'devhub' } }); if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not read the file');
+      const r = await shellApi.openCopy(it.name, await res.arrayBuffer(), how); if (r?.error) return toast(r.error, 'error'); if (!r?.id) return;
+      copies.current.set(r.id, { path: p, name: it.name, size: it.size, mtime: it.mtime }); addLog(`Opened ${p} on this computer`); toast(`${it.name} is open as a copy. When you save it there, Postern asks whether to upload it.`, 'info', { ms: 6000 });
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const copyChanged = useRef(null); copyChanged.current = async (cid) => {
+    const c = copies.current.get(cid); if (!c || asking.current.has(cid)) return; asking.current.add(cid);
+    try {
+      const dir = c.path.slice(0, c.path.lastIndexOf('/')) || '/'; const now = await rawRemote(dir).then((r) => r.items.find((x) => x.name === c.name)).catch(() => null); const moved = now && (now.size !== c.size || Math.abs(now.mtime - c.mtime) > 2000);
+      if (!(await dlg.confirm(`Upload ${c.name}?`, `You saved the copy of ${c.path}.${moved ? ' The file on the server was changed by someone else since you opened it, and would be replaced.' : ' The file on the server will be replaced.'}`, !!moved))) return;
+      const r = await shellApi.readCopy(cid); if (r?.error) throw new Error(r.error);
+      const res = await fetch(`/api/sftp/${sid}/upload?path=${encodeURIComponent(c.path)}`, { method: 'PUT', body: r.data, headers: { 'X-Requested-With': 'devhub', 'Content-Type': 'application/octet-stream' } }); if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Upload failed');
+      const after = await rawRemote(dir).then((x) => x.items.find((y) => y.name === c.name)).catch(() => null); if (after) Object.assign(c, { size: after.size, mtime: after.mtime }); addLog(`File transfer successful: ${c.path}`, 'ok'); toast(`${c.name} uploaded`, 'success'); order.filter((x) => kindOf(x) === 'remote').forEach(refreshPane);
+    } catch (e) { toast(`${c.name} was not uploaded: ${e.message}`, 'error'); } finally { asking.current.delete(cid); }
+  };
+  useEffect(() => { if (!shellApi?.onCopyChanged) return undefined; const mine = copies.current; const off = shellApi.onCopyChanged((cid) => copyChanged.current(cid)); return () => { off(); for (const k of mine.keys()) shellApi.closeCopy(k); }; }, []); // eslint-disable-line
+  const [apps, setApps] = useState({});   // by file type, asked for when a file is selected so the menu is complete when it opens
+  const askedApps = useRef(new Set()); const needApps = (name) => { const x = extOf(name); if (shellApi && !askedApps.current.has(x) && askedApps.current.add(x)) shellApi.appsFor(name).then((r) => r && !r.error && setApps((o) => ({ ...o, [x]: r }))).catch(() => {}); };
+  useEffect(() => { if (!shellApi || !active) return; const seen = new Map(); for (const id of order) for (const x of refs.current[id].items || []) if (x.type === 'file' && seen.size < 40) { const e = extOf(x.name); if (!seen.has(e)) seen.set(e, x.name); } seen.forEach((n) => needApps(n)); }, [local.items, remote.items, remote2.items, active]); // eslint-disable-line
   const openWith = (id, it) => {
-    const acts = ['transfer', 'edit', 'preview']; const label = (a) => a === 'transfer' ? transferLabel(id) : a === 'edit' ? 'Edit in built-in editor' : 'Preview';
-    return { label: 'Open with', sub: acts.map(a => ({ label: label(a), run: () => runFile(id, it, a) })) };
+    const acts = ['transfer', 'edit', 'preview']; const label = (a) => a === 'transfer' ? transferLabel(id) : a === 'edit' ? 'Built-in editor' : 'Preview'; const icon = { transfer: 'transfer', edit: 'edit', preview: 'eye' }; const a = apps[extOf(it.name)]; needApps(it.name);
+    return { label: 'Open with', icon: 'expand', sub: [...acts.map(x => ({ label: label(x), icon: icon[x], run: () => runFile(id, it, x) })), ...(shellApi ? ['-', { heading: 'On this computer' }, { label: 'Default app', icon: 'panel', run: () => openApp(id, it, 'default') }, ...(a?.fit || []).slice(0, 8).map((x) => ({ label: x.name, icon: 'panel', run: () => openApp(id, it, x.id) })), { label: 'Choose an app…', icon: 'dots', run: async () => { const r = a || await shellApi.appsFor(it.name).catch(() => null); if (r?.platform === 'linux' && r.all.length) setPickApp({ id, it, all: r.all }); else openApp(id, it, 'choose'); } }] : [])] };
   };
   const menu = (id) => (it, items) => {
     const kind = kindOf(id), dirp = dirOf(id), A = act(id);
-    if (!it) return [{ label: 'New folder', run: () => A('mkdir', []) }, { label: 'New file', run: () => A('newfile', []) }, ...(kind === 'remote' ? [{ label: 'Upload files…', run: () => A('uploadPick', []) }] : []), { label: 'Refresh', run: () => A('refresh', []) }];
+    if (!it) return [{ label: 'New folder…', icon: 'folder', run: () => A('mkdir', []) }, { label: 'New file…', icon: 'file', run: () => A('newfile', []) }, ...(kind === 'remote' ? [{ label: 'Upload files…', icon: 'upload', run: () => A('uploadPick', []) }] : []), '-', { label: 'Refresh', icon: 'refresh', run: () => A('refresh', []) }];
     return [
-      it.type === 'dir' ? { label: 'Open', run: () => goFn[id](join(dirp, it.name)) } : { label: 'Open (default action)', run: () => runFile(id, it, actionFor(it.name)) },
+      it.type === 'dir' ? { label: 'Open', icon: 'folder', run: () => goFn[id](join(dirp, it.name)) } : { label: 'Open', icon: 'file', run: () => runFile(id, it, actionFor(it.name)) },
       ...(it.type === 'file' && items.length === 1 ? [openWith(id, it)] : []),
-      { label: transferLabel(id), run: () => otherOf(id) ? A('copyOver', items) : kind === 'remote' ? A('download', items) : null }, '-',
-      { label: 'Rename', disabled: items.length !== 1, run: () => A('rename', items) },
-      ...(kind === 'remote' ? [{ label: 'Permissions…', disabled: items.length !== 1, run: () => A('chmod', items) }] : []),
-      { label: 'Copy path', disabled: items.length !== 1, run: () => A('copyPath', items) }, '-', { label: 'Delete', run: () => A('delete', items) }];
+      { label: transferLabel(id), icon: kind === 'local' ? 'upload' : 'download', run: () => otherOf(id) ? A('copyOver', items) : kind === 'remote' ? A('download', items) : null }, '-',
+      { label: 'Rename…', icon: 'edit', disabled: items.length !== 1, run: () => A('rename', items) },
+      ...(kind === 'remote' ? [{ label: 'Permissions…', icon: 'lock', disabled: items.length !== 1, run: () => A('chmod', items) }] : []),
+      { label: 'Copy path', icon: 'copy', disabled: items.length !== 1, run: () => A('copyPath', items) }, '-', { label: 'Delete', icon: 'trash', danger: true, run: () => A('delete', items) }];
   };
   const dropTo = (id) => (d) => transfer(d.id, id, d.names, d.path);
   const dropToDir = (id) => (d, target) => transfer(d.id, id, d.names, d.path, target);
@@ -264,14 +307,22 @@ export default function Session({ sess, localEnabled, active, onClose }) {
   };
   const clearRows = (rows) => { const ids = rows.filter((x) => x.via === 'server').map((x) => x.id); if (ids.length) api('/sftp/jobs/remove', { method: 'POST', body: { ids } }).then(() => order.forEach(refreshPane)).catch(() => {}); setQueue((q) => q.filter((x) => !rows.includes(x))); };
   const finished = queue.filter(q => ENDED.includes(q.state)), failedRows = queue.filter((q) => q.state === 'error');
+  const first = useRef(true); useEffect(() => { if (first.current) { first.current = false; return; } if (cols.on.includes('ctime')) order.filter((x) => kindOf(x) === 'remote').forEach(refreshPane); }, [cols.on.includes('ctime')]); // eslint-disable-line
   const running = queue.filter(q => ACTIVE.includes(q.state));
   const waiting = queue.some((q) => q.state === 'waiting'); useEffect(() => { if (!waiting) return undefined; const t = setInterval(() => beat((n) => n + 1), 500); return () => clearInterval(t); }, [waiting]);
   const stateText = (x) => { const amount = `${fmtBytes(x.done)}${x.total ? ' / ' + fmtBytes(x.total) : ''}`; const n = x.count > 1 ? `${x.files} of ${x.count} files · ` : ''; if (x.state === 'running') return `${n}${amount}${x.speed ? ` · ${fmtBytes(x.speed)}/s` : ''}`; if (x.state === 'done') return `${x.count > 1 ? x.count + ' files · ' : ''}${fmtBytes(x.total || x.done)}`; if (x.state === 'paused') return `Paused · ${n}${amount}`; if (x.state === 'waiting') { const s = Math.max(0, Math.ceil(((x.nextTry || 0) - Date.now()) / 1000)); return `Attempt ${x.attempt} of ${x.attempts}${s ? ` in ${s} s` : '…'}`; } return { queued: 'Waiting its turn', error: 'Failed', cancelled: 'Cancelled' }[x.state] || x.state; };
   const rDone = running.reduce((a, x) => a + (x.done || 0), 0), rTotal = running.reduce((a, x) => a + (x.total || 0), 0);
   const rSpeed = running.reduce((a, x) => a + (x.speed || 0), 0);
 
+  const logHits = logFind.trim() ? log.filter((l) => has(l.text, logFind)) : log, qHits = qFind.trim() ? queue.filter((x) => has(`${x.name} ${x.current || ''} ${x.error || ''} ${x.note || ''} ${stateText(x)}`, qFind)) : queue;
+  const [logAt, logStep] = useStep(logFind, logHits.length), [qAt, qStep] = useStep(qFind, qHits.length);
+  useEffect(() => { if (logFind.trim() || qFind.trim()) document.querySelectorAll('.tx-log .hit-now, .queue .hit-now').forEach((e) => e.scrollIntoView({ block: 'nearest' })); }, [logAt, qAt, logFind, qFind]);
+  /* each pane can be minimized or fill the page; with one pane there is nothing to fill */
+  const big = logP.isMax || (queueP.isMax && queue.length > 0); const paneMin = order.length > 1 ? (vw.min || []).filter((x) => order.includes(x)).slice(0, 1) : []; const paneMax = order.length > 1 && !paneMin.length && order.includes(vw.max) ? vw.max : ''; const isPaneMin = (id) => paneMin.includes(id) && paneMax !== id;
+  const paneP = (id) => ({ only: order.length < 2, isMin: isPaneMin(id), isMax: paneMax === id, fold: () => order.length > 1 && setView({ min: isPaneMin(id) ? [] : [id], max: '' }), fill: () => setView({ max: paneMax === id ? '' : id, min: [] }) });
+
   return (
-    <div className="col" style={{ flex: 1, minWidth: 0, display: active ? 'flex' : 'none' }}>
+    <div className="col" style={{ flex: 1, minWidth: 0, minHeight: 0, display: active ? 'flex' : 'none' }}>
       <div className="tx-view" aria-label="Pane layout">
         <div className="seg" role="group" aria-label="Panes">
           <button className={mode === 'lr' ? 'on' : ''} disabled={!localEnabled} title={localEnabled ? 'This computer and the server' : 'Needs the Local pane (desktop app, or DEVHUB_LOCAL_ROOT on the server)'} onClick={() => setView({ mode: 'lr' })} data-testid="mode-lr">Local + Server</button>
@@ -285,32 +336,37 @@ export default function Session({ sess, localEnabled, active, onClose }) {
         <span className="grow" />
         <div className="tx-opts">{order.length > 1 && <button className="btn sm" data-testid="tx-compare" onClick={() => setCmp(true)} title="What is different between the two open folders"><Icon n="collapse" s={13} />Compare</button>}
         <FilterButton o={opt} save={saveOpt} toast={toast} /><SpeedLimit o={opt} save={saveOpt} dlg={dlg} toast={toast} /></div>
-        {!localEnabled && <span className="muted" style={{ fontSize: 11.5 }}>Local pane: desktop app, or set DEVHUB_LOCAL_ROOT on the server.</span>}
+        {!localEnabled && <span className="muted" style={{ fontSize: 11.5 }}>Local pane: in the desktop app</span>}
       </div>
-      <div className="tx-log" data-testid="tx-log">
-        <div className="row" style={{ gap: 6 }}><button className="icon-btn" aria-label={logOpen ? 'Hide log' : 'Show log'} aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}><Icon n={logOpen ? 'chevd' : 'chev'} s={14} /></button><b style={{ fontWeight: 600, fontSize: 12.5 }}>Connection log</b><span className="muted" style={{ fontSize: 11.5 }}>{log[log.length - 1]?.text}</span><span className="grow" />
-          {logOpen && <><button className="btn sm ghost" onClick={() => copyWithToast(log.map(l => `${new Date(l.t).toLocaleTimeString()} ${l.text}`).join('\n'), toast, 'Log copied')}>Copy</button><button className="btn sm ghost" onClick={() => setLog([])}>Clear</button></>}</div>
-        {logOpen && <div className="tx-log-body mono" ref={logBox} aria-live="off">{log.length ? log.map((l, i) => <div key={i} className={l.kind}><span className="muted">{new Date(l.t).toLocaleTimeString([], { hour12: false })}</span> {l.text}</div>) : <span className="muted">Nothing yet.</span>}</div>}
-      </div>
-      <div ref={splitRef} className={'tx-split ' + dirV}>
+      {!queueP.isMax && <div className={'tx-log' + (logP.isMax ? ' full' : '')} data-testid="tx-log">
+        <SectionBar title="Connection log" p={logP} testid="log-head" info={<span className="muted ellipsis" style={{ minWidth: 0 }}>{log[log.length - 1]?.text}</span>}>
+          <FindBox value={logFind} onChange={setLogFind} at={logAt} count={logHits.length} go={logStep} label="Find in the log" testid="txlog-find" />
+          <button type="button" className="btn sm" onClick={() => copyWithToast(log.map(l => `${new Date(l.t).toLocaleTimeString()} ${l.text}`).join('\n'), toast, 'Log copied')}>Copy</button><button type="button" className="btn sm" disabled={!log.length} onClick={() => setLog([])}>Clear</button></SectionBar>
+        {!logP.isMin && <div className="tx-log-body mono" style={logP.isMax ? { flex: 1 } : { height: logP.size }} ref={logBox} tabIndex={0} role="region" aria-label="Connection log" aria-live="off">{log.length ? logHits.map((l, i) => <div key={i} className={(l.kind || '') + (logFind.trim() && i === logAt ? ' hit-now' : '')}><span className="muted">{new Date(l.t).toLocaleTimeString([], { hour12: false })}</span> {l.text}</div>) : <span className="muted">Nothing yet.</span>}</div>}
+        {!logP.mode && <div className="tree-gutter" role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Resize connection log" aria-valuenow={logP.size} title="Drag to resize" onPointerDown={logP.drag(1)} onKeyDown={logP.onKey(1)} />}
+      </div>}
+      <div ref={splitRef} className={'tx-split ' + dirV} style={big ? { display: 'none' } : undefined}>
         {order.map((id, ix) => {
+          if (paneMax && paneMax !== id) return null;
           const k = kindOf(id); const s = st[id];
-          return <Fragment key={id}>{ix === 1 && <div className={'tx-gutter ' + dirV} role="separator" aria-orientation={dirV === 'h' ? 'vertical' : 'horizontal'} tabIndex={0} aria-valuenow={Math.round(ratio * 100)} title="Drag to resize the panes (double-click to reset)" data-testid="tx-gutter" onPointerDown={startSplit} onDoubleClick={() => setView({ ratio: 0.5 })} onKeyDown={(e) => { const d = dirV === 'h' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']; if (e.key === d[0]) setView({ ratio: ratio - 0.05 }); if (e.key === d[1]) setView({ ratio: ratio + 0.05 }); }} />}<Pane id={id} kind={k} title={titleOf(id)} {...s} home={k === 'local' ? '/' : sess.cwd} copyTo={copyLabel(id)}
+          return <Fragment key={id}>{ix === 1 && !paneMax && !paneMin.length && <div className={'tx-gutter ' + dirV} role="separator" aria-orientation={dirV === 'h' ? 'vertical' : 'horizontal'} tabIndex={0} aria-valuenow={Math.round(ratio * 100)} title="Drag to resize the panes (double-click to reset)" data-testid="tx-gutter" onPointerDown={startSplit} onDoubleClick={() => setView({ ratio: 0.5 })} onKeyDown={(e) => { const d = dirV === 'h' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']; if (e.key === d[0]) setView({ ratio: ratio - 0.05 }); if (e.key === d[1]) setView({ ratio: ratio + 0.05 }); }} />}<Pane id={id} place={k === 'local' ? 'l' : isFtp(sess.protocol) ? 'f' : 's'} zone={zone} askZone={askZone} p={paneP(id)} strip={dirV === 'h'} kind={k} title={titleOf(id)} {...s} home={k === 'local' ? '/' : sess.cwd} copyTo={copyLabel(id)}
             onGo={(p) => { setSel(id)(new Set()); goFn[id](p); }} onAction={act(id)} selection={sel[id]} setSelection={setSel(id)} menuFor={menu(id)} onDropItems={dropTo(id)} onDropToDir={dropToDir(id)} fetchDir={k === 'local' ? rawLocal : rawRemote}
-            onDropFiles={k === 'remote' ? (files) => uploadMany(files, dirOf(id), id) : undefined} onStatus={id === order[order.length - 1] ? setStatusR : undefined} style={order.length > 1 ? { flex: `${ix === 0 ? ratio : 1 - ratio} 1 0`, minWidth: 0, minHeight: 0 } : undefined} /></Fragment>;
+            onDropFiles={k === 'remote' ? (files) => uploadMany(files, dirOf(id), id) : undefined} onStatus={id === order[order.length - 1] ? setStatusR : undefined} style={isPaneMin(id) ? { flex: 'none' } : order.length > 1 && !paneMax ? { flex: `${ix === 0 ? ratio : 1 - ratio} 1 0`, minWidth: 0, minHeight: 0 } : undefined} /></Fragment>;
         })}
       </div>
-      {queue.length > 0 && (
-        <div className="queue" aria-label="Transfer queue">
-          <div className="row" style={{ padding: '4px 12px', background: 'var(--panel2)', position: 'sticky', top: 0 }}>
-            <b>Transfers</b><span className="muted">{running.length} active · {finished.length} finished{failedRows.length > 0 && ` · ${failedRows.length} failed`}</span><span className="grow" />
+      {queue.length > 0 && !logP.isMax && (
+        <div className={'queue' + (queueP.isMax ? ' full' : '')} aria-label="Transfer queue">
+          {!queueP.mode && <div className="tree-gutter top" role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Resize transfers" aria-valuenow={queueP.size} title="Drag to resize" onPointerDown={queueP.drag(-1)} onKeyDown={queueP.onKey(-1)} />}
+          <SectionBar title="Transfers" p={queueP} testid="queue-head" info={<span className="muted">{running.length} active · {finished.length} finished{failedRows.length > 0 && ` · ${failedRows.length} failed`}</span>}>
+            <FindBox value={qFind} onChange={setQFind} at={qAt} count={qHits.length} go={qStep} label="Find in transfers" testid="q-find" />
             {(running.length > 0 || paused) && <button className={'btn sm' + (paused ? ' primary' : '')} data-testid="q-pause" onClick={() => setPaused(!paused)} title={paused ? 'Go on where it stopped' : 'Stops in the middle of a file and goes on from there later. A file dropped in from outside finishes first.'}>{paused ? 'Continue' : 'Pause'}</button>}
             {failedRows.length > 0 && <button className="btn sm" data-testid="q-retry-all" onClick={() => failedRows.forEach(retry)}><Icon n="refresh" s={13} />Retry {failedRows.length === 1 ? 'failed' : `all ${failedRows.length} failed`}</button>}
-            {finished.length > 0 && <button className="btn sm ghost" data-testid="q-clear" onClick={() => clearRows(finished)} title={failedRows.length ? 'Also removes the half files of failed transfers' : undefined}>Clear finished</button>}
-          </div>
+            {finished.length > 0 && <button className="btn sm" data-testid="q-clear" onClick={() => clearRows(finished)} title={failedRows.length ? 'Also removes the half files of failed transfers' : undefined}>Clear finished</button>}
+          </SectionBar>
+          {!queueP.isMin && <div className="queue-body" style={queueP.isMax ? { flex: 1 } : { maxHeight: queueP.size }}>
           {paused && running.length > 0 && <div className="q-note" role="status">The queue is paused.</div>}
-          {queue.map(x => (
-            <Fragment key={x.id}><div className="q-row" data-testid="q-row" data-state={x.state}>
+          {qHits.map((x, i) => (
+            <Fragment key={x.id}><div className={'q-row' + (qFind.trim() && i === qAt ? ' hit-now' : '')} data-testid="q-row" data-state={x.state}>
               <Icon n={x.dir === 'up' ? 'upload' : x.dir === 'copy' ? 'copy' : 'download'} s={14} c={x.dir === 'up' ? 'var(--info)' : 'var(--ok)'} />
               <span className="ellipsis" title={[x.name, x.error, x.note].filter(Boolean).join('\n')}>{x.name}{x.state === 'waiting' && <span style={{ color: 'var(--warn)' }}> — connection lost, connecting again</span>}{x.state === 'running' && x.count > 1 && x.current && <span className="muted"> — {x.current}</span>}{x.error && <span style={{ color: 'var(--err)' }}> — {x.error}</span>}{x.note && !x.error && <span style={{ color: 'var(--warn)' }}> — {x.note}</span>}</span>
               <div><div className="progress"><div style={{ width: (x.state === 'done' ? 100 : x.total ? Math.min(100, (x.done / x.total) * 100) : 0) + '%', background: x.state === 'error' ? 'var(--err)' : x.state === 'done' ? 'var(--ok)' : ['paused', 'waiting'].includes(x.state) ? 'var(--warn)' : undefined }} /></div></div>
@@ -322,6 +378,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
                 {ACTIVE.includes(x.state) && <button className="btn sm ghost" onClick={() => cancel(x)}>Cancel</button>}</span>
             </div>
               {openRow === x.id && x.failedCount > 0 && <div className="q-why" data-testid="q-reasons"><div className="row"><b>{x.failedCount} not transferred</b><span className="grow" /><button className="btn sm ghost" onClick={() => copyWithToast(x.failed.map((f) => `${f.name}\t${f.error}`).join('\n'), toast, 'List copied')}>Copy list</button></div>{x.failed.map((f) => <div key={f.name} className="q-fail"><span className="mono ellipsis" title={f.name}>{f.name}</span><span>{f.error}</span></div>)}{x.failedCount > x.failed.length && <div className="muted">and {x.failedCount - x.failed.length} more</div>}</div>}</Fragment>))}
+          </div>}
         </div>)}
       <div className="statusbar">
         <span><span className="dot" style={{ background: 'var(--ok)' }} /> Connected to {sess.name}</span>
@@ -335,6 +392,7 @@ export default function Session({ sess, localEnabled, active, onClose }) {
       </div>
       {dlg.el}
       {cmp && order.length > 1 && <Compare sid={sid} a={{ kind: kindOf(order[0]), path: dirOf(order[0]), title: titleOf(order[0]) }} b={{ kind: kindOf(order[1]), path: dirOf(order[1]), title: titleOf(order[1]) }} filterOn={opt.on && !!(opt.skip || opt.only)} onCopy={copyPicked} onClose={() => setCmp(false)} />}
+      {pickApp && <PickApp ctx={pickApp} onClose={() => setPickApp(null)} onPick={(app) => { const { id, it } = pickApp; setPickApp(null); openApp(id, it, app); }} />}
       {choose && <ChooseAction ctx={choose} label={transferLabel(choose.id)} onClose={() => setChoose(null)} onPick={(a) => { const { id, it } = choose; setChoose(null); runFile(id, it, a); }} />}
       {viewer?.type === 'edit' && <Editor sid={sid} kind={viewer.kind} path={viewer.path} onClose={() => { setViewer(null); order.forEach(refreshPane); }} />}
       {viewer?.type === 'preview' && <Preview sid={sid} kind={viewer.kind} path={viewer.path} onClose={() => setViewer(null)} />}

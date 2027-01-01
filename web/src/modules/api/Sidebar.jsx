@@ -1,5 +1,5 @@
 import { useState, useMemo, memo, useEffect } from 'react';
-import { Icon, useContextMenu, useDebounced, SideResizer, SideRestore } from '../../ui.jsx';
+import { Icon, useContextMenu, under, useDebounced, SideResizer, SideRestore } from '../../ui.jsx';
 import { countRequests } from './engine.js';
 import { fmtDate } from '../../api.js';
 import PanelBar from '../../panelbar.jsx';
@@ -8,51 +8,50 @@ const kindOk = (it, f) => f === 'all' || (f === 'soap') === !!it.soap;
 const matches = (it, q, f = 'all') => it.type === 'folder' ? it.items.some(c => matches(c, q, f)) || (f === 'all' && it.name.toLowerCase().includes(q)) : kindOk(it, f) && (it.name + ' ' + it.url + ' ' + it.method + (it.soap ? ' soap ' + it.soap.operation : '')).toLowerCase().includes(q);
 const Badge = ({ it }) => it.soap ? <span className="method m-SOAP">SOAP</span> : <span className={'method m-' + it.method}>{it.method === 'DELETE' ? 'DEL' : it.method}</span>;
 
-const Node = memo(function Node({ it, cid, depth, open, toggle, q, act, activeId, f }) {
-  const [ctx, ctxEl] = useContextMenu();
+/* The same buttons on every row: run, add, more. */
+const Row = ({ kids }) => <span className="acts">{kids.filter(Boolean).map(([icon, title, run, id]) => <button key={icon} type="button" className="icon-btn" title={title} aria-label={title} data-testid={id} aria-haspopup={icon === 'dots' ? 'menu' : undefined} onClick={(e) => { e.stopPropagation(); run(e); }}><Icon n={icon} s={icon === 'dots' ? 14 : 13} /></button>)}</span>;
+const keys = (run) => (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); run(); } };
+const addItems = (act, cid, it) => [{ label: 'Add request', icon: 'plus', run: () => act('addReq', cid, it) }, { label: 'Add SOAP request', icon: 'code', run: () => act('addSoap', cid, it) }, { label: 'Add WebSocket', icon: 'swap', run: () => act('addWs', cid, it) }, { label: 'Add folder', icon: 'folder', run: () => act('addFolder', cid, it) }, '-'];
+const ends = (act, cid, it) => [{ label: 'Rename…', icon: 'edit', run: () => act('rename', cid, it) }, { label: 'Duplicate', icon: 'copy', run: () => act('dup', cid, it) }, { label: 'Move to', icon: 'folder', sub: act.places(cid, it) }, '-', { label: it.type === 'folder' ? 'Delete folder' : 'Delete request', icon: 'trash', danger: true, run: () => act('delete', cid, it) }];
+
+const Node = memo(function Node({ it, cid, depth, open, toggle, q, act, activeId, f, ctx }) {
   if ((q || f !== 'all') && !matches(it, q, f)) return null;
   const pad = 8 + depth * 14;
   if (it.type === 'folder') {
-    const isOpen = q || open.has(it.id);
+    const isOpen = q || open.has(it.id); const menu = () => [...addItems(act, cid, it), ...ends(act, cid, it)];
     return <>
-      <div className="tree-item" style={{ paddingLeft: pad }} onClick={() => toggle(it.id)} onContextMenu={(e) => ctx(e, [
-        { label: 'Add request', run: () => act('addReq', cid, it) }, { label: 'Add SOAP request', run: () => act('addSoap', cid, it) }, { label: 'Add WebSocket', run: () => act('addWs', cid, it) }, { label: 'Add folder', run: () => act('addFolder', cid, it) }, '-',
-        { label: 'Rename', run: () => act('rename', cid, it) }, { label: 'Delete', run: () => act('delete', cid, it) }])}>
-        <Icon n={isOpen ? 'chevd' : 'chev'} s={12} /><Icon n="folder" s={14} c="var(--warn)" /><span className="grow ellipsis">{it.name}</span>
-        <span className="acts"><button className="icon-btn" title="Add request" onClick={(e) => { e.stopPropagation(); act('addReq', cid, it); }}><Icon n="plus" s={13} /></button></span>
-        {ctxEl}
+      <div className="tree-item" style={{ paddingLeft: pad }} data-testid="req-folder" tabIndex={0} role="treeitem" aria-selected={false} aria-expanded={!!isOpen} onKeyDown={keys(() => toggle(it.id))} onClick={() => toggle(it.id)} onContextMenu={(e) => ctx(e, menu())}>
+        <Icon n={isOpen ? 'chevd' : 'chev'} s={12} /><Icon n="folder" s={14} c="var(--accent2)" /><span className="grow ellipsis" title={it.name}>{it.name}</span><span className="muted num">{countRequests(it.items)}</span>
+        <Row kids={[['plus', 'Add request', () => act('addReq', cid, it)], ['dots', 'Menu for ' + it.name, (e) => ctx(under(e), menu())]]} />
       </div>
-      {isOpen && it.items.map(c => <Node key={c.id} it={c} cid={cid} depth={depth + 1} open={open} toggle={toggle} q={q} act={act} activeId={activeId} f={f} />)}
+      {isOpen && it.items.map(c => <Node key={c.id} it={c} cid={cid} depth={depth + 1} open={open} toggle={toggle} q={q} act={act} activeId={activeId} f={f} ctx={ctx} />)}
     </>;
   }
+  const menu = () => [{ label: 'Open', icon: 'send', run: () => act('open', cid, it) }, { label: it.ws ? 'Open and connect' : 'Open and send', icon: 'play', run: () => act('openSend', cid, it) }, '-', ...ends(act, cid, it)];
   return (
-    <div className={'tree-item' + (activeId === it.id ? ' active' : '')} style={{ paddingLeft: pad + 16 }} onClick={() => act('open', cid, it)}
-      onContextMenu={(e) => ctx(e, [{ label: 'Open', run: () => act('open', cid, it) }, { label: 'Duplicate', run: () => act('dup', cid, it) }, { label: 'Rename', run: () => act('rename', cid, it) }, '-', { label: 'Delete', run: () => act('delete', cid, it) }])}>
-      <Badge it={it} /><span className="grow ellipsis">{it.name}</span>{ctxEl}
+    <div className={'tree-item' + (activeId === it.id ? ' active' : '')} data-testid="req-row" style={{ paddingLeft: pad + 16 }} tabIndex={0} role="treeitem" aria-selected={activeId === it.id} onKeyDown={keys(() => act('open', cid, it))} onClick={() => act('open', cid, it)} onContextMenu={(e) => ctx(e, menu())}>
+      <Badge it={it} /><span className="grow ellipsis" title={it.name}>{it.name}</span>
+      <Row kids={[['play', it.ws ? 'Open and connect' : 'Open and send', () => act('openSend', cid, it), 'req-run'], ['dots', 'Menu for ' + it.name, (e) => ctx(under(e), menu()), 'req-menu']]} />
     </div>);
 });
 
-function Collection({ c, open, toggle, q, act, activeId, f }) {
-  const [ctx, ctxEl] = useContextMenu();
+function Collection({ c, open, toggle, q, act, activeId, f, ctx }) {
   const isOpen = q || open.has(c.id);
   if ((q || f !== 'all') && !c.items.some(i => matches(i, q, f))) return null;
+  const menu = () => [...addItems(act, c.id, null), { label: 'Run collection…', icon: 'play', run: () => act('run', c.id) }, '-', { label: 'Rename…', icon: 'edit', run: () => act('renameColl', c.id) }, { label: 'Duplicate', icon: 'copy', run: () => act('dupColl', c.id) },
+    { label: 'Export', icon: 'download', sub: [{ label: 'Collection file (v2.1 JSON)', run: () => act('export', c.id) }, { label: 'OpenAPI 3 (JSON)', run: () => act('exportOpenApi', c.id) }, { label: 'SOAP test project (XML)', run: () => act('exportSoap', c.id) }] }, '-', { label: 'Delete collection', icon: 'trash', danger: true, run: () => act('deleteColl', c.id) }];
   return <>
-    <div className="tree-item" onClick={() => toggle(c.id)} onContextMenu={(e) => ctx(e, [
-      { label: 'Add request', run: () => act('addReq', c.id, null) }, { label: 'Add SOAP request', run: () => act('addSoap', c.id, null) }, { label: 'Add WebSocket', run: () => act('addWs', c.id, null) }, { label: 'Add folder', run: () => act('addFolder', c.id, null) }, '-',
-      { label: 'Run collection', run: () => act('run', c.id) }, { label: 'Export (v2.1 JSON)', run: () => act('export', c.id) }, '-',
-      { label: 'Rename', run: () => act('renameColl', c.id) }, { label: 'Delete', run: () => act('deleteColl', c.id) }])}>
-      <Icon n={isOpen ? 'chevd' : 'chev'} s={12} /><Icon n="box" s={14} c="var(--accent2)" /><b className="grow ellipsis">{c.name}</b>
-      <span className="muted" style={{ fontSize: 11 }}>{countRequests(c.items)}</span>
-      <span className="acts"><button className="icon-btn" title="Run collection" onClick={(e) => { e.stopPropagation(); act('run', c.id); }}><Icon n="play" s={12} /></button>
-        <button className="icon-btn" title="Add request" onClick={(e) => { e.stopPropagation(); act('addReq', c.id, null); }}><Icon n="plus" s={13} /></button></span>
-      {ctxEl}
+    <div className="tree-item" data-testid="coll-row" tabIndex={0} role="treeitem" aria-selected={false} aria-expanded={!!isOpen} onKeyDown={keys(() => toggle(c.id))} onClick={() => toggle(c.id)} onContextMenu={(e) => ctx(e, menu())}>
+      <Icon n={isOpen ? 'chevd' : 'chev'} s={12} /><Icon n="box" s={14} c="var(--accent2)" /><b className="grow ellipsis" title={c.name}>{c.name}</b>
+      <span className="muted num">{countRequests(c.items)}</span>
+      <Row kids={[['play', 'Run collection', () => act('run', c.id)], ['plus', 'Add request', () => act('addReq', c.id, null)], ['dots', 'Menu for ' + c.name, (e) => ctx(under(e), menu()), 'coll-menu']]} />
     </div>
-    {isOpen && (c.items.length ? c.items.map(it => <Node key={it.id} it={it} cid={c.id} depth={1} open={open} toggle={toggle} q={q} act={act} activeId={activeId} f={f} />) : <div className="muted" style={{ padding: '4px 34px' }}>Empty — add a request</div>)}
+    {isOpen && (c.items.length ? c.items.map(it => <Node key={it.id} it={it} cid={c.id} depth={1} open={open} toggle={toggle} q={q} act={act} activeId={activeId} f={f} ctx={ctx} />) : <div className="muted" style={{ padding: '4px 34px' }}>No requests yet</div>)}
   </>;
 }
 
 export default function Sidebar({ collections, history, envs, activeEnvId, activeEnvTab, act, activeId, onHistory, onClearHistory, view, setView, panel }) {
-  const [open, setOpen] = useState(new Set());
+  const [open, setOpen] = useState(new Set()); const [ctx, ctxEl] = useContextMenu();
   const [kind, setKind] = useState('all'); const [search, setSearch] = useState(''); const q = useDebounced(search.trim().toLowerCase(), 150);
   // reveal the active request in the tree
   useEffect(() => {
@@ -69,6 +68,7 @@ export default function Sidebar({ collections, history, envs, activeEnvId, activ
   useEffect(() => { const t = setTimeout(() => document.querySelector('.side .tree-item.active')?.scrollIntoView({ block: 'nearest' }), 60); return () => clearTimeout(t); }, [activeId, activeEnvTab, view]);
   const toggle = (id) => setOpen(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const hist = useMemo(() => { const g = {}; (history || []).forEach(h => { const d = new Date(h.at).toDateString(); (g[d] ||= []).push(h); }); return Object.entries(g); }, [history]);
+  const envMenu = (e) => [{ label: 'Open', icon: 'sliders', run: () => act('openEnv', e.id) }, { label: 'Use this environment', icon: 'check', disabled: activeEnvId === e.id, run: () => act('activateEnv', e.id) }, '-', { label: 'Rename…', icon: 'edit', run: () => act('renameEnv', e.id) }, { label: 'Duplicate', icon: 'copy', run: () => act('dupEnv', e.id) }, { label: 'Export', icon: 'download', run: () => act('exportEnv', e.id) }, '-', { label: 'Delete environment', icon: 'trash', danger: true, run: () => act('deleteEnv', e.id) }];
   if (panel.collapsed) return <SideRestore p={panel} />;
   return (<>
     <aside className="side" aria-label="Collections" style={{ width: panel.w }}>
@@ -82,17 +82,18 @@ export default function Sidebar({ collections, history, envs, activeEnvId, activ
       </div>
       {view === 'collections' && collections?.length > 0 && <div className="side-filter"><div className="seg" role="group" aria-label="Request type filter" style={{ margin: 0 }}>
           {[['all', 'All'], ['rest', 'REST'], ['soap', 'SOAP']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); if (k !== 'all' && collections) { const ids = []; const walk = (items) => items.forEach(i => { if (i.type === 'folder') { ids.push(i.id); walk(i.items); } }); collections.forEach(c => { ids.push(c.id); walk(c.items); }); setOpen(new Set(ids)); } }} aria-pressed={kind === k}>{l}</button>)}</div></div>}
-      <div className="col" style={{ flex: 1, overflow: 'auto', padding: 6 }}>
+      <div className="col" style={{ flex: 1, overflow: 'auto', padding: 6 }} {...(view === 'collections' && collections?.length ? { role: 'tree', 'aria-label': 'Collections' } : {})}>
         {view === 'collections' && (collections === null ? [1, 2, 3].map(i => <div key={i} className="skeleton" style={{ height: 24, margin: 4 }} />)
-          : collections.length ? collections.map(c => <Collection key={c.id} c={c} open={open} toggle={toggle} q={q} act={act} activeId={activeId} f={kind} />)
+          : collections.length ? collections.map(c => <Collection key={c.id} c={c} open={open} toggle={toggle} q={q} act={act} activeId={activeId} f={kind} ctx={ctx} />)
           : <div className="empty"><div><Icon n="box" s={28} c="var(--muted)" /><p>No collections yet</p><button className="btn primary" onClick={() => act('newColl')}>Create collection</button> <button className="btn" onClick={() => act('import')}>Import</button></div></div>)}
         {view === 'environments' && <>
           <div className={'tree-item' + (activeEnvTab === '__globals' ? ' active' : '')} onClick={() => act('openEnv', '__globals')}><Icon n="globe" s={14} c="var(--info)" /><span className="grow">Globals</span></div>
           {envs === null ? <div className="skeleton" style={{ height: 24, margin: 4 }} /> : envs.map(e => (
-            <div key={e.id} className={'tree-item' + (activeEnvTab === e.id ? ' active' : '')} onClick={() => act('openEnv', e.id)}>
+            <div key={e.id} className={'tree-item' + (activeEnvTab === e.id ? ' active' : '')} onClick={() => act('openEnv', e.id)} onContextMenu={(ev) => ctx(ev, envMenu(e))}>
               <Icon n="gear" s={14} c="var(--accent2)" /><span className="grow ellipsis">{e.name}</span>
               <span className="muted" style={{ fontSize: 11 }}>{e.values.filter(v => v.key).length}</span>
-              {activeEnvId === e.id ? <span className="chip ok" style={{ padding: '0 6px' }}>active</span> : <button className="btn sm ghost acts" onClick={(ev) => { ev.stopPropagation(); act('activateEnv', e.id); }}>Use</button>}
+              {activeEnvId === e.id ? <span className="chip ok" style={{ padding: '0 6px' }}>active</span> : null}
+              <Row kids={[activeEnvId !== e.id && ['check', 'Use this environment', () => act('activateEnv', e.id)], ['dots', 'Menu for ' + e.name, (ev) => ctx(under(ev), envMenu(e))]]} />
             </div>))}
           <div className="row" style={{ padding: 8, gap: 6 }}><button className="btn sm" onClick={() => act('newEnv')}><Icon n="plus" s={12} />New environment</button><button className="btn sm" onClick={() => act('import')}><Icon n="upload" s={12} />Import</button></div>
           {envs?.length === 0 && <div className="muted" style={{ padding: '4px 10px' }}>Create an environment to hold variables like <code>{'{{baseUrl}}'}</code> per stage (dev, staging, prod).</div>}
@@ -105,6 +106,7 @@ export default function Sidebar({ collections, history, envs, activeEnvId, activ
               <span className={'chip s' + Math.min(5, Math.max(2, Math.floor(h.status / 100)))} style={{ padding: '0 6px' }}>{h.status}</span></div>)}</div>)}</>
           : <div className="empty">Requests you send will appear here</div>)}
       </div>
+      {ctxEl}
     </aside>
     <SideResizer p={panel} />
   </>);

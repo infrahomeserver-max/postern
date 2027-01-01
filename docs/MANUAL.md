@@ -55,7 +55,26 @@ Postern opens on **Home**: tiles for every part, a switch for the mock server, q
 
 **Code generation** (the `</>` button) produces cURL, JavaScript fetch or Python for the current request.
 
-**Import / Export.** Import v2.x collection and environment files, OpenAPI 3 / Swagger files, and cURL commands (paste or drop a file). Export a collection as v2.1 JSON.
+**Keep a value from one answer for the next request.** Example: sign in once, then use the token everywhere.
+
+1. *Environments → New environment*, name it `Dev`. Add `baseUrl`, `user`, `password` and an empty `token`. Click the lock on `password` and `token`.
+2. Choose *Dev* at the top right.
+3. In the *Login* request (`{{baseUrl}}/login`), open *Tests*:
+   ```js
+   pm.test('login works', () => pm.response.to.have.status(200));
+   const body = pm.response.json();
+   pm.environment.set('token', body.access_token);
+   ```
+4. In the other requests: *Auth → Bearer token*, and `{{token}}`.
+5. Send *Login*, then the others. *Tests* runs after the answer, *Pre-request* before sending.
+
+For another server, duplicate the environment, change the values and switch at the top right.
+
+**Import / Export.** Import (⇅ above the list, paste or drop a file): v2.x collection and environment files, SOAP test projects (XML), WSDL, OpenAPI 3 / Swagger and cURL. A collection's own sign-in and scripts are put on each request inside; its variables become an environment with the same name. Test suites of a SOAP project and files that a request sends do not come along; Postern says so. Export (… on a collection): collection file (v2.1), OpenAPI 3, or a SOAP test project. Passwords are written only when they are a `{{variable}}`.
+
+**Move, duplicate, run.** The … button and a right-click on a row open the same menu. ▶ opens a request and sends it, or runs a whole collection.
+
+**Back to mock.** When a request calls one of your mocks, the button with the arrow and the ghost after *Save* opens that route in Mocks.
 
 ## 4. SOAP / WSDL
 **+ → Import WSDL**, then give a URL, choose a file or paste XML. Postern follows `wsdl:import` and `xsd:import`, and creates a collection with one ready-to-send request per operation with a sample envelope. Fill in the values, set SOAP version/action if needed, and Send. Authentication options (Basic, Bearer, WS-Security UsernameToken) are in the Auth tab. SOAP faults are shown clearly.
@@ -109,7 +128,7 @@ Only the first account created on a machine can change these machine-wide settin
 ## 6. SFTP Client
 **Connect.** Use *Quick connect* (host, port, user, secret) or save a **Site** with + (double-click a site to connect, one click shows its tab when it is connected). The pencil on a row, or a right-click, opens the site form.
 
-**Folders.** Every site is in a folder; one without a folder of its own is in *General*. Drag a site onto a folder, or right-click it → *Move to folder*. A right-click on a folder has *New site here*, rename, icon and delete (it asks whether the sites move to General or go too). Mocks work the same way.
+**Folders.** Every site is in a folder; one without a folder of its own is in *General*. Drag a site onto a folder, or right-click it → *Move to*. A right-click on a folder has *New site here*, rename, icon and delete (it asks whether the sites move to General or go too). Mocks work the same way.
 
 **Signing in.** Authentication types:
 - **Password**
@@ -121,7 +140,13 @@ Only the first account created on a machine can change these machine-wide settin
 
 **Transfers.** Pick a layout in the bar above the panes: Local + Server, Server + Server (two views of one server) or Server only, side by side or top / bottom. Drag files between panes, or double-click a file to copy it to the other pane. The desktop app shows your home folder as Local; a server install needs `DEVHUB_LOCAL_ROOT`. CSV/TSV open in a spreadsheet editor, Excel files open read-only. Per-file-type double-click actions are in Settings → File transfer.
 
-**Import:** the upload icon in the Site Manager imports a site-manager `sitemanager.xml` (SFTP entries only) or a Postern JSON file.
+**Import:** the upload icon in the Site Manager imports the site list of other transfer tools (XML: SFTP, FTP and FTPS, with their folders) or a Postern JSON file. A site that signs in with a key file needs the file loaded again. *Export* writes either kind, without passwords and keys.
+
+**Panels.** The arrow on a bar minimizes the panel, the corner icon (or a double-click on the bar) fills the page with it, and the edge between two panels can be dragged. This works for the connection log, both panes, *Folders*, *Files* and *Transfers*, and is remembered.
+
+**Columns and time zone.** Right-click the headings of a file list. *Modified* is the last change of the content, *Accessed* the last time it was read (many systems update this rarely), *Changed* the last change of content, name, rights or owner, *Created* is known for this computer only. *Show times in* switches the server's files between this computer's zone, the server's own zone and UTC; the local pane always shows this computer's time, or UTC. SFTP itself reports neither *Changed* nor the time zone, so Postern runs a small read-only command (`find` or `stat`, and `date`) over the same connection, and only when you choose one of them. A server that allows file transfer only refuses it, and Postern says so. FTP servers report neither.
+
+**Open with** (desktop app). Right-click a file: the default app, apps that open this kind of file, or *Choose an app…*. A file from a server is opened as a private copy; each time you save it there, Postern asks whether to upload it, and warns when the file on the server was changed meanwhile. The copies are removed when you disconnect or close Postern. Programs and scripts are never started; choose an editor for them. Up to 200 MB. Settings → Interface → *File transfer* can make this the double-click action.
 
 **The queue.** *Pause* stops in the middle of a file and *Continue* goes on from there. When the connection is lost, Postern connects again by itself for about five minutes and goes on where it stopped (*Try now* skips the wait); after that the transfer is marked as failed and *Retry* goes on later, up to three hours after it failed. A server that asks for a one-time code has to be connected again by you. In a folder, a refused file does not stop the rest: *Show reasons* lists what failed, and *Retry* sends only that. *Cancel* and *Clear finished* remove half files. If Postern is closed, the queue is gone.
 
@@ -222,6 +247,18 @@ Open a route that answers with JSON and switch on *Memory, Remember records*. Th
 ### HTTPS
 
 *Settings, Mock sharing, HTTPS*. The same mocks then also answer at `https://localhost:18443/…`, for the same callers as over http, and only while the mock server is on. Postern makes a certificate for this computer's names and addresses. Its own requests trust it; other programs must be told once, for example `curl --cacert postern-mocks.crt …`. *Make a new one* after your network address changed. *Use my own* takes a certificate and key in PEM form. The private key stays in the data folder.
+
+### The WSDL of a SOAP mock
+
+A mock made from a WSDL gives it back at the mock's address with `?wsdl`, with the mock's own address in it, so a client can be pointed straight at the mock. Not when the WSDL loads other files.
+
+### History
+
+… on a mock, *History…*: the last 20 versions, when each was replaced and what was changed after it. A version is kept for each round of editing (two minutes without a change end a round) and whenever routes are deleted. *Restore* brings one back; the version it replaces is kept too. The address, access keys and sharing stay as they are now. Deleting a mock deletes its history.
+
+### Request log length, and paging of new mocks
+
+*Settings, Mock sharing, Mocks*. The log keeps the last 100 calls of each mock, or 250, 500 or 1,000. All mocks together keep at most 30,000; the mock that was called longest ago loses its log first. *Find in the log* looks at the method, address, status, caller and body. *Total records* and *Records per page in a new mock* are what a mock from a sample, or a route where you switch on paging, starts with.
 
 ## 12. In the terminal
 

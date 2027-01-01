@@ -10,7 +10,12 @@ import { EventEmitter } from 'node:events';
 /** Emits 'call' for every request that reached a mock: { uid, mockId, ip, scope, caller, verified, status, t }. Used for the live activity indicator. */
 export const calls = new EventEmitter(); calls.setMaxListeners(20);
 
-const LOG_MAX = 100;
+const LOG_MAX = 100, LOG_SIZES = [100, 250, 500, 1000], LOG_ALL = 30_000;   // calls kept for one mock (Settings → Mock sharing), and for all mocks together
+const logLimits = new Map(); let logSeq = 0, logTotal = 0;
+const RATE = 200; export const RATES = [200, 1000, 5000, 0];   // calls a second for one mock; 0 = no limit. Callers from the internet always have 200.
+const callLimits = new Map();
+function callLimit(uid) { const c = callLimits.get(uid); if (c && Date.now() - c.at < 2000) return c.v; const n = docs.get(uid, 'settings', 'mocks')?.rate; const v = RATES.includes(n) ? n : RATE; if (callLimits.size > 500) callLimits.clear(); callLimits.set(uid, { v, at: Date.now() }); return v; }
+function logLimit(uid) { const c = logLimits.get(uid); if (c && Date.now() - c.at < 2000) return c.v; const n = docs.get(uid, 'settings', 'mocks')?.logMax; const v = LOG_SIZES.includes(n) ? n : LOG_MAX; if (logLimits.size > 500) logLimits.clear(); logLimits.set(uid, { at: Date.now(), v }); return v; }
 const logs = new Map();      // mockId -> [entries]
 const cache = new Map();     // mockId -> { at, hit }
 const rate = new Map();      // mockId -> { sec, n }
@@ -64,6 +69,7 @@ export function checkMockDoc(data, uid, id, { onConflict = 'fail' } = {}) {
     if (!Array.isArray(data.routes)) throw httpError(400, 'routes must be a list');
     out.routes = data.routes.map((rt) => cleanRoute(rt));
   }
+  if (data.wsdl !== undefined) { if (typeof data.wsdl !== 'string' || data.wsdl.length > 2 * 1024 * 1024) throw httpError(400, 'The WSDL of a mock is text of at most 2 MB'); if (!data.wsdl) delete out.wsdl; }
   if (data.folder !== undefined) out.folder = String(data.folder ?? '').trim().slice(0, 60);          // the folder the mock is listed under in the side panel
   if (data.folderIcon !== undefined) out.folderIcon = /^[a-z]{2,12}$/.test(String(data.folderIcon)) ? String(data.folderIcon) : '';
   out.reach = reachOf(data); out.shared = out.reach !== 'me';   // 'shared' is kept for older clients; 'reach' is the real setting
@@ -265,9 +271,10 @@ function renderBody(tpl, ctx, mode, page, seedBase) {
 }
 
 const SENSITIVE = new Set(['authorization', 'cookie', 'x-mock-key', 'proxy-authorization']);
-function record(id, e) {
-  const l = logs.get(id) || []; l.unshift(e); if (l.length > LOG_MAX) l.length = LOG_MAX; logs.set(id, l);
-  if (logs.size > 2000) logs.delete(logs.keys().next().value);
+const dropLog = (id) => { logTotal -= logs.get(id)?.length || 0; logs.delete(id); };
+function record(id, e, max) {
+  const l = logs.get(id) || []; l.unshift({ n: ++logSeq, ...e }); logTotal++; if (l.length > max) { logTotal -= l.length - max; l.length = max; } logs.delete(id); logs.set(id, l);   // the mock called last stands last
+  while (logs.size > 1 && (logs.size > 2000 || logTotal > LOG_ALL)) dropLog(logs.keys().next().value);
 }
 
 /* ---------------- public endpoint ---------------- */
@@ -336,7 +343,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
 
   const sec = Math.floor(t0 / 1000); const r = rate.get(id) || { sec, n: 0 };
   if (r.sec !== sec) { r.sec = sec; r.n = 0; } r.n++; rate.set(id, r);
-  if (r.n > 200) return res.status(429).json({ error: 'Mock rate limit (200 req/s) exceeded' });
+  const most = scope === 'internet' ? RATE : callLimit(found.uid); if (most && r.n > most) return res.status(429).json({ error: `Mock rate limit (${most} req/s) exceeded` });
 
   if (mock.cors !== false) {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS',
@@ -355,6 +362,10 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
   } else caller = cleanCaller(req.get('x-mock-caller') || '');
 
   const sub = '/' + (rest ? [].concat(rest).join('/') : '');
+  if (mock.wsdl && req.method === 'GET' && sub === '/' && Object.keys(req.query).some((k) => k.toLowerCase() === 'wsdl')) {   // a SOAP client asks the service itself for its description
+    const me = `${req.protocol}://${req.get('host')}${req.originalUrl.split('?')[0]}`; const text = mock.wsdl.replace(/(<(?:[\w.-]+:)?address\b[^>]*?\blocation\s*=\s*)("[^"]*"|'[^']*')/gi, (x, a) => `${a}"${me.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`);
+    usage.recordIn(found.uid, { mockId: id, caller, bytesIn: inBytes, bytesOut: Buffer.byteLength(text), status: 200 }); return res.status(200).set({ 'Content-Type': 'text/xml; charset=utf-8', 'X-Content-Type-Options': 'nosniff' }).send(text);
+  }
   const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
   let body = rawBody;
   if (/json/i.test(req.get('content-type') || '')) { try { body = JSON.parse(rawBody); } catch { /* keep string */ } }
@@ -419,7 +430,7 @@ export async function serveMock(req, res, { id, rest, ip, scope = 'app', quiet =
 
   const hdr = {}; for (const [k, v] of Object.entries(req.headers)) hdr[k] = SENSITIVE.has(k) ? '••••' : String(v).slice(0, 300);
   const entry = { t: t0, method: req.method, path: maskPath(sub + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')), status, ms: Date.now() - t0, route: route?.id || null, scenario: scenario?.name || null, fault: fault || undefined, matched: !!route, headers: hdr, jwt: ctx.jwt.present ? ctx.jwt : undefined, body: rawBody.slice(0, 2000), ip, mac: mac || null, scope, caller, verified, bytesIn: inBytes, bytesOut: outBytes };
-  record(id, entry);
+  record(id, entry, logLimit(found.uid));
   usage.recordIn(found.uid, { mockId: id, caller: caller || ip, bytesIn: inBytes, bytesOut: outBytes, status });
   calls.emit('call', { t: Date.now(), method: req.method, path: maskPath(sub), uid: found.uid, mockId: id, ip, scope, caller: caller || null, verified: !!verified, status });
 }
@@ -430,11 +441,12 @@ mockRouter.all(['/:id', '/:id/*rest'], (req, res) => serveMock(req, res, { id: r
 export const mockApi = Router();
 // the log and the keys belong to the account that answers at this address, not to another account that saved an item with the same id
 const owned = (req) => { const m = docs.get(req.user.id, 'mock', req.params.id); if (!m || docs.getAny('mock', req.params.id)?.uid !== req.user.id) throw httpError(404, 'Mock not found'); return m; };
-mockApi.get('/:id/logs', (req, res) => { owned(req); res.json(logs.get(req.params.id) || []); });
+/** The whole log, newest first; with ?after=<n> only what came after entry n, and how many there are, so a long log is not sent again and again. */
+mockApi.get('/:id/logs', (req, res) => { owned(req); const l = logs.get(req.params.id) || []; if (req.query.after === undefined) return res.json(l); const after = Number(req.query.after) || 0; return res.json({ count: l.length, max: logLimit(req.user.id), items: l.filter((e) => e.n > after) }); });
 /** What the mock remembers now: { routeId: { records, made, idField, calls } }. Deleting it starts over. */
 mockApi.get('/:id/memory', (req, res) => { owned(req); res.json(summary(req.params.id)); });
 mockApi.delete('/:id/memory', (req, res) => { owned(req); forget(req.params.id, typeof req.query.route === 'string' ? req.query.route.slice(0, 60) : ''); res.json({ ok: true }); });
-mockApi.delete('/:id/logs', (req, res) => { owned(req); logs.delete(req.params.id); res.json({ ok: true }); });
+mockApi.delete('/:id/logs', (req, res) => { owned(req); dropLog(req.params.id); res.json({ ok: true }); });
 mockApi.post('/:id/keys', (req, res) => {
   const m = owned(req); let label; try { label = cleanLabel(req.body?.label); } catch (e) { throw httpError(400, e.message); }
   const keys = Array.isArray(m.keys) ? m.keys : [];

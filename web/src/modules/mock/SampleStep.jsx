@@ -1,3 +1,4 @@
+import { mockPrefs } from './mockprefs.js';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { analyse, build, previewValue, tokenFor, TYPES, fillRecords, unXml } from './samplegen.js';
 import { FieldName, Repeats, labelOf, find } from './fieldparts.jsx';
@@ -25,7 +26,7 @@ export default function SampleStep({ text, onChange }) {
   const [tall, setTall] = useState(false);
   const an = useMemo(() => analyse(text), [text]);
   const [choices, setChoices] = useState({}); const [region] = useState(() => { try { return localStorage.getItem('dh.mockRegion') || 'mixed'; } catch { return 'mixed'; } }); const [li, setLi] = useState(null);   // names: chosen in Settings > Mock sharing > Fake data
-  const [total, setTotal] = useState(250); const [size, setSize] = useState(100); const [same, setSame] = useState(true); const [nodata, setNodata] = useState(true); const [errors, setErrors] = useState(true);
+  const [total, setTotal] = useState(mockPrefs().total ?? 250); const [size, setSize] = useState(mockPrefs().size ?? 100); const [same, setSame] = useState(true); const [nodata, setNodata] = useState(true); const [errors, setErrors] = useState(true);
   const [useRules, setUseRules] = useState(false); const [rules, setRules] = useState({}); const [dates, setDates] = useState({}); const [openDate, setOpenDate] = useState(null);
   const [before, setBefore] = useState(null); const [every, setEvery] = useState({}); const [q, setQ] = useState(''); const [mode, setMode] = useState('table'); const [allTo, setAllTo] = useState('');
   const listIndex = li ?? an.listIndex;
@@ -72,12 +73,12 @@ export default function SampleStep({ text, onChange }) {
     <div className="card" style={{ padding: 8, marginBottom: 8 }} data-testid="rules-bar">
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         <label className="row" title="Optional. Off: nothing is checked and every field is free."><input type="checkbox" checked={useRules} onChange={(e) => setUseRules(e.target.checked)} data-testid="use-rules" /><b style={{ fontWeight: 600 }}>Use field rules</b></label>
-        <span className="muted" style={{ fontSize: 12 }}>Optional. Everything starts as “none”: set only what you know, a sample cannot tell what is required.</span>
+        <span className="muted" style={{ fontSize: 12 }}>Optional. Set only what you know.</span>
         <span className="grow" />
         {useRules && <><button className="btn sm" data-testid="rules-suggest" onClick={() => setRules(suggest(info))} title="Fills the type from the values, Required when a field was in every record, Null ok when it was ever empty">Suggest from the sample</button>
           <button className="btn sm" onClick={() => setRules({})}>Clear all</button></>}
       </div>
-      {useRules && <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>The rules are saved with the route, so you can check a real response against them later. In the fake data they set lengths and “sometimes empty” for names, e-mails, text and similar fields, and a changed data type changes what is generated. IDs with a prefix, dates and amounts keep their own format.</div>}
+      {useRules && <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>Saved with the route. They also set lengths and empty values in the fake data.</div>}
     </div>
     <div className="row" style={{ gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
       <span className="row typed-find"><Icon n="search" s={13} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Find in ${res.fields.length} fields`} aria-label="Find a field" data-testid="field-find" spellCheck={false} /></span>

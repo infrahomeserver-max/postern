@@ -21,8 +21,8 @@ import Tooltips from './tooltip.jsx';
 
 const MODULES = [
   { id: 'home', label: 'Home', icon: 'home', C: Home },
-  { id: 'api', label: 'Requests', icon: 'api', C: ApiTester },
   { id: 'sftp', label: 'Transfer', icon: 'transfer', C: Sftp },
+  { id: 'api', label: 'Requests', icon: 'api', C: ApiTester },
   { id: 'mock', label: 'Mocks', icon: 'mock', C: Mock },
   { id: 'guide', label: 'Guide', icon: 'help', C: Guide },
   { id: 'settings', label: 'Settings', icon: 'gear', C: Settings },

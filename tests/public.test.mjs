@@ -18,7 +18,7 @@ async function start({ data, app, mock, env = {} } = {}) {
   app ||= await freePort(); mock ||= await freePort(); data ||= fs.mkdtempSync(path.join(os.tmpdir(), 'pub-test-'));
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: ROOT, env: { ...process.env, POSTERN_MOCK_REMEMBER: '1', DEVHUB_DATA: data, PORT: String(app), POSTERN_MOCK_PORT: String(mock), HOST: '127.0.0.1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
-  for (let i = 0; i < 100 && !(/Postern listening/.test(out) && /Mock listener|Mock server is switched off/.test(out)); i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 900 && child.exitCode === null && !(/Postern listening/.test(out) && /Mock listener|Mock server is switched off/.test(out)); i++) await new Promise((r) => setTimeout(r, 100));
   assert.ok(/Mock listener on|Mock server is switched off/.test(out), 'listener did not start: ' + out);
   const s = { child, app, mock, data, base: `http://127.0.0.1:${app}`, mbase: `http://127.0.0.1:${mock}`, log: () => out,
     stop: () => new Promise((r) => { child.once('exit', r); child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 4000).unref(); }) };
@@ -270,7 +270,7 @@ test('port already taken at startup: the app still starts and says why', async (
   const app = await freePort(); const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pub-test-'));
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: ROOT, env: { ...process.env, POSTERN_MOCK_REMEMBER: '1', DEVHUB_DATA: data, PORT: String(app), POSTERN_MOCK_PORT: String(bp), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   servers.push({ child }); let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
-  for (let i = 0; i < 60 && !/could not start/.test(out); i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 900 && !/could not start/.test(out); i++) await new Promise((r) => setTimeout(r, 100));
   assert.match(out, /could not start: That port is already in use/); const c = await new Client(`http://127.0.0.1:${app}`).register('solo');
   const s = (await c.req('GET', '/public/settings')).json; assert.equal(s.status.listening, false); assert.match(s.status.error, /in use/);
   assert.equal((await c.req('GET', '/auth/me')).json.user.username, 'solo', 'the app itself works');

@@ -19,14 +19,14 @@ export default function FolderTree({ fetchDir, path, items, onGo, onDropTo }) {
   const row = (p, name, depth) => {
     const isOpen = open.has(p), list = kids[p], cur = p === path;
     return (
-      <div key={p}>
+      <div key={p} role="treeitem" aria-label={name} aria-selected={cur} aria-expanded={isOpen}>
         <div className={'ft-row' + (cur ? ' cur' : '') + (over === p ? ' over' : '')} style={{ paddingLeft: 6 + depth * 14 }} data-testid="ft-row"
           onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(p); }} onDragLeave={() => setOver(o => o === p ? null : o)}
           onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(null); try { const d = JSON.parse(e.dataTransfer.getData('application/x-devhub')); onDropTo(d, p); } catch { /* not ours */ } }}>
-          <button className="ft-arrow" aria-label={isOpen ? 'Collapse ' + name : 'Expand ' + name} onClick={() => toggle(p)}>{list && !list.length ? '' : isOpen ? '▾' : '▸'}</button>
-          <button className="ft-name" onClick={() => onGo(p)} title={p}><Icon n="folder" s={13} />{name}</button>
+          <button className="ft-arrow" aria-label={isOpen ? 'Collapse ' + name : 'Expand ' + name} onClick={() => toggle(p)}>{list && !list.length ? null : <Icon n={isOpen ? 'chevd' : 'chev'} s={12} />}</button>
+          <button className="ft-name" onClick={() => onGo(p)} title={p}><Icon n="folder" s={13} c="var(--accent2)" />{name}</button>
         </div>
-        {isOpen && list?.map(n => row(join(p, n), n, depth + 1))}
+        {isOpen && list?.length > 0 && <div role="group">{list.map(n => row(join(p, n), n, depth + 1))}</div>}
       </div>);
   };
   return <div className="ft" role="tree" aria-label="Folders">{row('/', '/', 0)}</div>;

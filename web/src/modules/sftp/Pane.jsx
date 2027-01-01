@@ -1,22 +1,25 @@
 import { useState, useRef, useMemo, useEffect } from 'react';
 import FolderTree from './FolderTree.jsx';
 import { Icon, useContextMenu } from '../../ui.jsx';
+import { usePanel, SectionBar } from '../../panels.jsx';
 import { fmtBytes, fmtDate } from '../../api.js';
+import { COLS, useColumns, shown, writer, zoneText, offsetText, here } from './columns.js';
 
 const ROW = 26;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+/* how the folder tree was left in 0.2.52 and earlier */
+const oldTree = (() => { try { const h = Number(localStorage.getItem('dh.txTreeH')); return { size: h >= 50 && h <= 400 ? h : 120, min: 50, max: 600, mode: localStorage.getItem('dh.txTree') === '0' ? 'min' : '' }; } catch { return { size: 120, min: 50, max: 600 }; } })();
+
 /* Windowed list: only the rows in view are in the DOM, so 100k-entry directories stay smooth. */
-export default function Pane({ id, kind, title, path, items, loading, error, onGo, onAction, onDropItems, onDropFiles, menuFor, selection, setSelection, onStatus, home = '/', copyTo, style, fetchDir, onDropToDir }) {
+export default function Pane({ id, kind, title, path, items, loading, error, onGo, onAction, onDropItems, onDropFiles, menuFor, selection, setSelection, onStatus, home = '/', copyTo, style, fetchDir, onDropToDir, p, strip, place, zone, askZone }) {
   const [sort, setSort] = useState({ by: 'name', dir: 1 });
-  const [scroll, setScroll] = useState(0); const [h, setH] = useState(400);
+  const [scroll, setScroll] = useState(0); const [h, setH] = useState(400); const [narrow, setNarrow] = useState(false);
   const [filter, setFilter] = useState(''); const [addr, setAddr] = useState(path); const [over, setOver] = useState(false);
   const box = useRef(); const last = useRef(null);
   const [ctx, ctxEl] = useContextMenu();
-  const [treeOn, setTreeOnS] = useState(() => { try { return localStorage.getItem('dh.txTree') !== '0'; } catch { return true; } });
-  const setTreeOn = (v) => { setTreeOnS(v); try { localStorage.setItem('dh.txTree', v ? '1' : '0'); } catch { /* */ } };
-  const [treeH, setTreeH] = useState(() => { try { return Math.min(400, Math.max(50, Number(localStorage.getItem('dh.txTreeH')) || 120)); } catch { return 120; } });
-  const startTreeDrag = (e) => { e.preventDefault(); const y0 = e.clientY, h0 = treeH; let h = h0; const mv = (ev) => { h = Math.min(400, Math.max(50, h0 + ev.clientY - y0)); setTreeH(h); }; const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); try { localStorage.setItem('dh.txTreeH', String(h)); } catch { /* */ } }; window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); };
+  const tree = usePanel('txtree', oldTree);   // Folders and Files share the height of the pane: one is minimized when the other fills it
+  const files = { isMin: tree.isMax, isMax: tree.isMin, fold: tree.fill, fill: tree.fold };
   const [hidden, setHiddenS] = useState(() => { try { return localStorage.getItem('dh.txHidden') === '1'; } catch { return false; } });   // true = hide dot-files
   const setHidden = (v) => { setHiddenS(v); try { localStorage.setItem('dh.txHidden', v ? '1' : '0'); } catch { /* */ } };
   const nav = useRef({ stack: [], i: -1, skip: false }); const [, force] = useState(0);
@@ -24,7 +27,7 @@ export default function Pane({ id, kind, title, path, items, loading, error, onG
   const step = (d) => { const n = nav.current; const t = n.stack[n.i + d]; if (t == null) return; n.i += d; n.skip = true; force(x => x + 1); onGo(t); };
 
   useEffect(() => setAddr(path), [path]);
-  useEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => setH(el.clientHeight)); ro.observe(el); setH(el.clientHeight); return () => ro.disconnect(); }, []);
+  useEffect(() => { const el = box.current; if (!el) return; const look = () => { setH(el.clientHeight); setNarrow(el.clientWidth > 0 && el.clientWidth < 480); }; const ro = new ResizeObserver(look); ro.observe(el); look(); return () => ro.disconnect(); }, [p.isMin]);
   useEffect(() => { if (box.current) box.current.scrollTop = 0; setFilter(''); }, [path]);
 
   const rows = useMemo(() => {
@@ -33,10 +36,17 @@ export default function Pane({ id, kind, title, path, items, loading, error, onG
     const k = sort.by, d = sort.dir;
     return list.sort((a, b) => {
       if ((a.type === 'dir') !== (b.type === 'dir')) return a.type === 'dir' ? -1 : 1;
-      const r = k === 'name' ? collator.compare(a.name, b.name) : (a[k] ?? 0) - (b[k] ?? 0);
+      const r = ['name', 'perm', 'owner'].includes(k) ? collator.compare(a[k] || '', b[k] || '') || collator.compare(a.name, b.name) : (a[k] ?? 0) - (b[k] ?? 0);
       return r * d;
     });
   }, [items, sort, filter, hidden]);
+
+  /* columns and time zone */
+  const cols = useColumns(); const mine = shown(cols.on, place).filter((k) => !(k === 'perm' && narrow && cols.on.join() === 'size,mtime,perm')); const inZone = cols.zone === 'utc' ? { name: 'UTC', offset: 0 } : cols.zone === 'server' && kind === 'remote' ? zone : null; const when = writer(inZone);
+  const grid = { gridTemplateColumns: ['minmax(140px, 1fr)', ...mine.map((k) => COLS[k][1] + 'px')].join(' ') }; const wide = 140 + 20 + mine.reduce((a, k) => a + COLS[k][1] + 10, 0);
+  const cell = (it, k) => (k === 'size' ? (it.type === 'file' ? fmtBytes(it.size) : '') : k === 'perm' ? it.perm : k === 'owner' ? [it.owner, it.group].filter(Boolean).join(' : ') : it[k] ? when(it[k]) : '–');
+  const colMenu = (e) => ctx(e, [{ heading: 'Columns' }, ...Object.entries(COLS).map(([k, [label, , tip, at]]) => ({ label, title: at.includes(place) ? tip : place === 'f' ? 'FTP does not report this' : place === 's' ? 'SFTP does not report this' : 'Only for files on a server', checked: cols.on.includes(k) && at.includes(place), disabled: !at.includes(place), run: () => cols.toggle(k) })), '-',
+    { heading: 'Show times in' }, { label: `This computer (${zoneText(here())})`, checked: cols.zone === 'here', run: () => cols.save({ zone: 'here' }) }, { label: zone ? `Server (${zoneText(zone)})` : 'Server’s time zone', title: place === 'f' ? 'An FTP server does not say its time zone' : 'For files on the server', disabled: place === 'f', checked: cols.zone === 'server', run: () => askZone().then((z) => z && cols.save({ zone: 'server' })) }, { label: 'UTC', checked: cols.zone === 'utc', run: () => cols.save({ zone: 'utc' }) }]);
 
   const start = Math.max(0, Math.floor((scroll - 26) / ROW) - 8), end = Math.min(rows.length, Math.ceil((scroll + h) / ROW) + 8);
   const sel = selection;
@@ -81,9 +91,10 @@ export default function Pane({ id, kind, title, path, items, loading, error, onG
   };
 
   return (
-    <div className={'pane' + (over ? ' dropping' : '')} style={style} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop={drop}>
+    <div className={'pane' + (narrow ? ' narrow' : '') + (over ? ' dropping' : '') + (p.isMin ? (strip ? ' min-strip' : ' min-bar') : '')} data-testid="pane" data-pane={id} style={style} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop={drop}>
+      <SectionBar title={title} p={p} noMax={p.only} testid="pane-head" info={<span className="muted ellipsis">{kind === 'local' ? 'This computer' : 'Server'}{items ? ` · ${rows.length.toLocaleString()} item${rows.length === 1 ? '' : 's'}` : ''}</span>} />
+      {!p.isMin && <>
       <div className="pane-bar">
-        <span className="chip" style={{ maxWidth: 150 }} title={kind === 'local' ? 'This computer' : 'Server'}><Icon n={kind === 'local' ? 'panel' : 'server'} s={12} /><span className="ellipsis">{title}</span></span>
         <button className="icon-btn" title="Back" onClick={() => step(-1)} disabled={nav.current.i <= 0} aria-label="Back"><Icon n="chevl" s={15} /></button>
         <button className="icon-btn" title="Forward" onClick={() => step(1)} disabled={nav.current.i >= nav.current.stack.length - 1} aria-label="Forward"><Icon n="chev" s={15} /></button>
         <button className="icon-btn" title="Parent folder" onClick={() => onGo(parent(path))} disabled={path === '/'} aria-label="Parent folder"><Icon n="up" s={15} /></button>
@@ -92,7 +103,6 @@ export default function Pane({ id, kind, title, path, items, loading, error, onG
         <input className="grow mono pane-addr" value={addr} onChange={(e) => setAddr(e.target.value)} aria-label={title + ' path'}
           onKeyDown={(e) => e.key === 'Enter' && onGo(addr || '/')} onBlur={() => setAddr(path)} spellCheck={false} />
         <button className={'icon-btn' + (hidden ? '' : ' on')} title={hidden ? 'Hidden files are hidden — click to show' : 'Showing hidden files — click to hide'} onClick={() => setHidden(!hidden)} aria-label="Toggle hidden files" aria-pressed={!hidden}><Icon n="eye" s={15} /></button>
-        {fetchDir && <button className={'icon-btn' + (treeOn ? ' on' : '')} title={treeOn ? 'Hide folder tree' : 'Show folder tree'} onClick={() => setTreeOn(!treeOn)} aria-label="Toggle folder tree" aria-pressed={treeOn} data-testid="tree-toggle"><Icon n="collapse" s={15} /></button>}
         <button className="icon-btn" title="Copy path" onClick={() => onAction('copyDir', [])} aria-label="Copy path"><Icon n="copy" s={15} /></button>
         <button className="icon-btn" title="New folder" onClick={() => onAction('mkdir', [])} aria-label="New folder"><Icon n="folder" s={15} /></button>
         <button className="icon-btn" title="New file" onClick={() => onAction('newfile', [])} aria-label="New file"><Icon n="file" s={15} /></button>
@@ -104,31 +114,32 @@ export default function Pane({ id, kind, title, path, items, loading, error, onG
         <button className="btn sm" disabled={selected.length !== 1 || selected[0]?.type !== 'file'} onClick={() => onAction('edit', selected)}><Icon n="edit" s={13} />Edit</button>
         <button className="btn sm" disabled={selected.length !== 1} onClick={() => onAction('rename', selected)}>Rename</button>
         <button className="btn sm danger" disabled={!selected.length} onClick={() => onAction('delete', selected)}><Icon n="trash" s={13} />Delete</button>
-        <span className="grow" />
-        <input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 110, padding: '3px 8px', fontSize: 12 }} aria-label="Filter files" />
       </div>
-      {fetchDir && treeOn && <><div className="pane-tree" style={{ height: treeH }}><FolderTree fetchDir={fetchDir} path={path} items={items} onGo={onGo} onDropTo={(d, target) => d.id !== id || target !== path ? onDropToDir(d, target) : null} /></div><div className="tree-gutter" role="separator" aria-orientation="horizontal" title="Drag to resize the folder tree" onPointerDown={startTreeDrag} /></>}
-      <div ref={box} tabIndex={0} onKeyDown={keys} onScroll={(e) => setScroll(e.currentTarget.scrollTop)} style={{ flex: 1, overflow: 'auto', position: 'relative', outline: 'none' }}
+      {fetchDir && <><SectionBar mini title="Folders" p={tree} testid="tree-head" />
+        {!tree.isMin && <div className="pane-tree" style={tree.isMax ? { flex: 1 } : { height: tree.size }}><FolderTree fetchDir={fetchDir} path={path} items={items} onGo={onGo} onDropTo={(d, target) => d.id !== id || target !== path ? onDropToDir(d, target) : null} /></div>}
+        {!tree.mode && <div className="tree-gutter" role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Resize folders" aria-valuenow={tree.size} title="Drag to resize" onPointerDown={tree.drag(1)} onKeyDown={tree.onKey(1)} />}
+        <SectionBar mini title="Files" p={files} testid="files-head" info={<>{selected.length > 0 && <span className="muted">{selected.length} selected</span>}{inZone && <span className="muted" style={{ flex: 'none' }} data-testid="zone-note" title={`Times of ${inZone.name === 'UTC' ? 'UTC' : 'the server: ' + zoneText(inZone)}. Right-click the headings to change it.`}>{inZone.name === 'UTC' ? 'UTC' : offsetText(inZone.offset)}</span>}</>}>
+          <input type="search" placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 130 }} aria-label="Filter files" /></SectionBar></>}
+      <div ref={box} tabIndex={0} onKeyDown={keys} onScroll={(e) => setScroll(e.currentTarget.scrollTop)} style={{ flex: 1, overflow: 'auto', position: 'relative', outline: 'none', display: fetchDir && tree.isMax ? 'none' : undefined }}
         onContextMenu={(e) => { if (e.target === e.currentTarget || e.target.dataset.fill) ctx(e, menuFor(null, [])); }} onClick={(e) => { if (e.target === e.currentTarget || e.target.dataset.fill) setSelection(new Set()); }}>
-        <div className="fl-head" style={{ position: 'sticky', top: 0, zIndex: 2 }}><span onClick={() => sortBy('name')}>Name{arrow('name')}</span><span onClick={() => sortBy('size')} className="fl-size">Size{arrow('size')}</span><span onClick={() => sortBy('mtime')}>Modified{arrow('mtime')}</span><span>{kind === 'remote' ? 'Perms' : ''}</span></div>
+        <div className="fl-head" data-testid="fl-head" title="Right-click for more columns" style={{ position: 'sticky', top: 0, zIndex: 2, minWidth: wide, ...grid }} onContextMenu={colMenu}><span onClick={() => sortBy('name')}>Name{arrow('name')}</span>{mine.map((k) => <span key={k} title={COLS[k][2]} className={k === 'size' ? 'fl-size' : undefined} onClick={() => sortBy(k)}>{COLS[k][0]}{arrow(k)}</span>)}</div>
         {loading && !items && [...Array(8)].map((_, i) => <div key={i} className="skeleton" style={{ height: 16, margin: '5px 10px', width: `${40 + (i * 13) % 50}%` }} />)}
         {error && <div className="empty" role="alert"><div><div className="chip err" style={{ marginBottom: 8 }}>{error}</div></div></div>}
         {!error && items && !rows.length && <div className="empty">{filter ? 'No matches' : 'This folder is empty'}</div>}
-        <div data-fill="1" style={{ height: rows.length * ROW, position: 'relative', opacity: loading && items ? 0.55 : 1, transition: 'opacity .15s' }}>
+        <div data-fill="1" style={{ height: rows.length * ROW, minWidth: wide, position: 'relative', opacity: loading && items ? 0.55 : 1, transition: 'opacity .15s' }}>
           {rows.slice(start, end).map((it, k) => {
             const i = start + k;
             return (
-              <div key={it.name} className={'fl-row' + (sel.has(it.name) ? ' sel' : '')} style={{ top: i * ROW }} draggable onDragStart={(e) => dragStart(e, it)}
+              <div key={it.name} className={'fl-row' + (sel.has(it.name) ? ' sel' : '')} style={{ top: i * ROW, ...grid }} draggable onDragStart={(e) => dragStart(e, it)}
                 onClick={(e) => click(e, it, i)} onDoubleClick={() => open(it)}
                 onContextMenu={(e) => { if (!sel.has(it.name)) setSelection(new Set([it.name])); ctx(e, menuFor(it, sel.has(it.name) ? selected : [it])); }}>
-                <span className="row ellipsis" style={{ gap: 7 }}><Icon n={it.type === 'dir' ? 'folder' : it.link ? 'link' : 'file'} s={14} c={it.type === 'dir' ? 'var(--warn)' : 'var(--muted)'} /><span className="ellipsis" title={it.name}>{it.name}</span></span>
-                <span className="muted fl-size">{it.type === 'file' ? fmtBytes(it.size) : ''}</span>
-                <span className="muted ellipsis">{fmtDate(it.mtime)}</span>
-                <span className="muted mono" style={{ fontSize: 11 }}>{it.perm}</span>
+                <span className="row ellipsis" style={{ gap: 7 }}><Icon n={it.type === 'dir' ? 'folder' : it.link ? 'link' : 'file'} s={14} c={it.type === 'dir' ? 'var(--accent2)' : 'var(--muted)'} /><span className="ellipsis" title={it.name}>{it.name}</span></span>
+                {mine.map((k) => { const t = COLS[k][1] === 138 && it[k]; return <span key={k} className={'muted ellipsis' + (k === 'size' ? ' fl-size' : k === 'perm' ? ' mono fl-perm' : '')} title={t && inZone ? `${fmtDate(it[k])} on this computer` : undefined}>{cell(it, k)}</span>; })}
               </div>);
           })}
         </div>
       </div>
+      </>}
       {ctxEl}
     </div>
   );

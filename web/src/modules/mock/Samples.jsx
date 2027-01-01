@@ -61,7 +61,7 @@ export default function Samples({ onClose }) {
           <div className="row" style={{ gap: 8, margin: '8px 0', flexWrap: 'wrap' }}>
             <a className="btn" style={{ textDecoration: 'none', color: 'inherit' }} href={`${ROOT}/export/collection.json`} download="sample-erp.collection.json"><Icon n="download" s={13} />Collection file</a>
             <a className="btn" style={{ textDecoration: 'none', color: 'inherit' }} href={`${ROOT}/ccx/service/dummy/Financial_Management/v1`} target="_blank" rel="noreferrer"><Icon n="code" s={13} />WSDL (SOAP)</a>
-          </div><span className="muted" style={{ fontSize: 12 }}>Import the collection file or the WSDL into any other API tool.</span></details>
+          </div></details>
         <div className="row" style={{ gap: 8, marginBottom: 14 }}><span className="muted">Base URL</span><code className="mono chip">{ROOT}</code><button className="btn sm ghost" onClick={() => copy(ROOT)}>Copy</button></div>
         <section style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 16, marginBottom: 14 }}>
           <b>Extractors</b>

@@ -26,6 +26,12 @@ contextBridge.exposeInMainWorld('posternShell', {
   onUpdateState: (cb) => { const h = (_e, st) => { if (st && typeof st === 'object') cb({ phase: String(st.phase || ''), version: String(st.version || ''), pct: Number(st.pct) || 0, mb: Number(st.mb) || 0, totalMb: Number(st.totalMb) || 0, mbps: Number(st.mbps) || 0, restartIn: Number(st.restartIn) || 0, message: String(st.message || '').slice(0, 240), notes: String(st.notes || '').slice(0, 1000), canSelf: st.canSelf === true, fresh: st.fresh === true, command: String(st.command || '').slice(0, 300) }); }; ipcRenderer.on('postern:update-state', h); return () => ipcRenderer.removeListener('postern:update-state', h); },
   getShellPrefs: () => ipcRenderer.invoke('postern:shell-prefs'),
   setShellPrefs: (p) => ipcRenderer.invoke('postern:set-shell-prefs', { ...(p && 'autoLockMin' in p ? { autoLockMin: Number(p.autoLockMin) } : {}), ...(p && 'autoUpdate' in p ? { autoUpdate: p.autoUpdate === true } : {}), ...(p && 'systemBar' in p ? { systemBar: p.systemBar === true } : {}) }),
+  appsFor: (name) => ipcRenderer.invoke('postern:apps', String(name || '').slice(0, 300)),
+  openLocal: (rel, how) => ipcRenderer.invoke('postern:open-local', String(rel || ''), String(how || 'default')),
+  openCopy: (name, data, how) => ipcRenderer.invoke('postern:open-copy', String(name || ''), data, String(how || 'default')),
+  readCopy: (id) => ipcRenderer.invoke('postern:read-copy', String(id || '')),
+  closeCopy: (id) => ipcRenderer.invoke('postern:close-copy', String(id || '')),
+  onCopyChanged: (cb) => { const h = (_e, id) => cb(String(id)); ipcRenderer.on('postern:copy-changed', h); return () => ipcRenderer.removeListener('postern:copy-changed', h); },
   notify: (title, body) => ipcRenderer.send('postern:notify', String(title ?? ''), String(body ?? '')),
   onCommand: (cb) => { const h = (_e, c) => { if (CMDS.has(c)) cb(c); }; ipcRenderer.on('postern:cmd', h); return () => ipcRenderer.removeListener('postern:cmd', h); },
 });

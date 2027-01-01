@@ -65,7 +65,7 @@ export default function FieldRules({ route, body, onBody, onChange, onClose }) {
   return <Modal title="Field rules" onClose={onClose} wide="x" expandable footer={<button className="btn" onClick={onClose}>Close</button>}>
     <div className="tabs" role="tablist" style={{ marginBottom: 10 }}>{TABS.map(([v, l]) => <button key={v} type="button" role="tab" aria-selected={tab === v} className={'tab' + (tab === v ? ' active' : '')} data-testid={'rules-tab-' + v} onClick={() => setTab(v)}>{l}</button>)}</div>
     {tab === 'becomes' ? <Becomes body={body} onBody={onBody} /> : !schema ? <div data-testid="rules-empty">
-      <p className="muted" style={{ marginTop: 0 }}>Optional. Rules say what each field may look like: its data type, whether it must be there, whether it may be empty, and its length. Paste a real response to list its fields. Everything starts as “none”.</p>
+      <p className="muted" style={{ marginTop: 0 }}>Data type, required, may be empty and length of each field. Paste a real response to list its fields.</p>
       <BigText value={sample} onChange={setSample} noFile minHeight={150} label="Sample response for the rules" placeholder='{ "employees": [ { "id": "E-1001", "name": "…" } ] }   or   <Response>…</Response>' style={{ height: 150 }} />
       {err && <div className="err-text" role="alert">{err}</div>}
       <div className="row" style={{ marginTop: 8 }}><button className="btn primary" disabled={!sample.trim()} onClick={() => create(false)} data-testid="rules-create">List the fields</button><button className="btn" disabled={!sample.trim()} onClick={() => create(true)}>List them and suggest from the sample</button></div>
@@ -87,10 +87,10 @@ export default function FieldRules({ route, body, onBody, onChange, onClose }) {
             <td><input type="number" min="0" placeholder="none" value={f.min ?? ''} onChange={(e) => setField(i, { min: numOrNull(e.target.value) })} style={{ width: 62 }} aria-label={'Minimum length of ' + f.key} /></td>
             <td><input type="number" min="0" placeholder="none" value={f.max ?? ''} onChange={(e) => setField(i, { max: numOrNull(e.target.value) })} style={{ width: 62 }} aria-label={'Maximum length of ' + f.key} /></td>
           </tr>)}</tbody></table></div>
-      <div className="muted" style={{ fontSize: 12, margin: '6px 0 12px' }}>Rules shape the fake data when a mock is made from a sample (length, “sometimes empty”, data type), and are what “Check a response” tests against.</div>
+      <div className="muted" style={{ fontSize: 12, margin: '6px 0 12px' }}>Used for fake data and by “Check a response”.</div>
 
       <b>Check a response</b>
-      <div className="muted" style={{ fontSize: 12, margin: '2px 0 6px' }}>Paste a real response (or choose a file). It is checked here, nothing is sent anywhere.</div>
+      <div className="muted" style={{ fontSize: 12, margin: '2px 0 6px' }}>Checked here; nothing is sent.</div>
       <textarea value={resp} onChange={(e) => { setResp(e.target.value); setOut(null); }} style={{ width: '100%', height: 110 }} spellCheck={false} aria-label="Response to check" />
       <div className="row" style={{ margin: '8px 0', flexWrap: 'wrap' }}>
         <button className="btn primary" disabled={!resp.trim()} onClick={run} data-testid="rules-check">Check</button>

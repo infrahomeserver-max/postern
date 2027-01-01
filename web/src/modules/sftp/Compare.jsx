@@ -17,9 +17,9 @@ export default function Compare({ sid, a, b, filterOn, onCopy, onClose }) {
   const Side = ({ x, n }) => (x ? <span className={n ? '' : 'muted'} title={fmtDate(x.mtime)}>{fmtBytes(x.size)}{n && <b> · newer</b>}</span> : <span className="muted">missing</span>);
   return (
     <Modal wide title="Compare folders" onClose={onClose} footer={<>
-      <span className="muted grow" data-testid="cmp-picked">{chosen.length} ticked</span>
+      <span className="muted grow" data-testid="cmp-picked">{chosen.length} ticked</span><button className="btn" onClick={onClose}>Cancel</button>
       <button className="btn" data-testid="cmp-left" disabled={!left.length} onClick={() => go('ba', left)} title={`Copies ${left.length} file(s) from ${b.title} to ${a.title}`}><Icon n="chevl" s={13} />Copy {left.length} to the left{lost(left, 'a') ? ` (${lost(left, 'a')} replaced)` : ''}</button>
-      <button className="btn primary" data-testid="cmp-right" disabled={!right.length} onClick={() => go('ab', right)} title={`Copies ${right.length} file(s) from ${a.title} to ${b.title}`}>Copy {right.length} to the right{lost(right, 'b') ? ` (${lost(right, 'b')} replaced)` : ''}<Icon n="chev" s={13} /></button></>}>
+      <button className="btn" data-testid="cmp-right" disabled={!right.length} onClick={() => go('ab', right)} title={`Copies ${right.length} file(s) from ${a.title} to ${b.title}`}>Copy {right.length} to the right{lost(right, 'b') ? ` (${lost(right, 'b')} replaced)` : ''}<Icon n="chev" s={13} /></button></>}>
       <div className="col" style={{ gap: 10, minHeight: 0 }} data-testid="compare">
         <div className="cmp-heads"><div><b>{a.title}</b><div className="mono muted ellipsis" title={a.path}>{a.path}</div></div><div><b>{b.title}</b><div className="mono muted ellipsis" title={b.path}>{b.path}</div></div></div>
         <div className="row" style={{ flexWrap: 'wrap', gap: 14 }}>

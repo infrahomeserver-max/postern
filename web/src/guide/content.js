@@ -30,7 +30,7 @@ export const WALKTHROUGHS = [
   { id: 'sample-mock', group: 'Mocks', title: 'Make a mock from a sample response', time: '3 min', steps: [
     { go: 'mock', target: 'mock-new', click: true, title: 'Open the New menu', text: 'Click +, then choose "From a sample response…".' },
     { title: 'Paste a real response', text: 'Paste a JSON or XML response and press "Review fields". Each field shows what it becomes (name, email, amount, date…). Change any type, pick how many records you want, then create the mock. A list becomes as many records as you ask for. You can also press "Mock this response" under any response in Requests.' },
-    { target: 'mock-copy', click: true, title: 'Copy its address', text: 'Click Copy on a route: the full address, a cURL command, a mock:// address, or open it straight in Requests.' },
+    { target: 'mock-copy', click: true, title: 'Copy its address', text: 'Click the copy icon of a route: the full address, a cURL command, a mock:// address, or open it straight in Requests.' },
     { target: 'mock-log', title: 'Watch the calls', text: 'Each call shows up in the request log as it arrives.' },
   ] },
   { id: 'record-mock', group: 'Mocks', title: 'Make a mock by recording a real API', time: '3 min', steps: [
@@ -50,7 +50,7 @@ export const WALKTHROUGHS = [
     { target: 'mock-log', title: 'See which one answered', text: 'The log names the example used for each call.' },
   ] },
   { id: 'share-lan', group: 'Mocks', title: 'Share a mock with people on your network', time: '4 min', steps: [
-    { go: 'mock', target: 'mock-sharing|mock-new', click: true, title: 'Open Share', text: 'Select a mock and click Share. Its steps are numbered in the order you set them up.' },
+    { go: 'mock', target: 'mock-sharing|mock-new', click: true, title: 'Open Share', text: 'Select a mock and click Share (the globe). Its steps are numbered in the order you set them up.' },
     { open: 'mock-sharing', target: 'mock-reach', title: 'Visible to: My network', text: 'Click My network. Only this mock becomes reachable.' },
     { open: 'mock-sharing', target: 'mock-path', title: 'Give it a public path', text: 'Type a path such as orders/demo. Others add it to your address.' },
     { open: 'mock-sharing', target: 'mock-mode', title: 'The server limit', text: 'Postern raised this to My network when you chose it above. It is the most the server shares for all mocks; change it in Settings → Mock sharing.' },
@@ -58,7 +58,7 @@ export const WALKTHROUGHS = [
     { go: 'home', target: 'home-mock', title: 'Switch it back afterwards', text: 'When you are done, set the server to Nobody. Postern also starts at Nobody every time.' },
   ] },
   { id: 'share-internet', group: 'Mocks', title: 'Share a mock over the internet, safely', time: '6 min', steps: [
-    { go: 'mock', target: 'mock-sharing|mock-new', click: true, title: 'Open Share', text: 'Select the mock and click Share.' },
+    { go: 'mock', target: 'mock-sharing|mock-new', click: true, title: 'Open Share', text: 'Select the mock and click Share (the globe).' },
     { open: 'mock-sharing', target: 'mock-reach', title: 'Visible to: Public', text: 'Click Public. A key is required and created for you.' },
     { open: 'mock-sharing', target: 'mock-keys', title: 'A key per person', text: 'Add one key for each person you will send the address to.' },
     { go: 'sharing', target: 'net-detect|net-address', title: 'Find your public address', text: 'Click Detect. This is the only time Postern looks it up.' },

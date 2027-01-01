@@ -1,7 +1,7 @@
 // Loaded on demand (import / export / code generation) — keeps the main API chunk small.
 import { uid, api } from '../../api.js';
 import { newRequest, newSoapRequest } from './engine.js';
-import { paramsOf, fromCollectionJson, envFromJson } from '../../../../server/shared/collfile.js';
+import { paramsOf, fromCollectionJson, envFromJson, collectionVars, leftOut } from '../../../../server/shared/collfile.js';
 export { fromCollectionJson, envFromJson, toCollectionJson, envToJson } from '../../../../server/shared/collfile.js';
 
 /* ---------------- cURL ---------------- */
@@ -91,13 +91,33 @@ export function fromOpenApi(spec) {
   return { collection: { id: uid(), name: spec.info?.title || 'OpenAPI import', items: [...folders.values()] }, baseUrl: server };
 }
 
+/* ---------------- OpenAPI export ---------------- */
+const asSchema = (v, d = 0) => (v === null ? { nullable: true } : Array.isArray(v) ? { type: 'array', items: v.length && d < 6 ? asSchema(v[0], d + 1) : {} } : typeof v === 'object' ? { type: 'object', ...(d < 6 ? { properties: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asSchema(x, d + 1)])) } : {}) } : typeof v === 'number' ? { type: Number.isInteger(v) ? 'integer' : 'number' } : { type: typeof v });
+const content = (text, type) => { let v = text; if (/json/.test(type)) { try { v = JSON.parse(text); } catch { return { [type]: { schema: { type: 'string' }, example: text } }; } return { [type]: { schema: asSchema(v), example: v } }; } return { [type]: { schema: { type: 'string' }, example: text } }; };
+/** An OpenAPI 3 description of the REST requests of a collection. Values of variables are not written, except the address. */
+export function toOpenApi(c, vars = {}) {
+  const paths = {}, servers = new Set(), schemes = {}; const used = new Set();
+  const walk = (list, tag) => list.forEach((r) => {
+    if (r.type === 'folder') return walk(r.items, r.name); if (r.soap || r.ws || !['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(r.method)) return;
+    const m = /^((?:https?:\/\/)?[^/?#]*)([^?#]*)/i.exec(String(r.url || '').trim()); const host = (m?.[1] || '').replace(/\{\{([\w.-]+)\}\}/g, (x, k) => String(vars[k] ?? x)); const path = ('/' + (m?.[2] || '').replace(/^\/+/, '')).replace(/\{\{([\w.-]+)\}\}/g, '{$1}').replace(/\/:([\w.-]+)/g, '/{$1}'); if (host && !/\{\{/.test(host)) servers.add(/^https?:/i.test(host) ? host : 'http://' + host);
+    const key = r.method.toLowerCase(); paths[path] ||= {}; if (paths[path][key]) return;   // one description per method and path: the first request wins
+    let id = (r.name || key + path).replace(/[^\w]+/g, '_').replace(/^_|_$/g, '') || key; while (used.has(id)) id += '_2'; used.add(id);
+    const op = { summary: r.name, operationId: id, ...(tag ? { tags: [tag] } : {}), ...(r.description ? { description: r.description } : {}), parameters: [...[...path.matchAll(/\{([\w.-]+)\}/g)].map((x) => ({ name: x[1], in: 'path', required: true, schema: { type: 'string' } })), ...(r.params || []).filter((p) => p.key).map((p) => ({ name: p.key, in: 'query', required: false, schema: { type: 'string' }, ...(p.value && !/\{\{/.test(p.value) ? { example: p.value } : {}) })), ...(r.headers || []).filter((h) => h.key && h.enabled !== false && !/^(content-type|accept|authorization|cookie)$/i.test(h.key)).map((h) => ({ name: h.key, in: 'header', required: false, schema: { type: 'string' } }))], responses: {} };
+    const b = r.body || {}; if (b.mode === 'raw' && b.raw) op.requestBody = { content: content(b.raw, b.rawType === 'json' ? 'application/json' : b.rawType === 'xml' ? 'application/xml' : 'text/plain') }; else if (b.mode === 'urlencoded' || b.mode === 'formdata') op.requestBody = { content: { [b.mode === 'formdata' ? 'multipart/form-data' : 'application/x-www-form-urlencoded']: { schema: { type: 'object', properties: Object.fromEntries((b[b.mode] || []).filter((x) => x.key).map((x) => [x.key, { type: 'string' }])) } } } };
+    for (const e of r.examples || []) { const ct = (e.headers || []).find((h) => /^content-type$/i.test(h.key))?.value.split(';')[0] || 'application/json'; op.responses[e.status] ||= { description: e.name || String(e.status), ...(e.body ? { content: content(e.body, ct) } : {}) }; } if (!Object.keys(op.responses).length) op.responses.default = { description: 'No example saved' };
+    const t = r.auth?.type; const s = t === 'bearer' || t === 'oauth2' || t === 'jwt' ? ['bearer', { type: 'http', scheme: 'bearer' }] : t === 'basic' ? ['basic', { type: 'http', scheme: 'basic' }] : t === 'apikey' && r.auth.apikey?.key ? ['apiKey_' + r.auth.apikey.key.replace(/\W+/g, '_'), { type: 'apiKey', name: r.auth.apikey.key, in: r.auth.apikey.in === 'query' ? 'query' : 'header' }] : null; if (s) { schemes[s[0]] = s[1]; op.security = [{ [s[0]]: [] }]; }
+    paths[path][key] = op;
+  }); walk(c.items, '');
+  return { openapi: '3.0.3', info: { title: c.name, version: '1.0.0', ...(c.description ? { description: c.description } : {}) }, ...(servers.size ? { servers: [...servers].map((url) => ({ url })) } : {}), paths, ...(Object.keys(schemes).length ? { components: { securitySchemes: schemes } } : {}) };
+}
+
 /* ---------------- Format detection ---------------- */
 export function detect(text) {
   const t = text.trim();
   if (/^curl\s/i.test(t)) return { kind: 'request', data: fromCurl(t) };
   let j; try { j = JSON.parse(t); } catch { throw new Error('Unrecognised file. Supported: WSDL (SOAP), collection/environment JSON, OpenAPI/Swagger JSON, cURL, Postern backup.'); }
   if (j.devhub === 'backup') return { kind: 'backup', data: j };
-  if ((j.info && Array.isArray(j.item))) return { kind: 'collection', data: fromCollectionJson(j) };
+  if ((j.info && Array.isArray(j.item))) return { kind: 'collection', data: fromCollectionJson(j), variables: collectionVars(j), warnings: leftOut(j) };
   if (Array.isArray(j.values) && j.name) return { kind: 'environment', data: envFromJson(j) };
   if (j.openapi || j.swagger) { const { collection, baseUrl } = fromOpenApi(j); return { kind: 'collection', data: collection, baseUrl }; }
   throw new Error('Unrecognised JSON format.');
@@ -121,6 +141,7 @@ export function wsdlToCollection(model, wsdlKey, wsdlUrl) {
 export async function importText(src, { baseUrl = '' } = {}) {
   const t = src.trim();
   if (t.startsWith('<')) {
+    const proj = await import('./soapproject.js'); if (proj.isSoapProject(t)) { const p = proj.fromSoapProject(t); return { kind: 'collection', data: p.collection, variables: p.variables.map((v) => ({ ...v, enabled: true })), warnings: p.notes }; }
     const { parseWsdl, cacheModel } = await import('./wsdl.js');
     const model = await parseWsdl(t, { baseUrl, fetchText: fetchViaProxy });
     const key = baseUrl || 'file:' + uid(); cacheModel(key, model);

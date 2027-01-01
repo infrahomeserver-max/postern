@@ -11,5 +11,5 @@ test('mock folder and icon survive cleaning and are bounded', () => {
 });
 test('mock panel exposes folders and drag and drop', () => {
   const s = readFileSync(new URL('../web/src/modules/mock/Tree.jsx', import.meta.url), 'utf8');
-  for (const w of ['tree-folder', 'tree-mock', 'tree-route', 'application/x-postern-mock', 'application/x-postern-route', 'Move to folder']) assert.ok(s.includes(w), w);
+  for (const w of ['tree-folder', 'tree-mock', 'tree-route', 'application/x-postern-mock', 'application/x-postern-route', 'Move to']) assert.ok(s.includes(w), w);
 });

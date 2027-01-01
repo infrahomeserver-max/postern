@@ -25,7 +25,7 @@ export function Memory({ mock, route, set }) {
   const st = route.store || {}; const on = st.enabled === true && canRemember(route); const [m, clear] = useMemory(mock.id, route.id, on); const up = (p) => set({ store: { enabled: false, idField: '', start: 'body', ...st, ...p } }); const [id, setId] = useState(st.idField || '');
   const p = '/' + String(route.path || '/').split('/').filter(Boolean).join('/'); const one = (p === '/' ? '' : p) + '/7'; const name = m?.idField || st.idField || 'id';
   return <div className="scn" data-testid="memory">
-    <label className="row" style={{ gap: 6 }}><input type="checkbox" data-testid="remember" checked={on} disabled={!canRemember(route)} onChange={(e) => up({ enabled: e.target.checked })} /><b style={{ fontWeight: 600 }}>Remember records</b><span className="muted">What callers create, change or delete here stays that way</span></label>
+    <label className="row" style={{ gap: 6 }}><input type="checkbox" data-testid="remember" checked={on} disabled={!canRemember(route)} onChange={(e) => up({ enabled: e.target.checked })} /><b style={{ fontWeight: 600 }}>Remember records</b></label>
     {!canRemember(route) && <div className="muted" style={{ fontSize: 12 }}>For routes that answer with JSON. This one answers with XML.</div>}
     {on && <>
       <table className="kv mem-table"><tbody>{[['GET', p, 'the list, with your paging. ?city=Pune keeps the records with that value'], ['POST', p, 'creates a record and answers 201 with its new ' + name], ['GET', one, 'one record, or 404'], ['PUT', one, 'replaces it'], ['PATCH', one, 'changes only the fields that are sent'], ['DELETE', one, 'removes it, answers 204']].map(([a, b, c]) => <tr key={a + b}><td style={{ width: 70 }}><span className={'method m-' + a}>{a}</span></td><td className="mono" style={{ width: 200 }}>{b}</td><td className="muted">{c}</td></tr>)}</tbody></table>
@@ -33,7 +33,7 @@ export function Memory({ mock, route, set }) {
         <label className="row" style={{ gap: 6 }}><span className="muted">Starts with</span><select value={st.start || 'body'} onChange={(e) => up({ start: e.target.value })} aria-label="Starts with"><option value="body">The records of the response body</option><option value="empty">Nothing</option></select></label>
         <label className="row" style={{ gap: 6 }} title="The field that names a record. Left empty, Postern takes id or the first field that ends in id."><span className="muted">Id field</span><input value={id} onChange={(e) => setId(e.target.value)} onBlur={() => { if (id.trim() !== (st.idField || '')) up({ idField: id.trim() }); }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} placeholder={m?.idField ? `${m.idField} (found)` : 'found by itself'} aria-label="Id field" className="mono" style={{ width: 150 }} maxLength={60} /></label></div>
       <div className="row" style={{ gap: 10 }}><span data-testid="memory-now">{m?.records === undefined ? 'Nothing yet: it fills at the first call.' : `Holds ${plural(m.records, 'record')} now${m.made ? `, ${m.made} made by callers` : ''}.`}</span><button type="button" className="btn sm" data-testid="memory-clear" disabled={m?.records === undefined} onClick={clear}><Icon n="refresh" s={12} />Start over</button></div>
-      <div className="muted" style={{ fontSize: 12 }}>Kept while Postern is open. It also starts over when you change the body, the paging or these settings. An example with a condition, or one a caller asks for by name, still answers instead.</div></>}
+      <div className="muted" style={{ fontSize: 12 }}>Kept while Postern is open. Starts over when the body or paging changes.</div></>}
   </div>;
 }
 
@@ -42,7 +42,7 @@ export function Sequence({ mock, route, set, onAddFaults }) {
   const step = (i, p) => up({ steps: q.steps.map((x, j) => (j === i ? { ...x, ...p } : x)) }); const move = (i, d) => { const s = [...q.steps]; const [x] = s.splice(i, 1); s.splice(i + d, 0, x); up({ steps: s }); };
   const start = (v) => up({ enabled: v, steps: q.steps.length ? q.steps : [{ use: (scs.find((s) => s.status >= 500) || scs[0])?.id || '', times: 1 }, { use: '', times: 1 }] });
   return <div className="col" style={{ gap: 6, borderTop: '1px solid var(--line)', paddingTop: 8 }} data-testid="sequence">
-    <label className="row" style={{ gap: 6 }}><input type="checkbox" data-testid="sequence-on" checked={on} onChange={(e) => start(e.target.checked)} /><b style={{ fontWeight: 600 }}>Answer in sequence</b><span className="muted">The first call gets one answer, the next call another</span></label>
+    <label className="row" style={{ gap: 6 }}><input type="checkbox" data-testid="sequence-on" checked={on} onChange={(e) => start(e.target.checked)} /><b style={{ fontWeight: 600 }}>Answer in sequence</b></label>
     {on && <>
       {q.steps.map((x, i) => <div key={i} className="row" style={{ gap: 6 }} data-testid="sequence-step"><span className="muted" style={{ width: 22, textAlign: 'right' }}>{i + 1}.</span>
         <select value={scs.some((s) => s.id === x.use) ? x.use : ''} onChange={(e) => step(i, { use: e.target.value })} aria-label={`Answer of step ${i + 1}`} style={{ width: 210 }}><option value="">Data (default) · {route.status}</option>{scs.map((s) => <option key={s.id} value={s.id}>{[s.name, answerHint(s)].filter(Boolean).join(' · ')}</option>)}</select>

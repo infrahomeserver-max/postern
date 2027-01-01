@@ -1,14 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Icon, boxOf, uiZoom } from './ui.jsx';
+import { useState } from 'react';
+import { Icon, boxOf, uiZoom, useOneMenu } from './ui.jsx';
 
 /** A small dropdown for the side panels: `items` = [{ label, icon, run, danger, disabled } | '-']. Opens under the button, closes on a click elsewhere or Escape. */
 export function PanelMenu({ icon, title, items, primary, testid, tour }) {
   const [at, setAt] = useState(null);
-  useEffect(() => {
-    if (!at) return undefined;
-    const h = (e) => { if (!e.target.closest?.('.tree-menu')) setAt(null); }; const k = (e) => { if (e.key === 'Escape') setAt(null); };
-    addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); };
-  }, [at]);
+  useOneMenu(at, () => setAt(null));
   return (<>
     <button type="button" className={'icon-btn' + (primary ? ' pb-primary' : '')} title={title} aria-label={title} aria-haspopup="menu" aria-expanded={!!at} data-testid={testid} data-tour={tour}
       onClick={(e) => { const r = boxOf(e.currentTarget); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}><Icon n={icon} /></button>

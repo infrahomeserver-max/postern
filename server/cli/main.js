@@ -56,11 +56,11 @@ export function junit(name, rows) {
 const NO_CONTENT = new Set(['Script error']);
 
 async function run(file, o) {
-  const { fromCollectionJson, envFromJson } = await import('../shared/collfile.js'); const core = await import('../shared/reqcore.js');
+  const { fromCollectionJson, envFromJson, collectionVars } = await import('../shared/collfile.js'); const core = await import('../shared/reqcore.js');
   const j = readJson(file, 'the collection'); if (!j?.info || !Array.isArray(j.item)) throw new Usage(`${file} is not a collection. In Postern: right-click a collection, Export.`); const col = fromCollectionJson(j);
   let list = core.flatRequests(col.items); const sockets = JSON.stringify(j).includes('"ws":') ? (() => { let n = 0; core.walk(col.items, (it) => { if (it.ws) n++; }); return n; })() : 0;
   if (o.folder) { const want = o.folder.map((x) => x.toLowerCase()); list = list.filter(({ req, path: p }) => want.some((w) => req.name.toLowerCase() === w || p.toLowerCase() === w || p.toLowerCase().startsWith(w + ' / ') || p.toLowerCase().split(' / ').includes(w))); if (!list.length) throw new Usage(`Nothing in this collection is called “${o.folder.join('”, “')}”`); }
-  if (!list.length) throw new Usage('This collection has no requests'); const env = o.env ? core.envToVars((() => { const e = readJson(o.env, 'the environment'); if (!Array.isArray(e?.values)) throw new Usage(`${o.env} is not an environment exported from Postern`); return envFromJson(e); })()) : {};
+  if (!list.length) throw new Usage('This collection has no requests'); const env = o.env ? core.envToVars((() => { const e = readJson(o.env, 'the environment'); if (!Array.isArray(e?.values)) throw new Usage(`${o.env} is not an environment exported from Postern`); return envFromJson(e); })()) : {}; for (const v of collectionVars(j)) if (!Object.hasOwn(env, v.key)) env[v.key] = v.value;
   for (const v of o.var || []) { const i = v.indexOf('='); if (i < 1) throw new Usage(`--var needs name=value, not “${v}”`); env[v.slice(0, i)] = v.slice(i + 1); }
   for (const f of [o.json, o.junit]) if (f) { try { fs.accessSync(path.dirname(path.resolve(f)), fs.constants.W_OK); } catch { throw new Usage(`Cannot write to ${f}`); } }
   const { sendRequest } = await import('../http.js'); const { NET_DEFAULTS } = await import('../netconf.js'); const { Jar } = await import('../cookies.js'); const { openSandbox } = await import('./sandbox.js');

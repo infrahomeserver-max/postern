@@ -1,0 +1,60 @@
+// Files of other tools: reading them without losing anything silently, and writing ones they can use.
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { spawnSync } from 'node:child_process';
+import { newRequest, newSoapRequest } from '../server/shared/reqcore.js'; import { fromCollectionJson, toCollectionJson, collectionVars, leftOut } from '../server/shared/collfile.js';
+import { fromSoapProject, toSoapProject, isSoapProject } from '../web/src/modules/api/soapproject.js'; import { readSites, writeSites, pathOf, pathTo } from '../web/src/modules/sftp/sitefile.js'; import { readXml } from '../web/src/xmlread.js'; import { tmpDir } from './lib/server.mjs';
+import { createRequire } from 'node:module'; const ow = createRequire(import.meta.url)('../electron/openwith.cjs');
+const { toOpenApi } = await import('../web/src/modules/api/convert.js');
+
+const col = () => ({ name: 'Shop', items: [{ id: 'f', type: 'folder', name: 'Orders', items: [newRequest({ name: 'List', url: '{{baseUrl}}/orders/:id?city=Pune', params: [{ key: 'city', value: 'Pune', enabled: true }], examples: [{ name: 'OK', status: 200, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }], body: '{"id":1,"lines":[{"qty":2.5}]}' }], description: 'All of them' })] }, newRequest({ name: 'Port', method: 'POST', url: 'https://api.example.com:8443/a/b' })] });
+
+test('an exported collection carries the address in parts, which is what other tools read', () => {
+  const j = toCollectionJson(col()); const u = j.item[0].item[0].request.url; assert.deepEqual([u.host, u.path, u.query[0].key], [['{{baseUrl}}'], ['orders', ':id'], 'city']);
+  const p = j.item[1].request.url; assert.deepEqual([p.protocol, p.host, p.port, p.path], ['https', ['api.example.com'], '8443', ['a', 'b']]);
+  assert.equal(j.item[0].item[0].response[0].code, 200); const back = fromCollectionJson(j).items[0].items[0]; assert.equal(back.url, '{{baseUrl}}/orders/:id?city=Pune'); assert.equal(back.examples[0].body, '{"id":1,"lines":[{"qty":2.5}]}'); assert.equal(back.description, 'All of them');
+});
+test('sign-in, scripts and variables of a collection or folder reach the requests inside', () => {
+  const ev = (l, s) => ({ listen: l, script: { exec: [s] } });
+  const j = { info: { name: 'F' }, auth: { type: 'bearer', bearer: [{ key: 'token', value: '{{t}}' }] }, variable: [{ key: 'base', value: 'http://x' }, { key: 'off', value: '1', disabled: true }], event: [ev('test', 'const a = 1;')], item: [
+    { name: 'dir', auth: { type: 'basic', basic: [{ key: 'username', value: 'u' }] }, event: [ev('prerequest', 'const a = 2;'), ev('test', 'const a = 3;')], item: [{ name: 'in', event: [ev('test', 'const a = 4;')], request: { method: 'GET', url: { raw: 'http://x/c/:id/:other', variable: [{ key: 'id', value: '7' }, { key: 'other', value: '' }] } }, response: [{ name: 'ok', code: 201, header: [{ key: 'X', value: '1' }, { key: 'Date', value: 'x' }], body: '{}' }] }, { name: 'none', request: { auth: { type: 'noauth' }, url: 'http://x' } }] },
+    { name: 'out', request: 'http://x/plain' }, { name: 'old', request: { url: { host: ['a', 'example', 'com'], path: ['p'] }, auth: { type: 'digest', digest: { username: 'd' } } } }, { name: 'file', request: { url: 'http://x', auth: { type: 'hawk' }, body: { mode: 'formdata', formdata: [{ key: 'f', type: 'file' }] } } }] };
+  const [d, out, old] = fromCollectionJson(j).items; const [a, none] = d.items;
+  assert.equal(a.auth.type, 'basic'); assert.equal(none.auth.type, 'none'); assert.deepEqual([out.auth.type, out.auth.bearer.token, out.url], ['bearer', '{{t}}', 'http://x/plain']); assert.equal(a.url, 'http://x/c/7/:other'); assert.deepEqual([old.url, old.auth.digest.username], ['a.example.com/p', 'd']);
+  assert.deepEqual(a.examples[0], { name: 'ok', status: 201, headers: [{ key: 'X', value: '1', enabled: true }], body: '{}' });
+  const order = ['const a = 1;', 'const a = 3;', 'const a = 4;'].map((x) => a.tests.indexOf(x)); assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2]); new Function(a.tests); assert.match(a.preScript, /folder dir/);   // each in its own block: the same name three times is no clash
+  assert.deepEqual(collectionVars(j), [{ key: 'base', value: 'http://x', enabled: true }]); assert.deepEqual(leftOut(j), ['1 request sends a file: choose it again', 'sign-in not taken over: hawk']);
+});
+test('the terminal runner uses the variables of the file, and --var wins over them', () => {
+  const dir = tmpDir('vars'), f = path.join(dir, 'c.json'); fs.writeFileSync(f, JSON.stringify({ info: { name: 'V' }, variable: [{ key: 'base', value: 'http://127.0.0.1:1' }], item: [{ name: 'a', request: { url: '{{base}}/x' } }] }));
+  const r = spawnSync(process.execPath, ['server/cli/postern.js', 'run', f, '--json', path.join(dir, 'o.json')], { encoding: 'utf8' }); assert.equal(r.status, 1); const said = () => fs.readFileSync(path.join(dir, 'o.json'), 'utf8'); assert.match(said(), /bad port/);   // port 1 is refused: the address came from the file
+  spawnSync(process.execPath, ['server/cli/postern.js', 'run', f, '--var', 'base=http://127.0.0.1:9', '--json', path.join(dir, 'o.json')]); assert.ok(!/"error": ""/.test(said())); fs.rmSync(dir, { recursive: true, force: true });
+});
+test('OpenAPI export: paths, parameters, examples and sign-in; no values of secrets', () => {
+  const c = col(); c.items[1].auth = { type: 'bearer', bearer: { token: 'very-secret' } }; c.items[1].body = { mode: 'raw', rawType: 'json', raw: '{"a":1}' }; const o = toOpenApi(c, { baseUrl: 'https://api.example.com/v1' });
+  assert.equal(o.openapi, '3.0.3'); const g = o.paths['/orders/{id}'].get; assert.deepEqual(g.parameters.map((p) => p.in + ':' + p.name), ['path:id', 'query:city']); assert.equal(g.responses[200].content['application/json'].schema.properties.lines.items.properties.qty.type, 'number'); assert.deepEqual(g.tags, ['Orders']);
+  assert.deepEqual(o.paths['/a/b'].post.security, [{ bearer: [] }]); assert.ok(!JSON.stringify(o).includes('very-secret')); assert.deepEqual(o.servers.map((s) => s.url), ['https://api.example.com/v1', 'https://api.example.com:8443']);
+});
+test('SOAP test project: written, read back the same, without passwords', () => {
+  const soap = newSoapRequest({ name: 'Get order', url: '{{host}}/svc', headers: [{ key: 'X-Trace', value: 'a & "b"', enabled: true }], soap: { action: 'urn:get', operation: 'GetOrder', version: '1.2', wsdl: 'https://x/s?wsdl', service: 'Orders' }, body: { raw: '<a>{{id}} ]]> ü</a>' } }); soap.auth = { ...soap.auth, type: 'basic', basic: { username: 'ann', password: 'hunter2' } };
+  const rest = newRequest({ name: 'Find', method: 'POST', url: 'https://api.example.com/orders/{{id}}?q=1', params: [{ key: 'q', value: '1', enabled: true }], body: { mode: 'raw', rawType: 'json', raw: '{"a":"{{id}}"}' } });
+  const x = toSoapProject({ name: 'P <1>', items: [soap, { type: 'folder', name: 'f', items: [rest] }] }, { host: 'https://soap.example.com', id: '9' }, (k) => k === 'id'); assert.ok(isSoapProject(x)); assert.ok(!x.includes('hunter2')); readXml(x);
+  const b = fromSoapProject(x); assert.equal(b.collection.name, 'P <1>'); const s = b.collection.items[0].items[0]; assert.deepEqual([s.url, s.soap.operation, s.soap.action, s.soap.version, s.body.raw, s.headers[0].value, s.auth.basic.username], ['{{host}}/svc', 'GetOrder', 'urn:get', '1.2', '<a>{{id}} ]]> ü</a>', 'a & "b"', 'ann']);
+  const q = b.collection.items[1].items[0]; assert.deepEqual([q.method, q.url, q.body.raw], ['POST', 'https://api.example.com/orders/{{id}}?q=1', '{"a":"{{id}}"}']); assert.deepEqual(b.variables, [{ key: 'host', value: 'https://soap.example.com' }, { key: 'id', value: '' }]);
+  assert.equal(toSoapProject({ name: 'e', items: [] }), ''); assert.throws(() => fromSoapProject('<x/>'), /project file/); assert.throws(() => fromSoapProject('<a><b></a>'), /valid XML/);
+});
+test('SOAP test project: path values, test suites and project properties of a real layout', () => {
+  const x = `<?xml version="1.0"?><con:soapui-project name="R" xmlns:con="u"><con:interface type="rest" name="https://h" basePath="/v1"><con:endpoints><con:endpoint>\${#Project#h}</con:endpoint></con:endpoints><con:resource name="Order" path="/orders/{id}"><con:parameters><con:parameter><con:name>id</con:name><con:style>TEMPLATE</con:style></con:parameter></con:parameters><con:method method="GET"><con:request name="R1"><con:parameters><con:entry key="id" value="42"/></con:parameters></con:request></con:method><con:resource name="Lines" path="lines"><con:method method="DELETE"/></con:resource></con:resource></con:interface><con:testSuite/><con:properties><con:property><con:name>h</con:name><con:value>https://h</con:value></con:property></con:properties></con:soapui-project>`;
+  const r = fromSoapProject(x); assert.deepEqual(r.collection.items[0].items.map((i) => i.method + ' ' + i.url), ['GET {{h}}/v1/orders/42', 'DELETE {{h}}/v1/orders/{{id}}/lines']); assert.match(r.notes[0], /1 test suite left out/);
+});
+test('site lists: every protocol, folders in folders, key files and the start folder; passwords never go out', () => {
+  const x = `<?xml version="1.0"?><T><Servers><Folder expanded="1">Customers<Folder>Test &amp; co<Server><Host>a.example.com</Host><Port>22</Port><Protocol>1</Protocol><User>u</User><Pass encoding="base64">cMOkc3M=</Pass><Logontype>1</Logontype><Name>A</Name><RemoteDir>1 0 3 var 6 my dir</RemoteDir></Server></Folder></Folder><Server><Host>b</Host><Port>21</Port><Protocol>0</Protocol><Logontype>0</Logontype><Name>B</Name></Server><Server><Host>c</Host><Protocol>1</Protocol><Keyfile>/k/id</Keyfile><Logontype>5</Logontype></Server><Server><Host>d</Host><Protocol>4</Protocol><Name>D</Name></Server><Server><Host>s3</Host><Protocol>7</Protocol><Name>Cloud</Name></Server></Servers></T>`;
+  let n = 0; const r = readSites(x, () => 's' + ++n); assert.deepEqual(r.sites.map((s) => [s.name, s.protocol, s.port]), [['A', 'sftp', 22], ['B', 'ftp', 21], ['c', 'sftp', 22], ['D', 'ftps', 21]]); const [a, b, c] = r.sites; assert.deepEqual([a.folder, a.password, a.defaultPath, b.anonymous, c.authType], ['Customers / Test & co', 'päss', '/var/my dir', true, 'key']); assert.equal(r.skipped[0].name, 'Cloud'); assert.equal(r.keys, 1); assert.match(c.notes, /\/k\/id/);
+  const out = writeSites(r.sites); assert.ok(!/Pass|päss|cMOk/.test(out)); const again = readSites(out, () => 'x').sites; assert.deepEqual(new Set(again.map((s) => [s.name, s.protocol, s.folder, s.defaultPath, s.anonymous].join('|'))), new Set(r.sites.map((s) => [s.name, s.protocol, s.folder, s.defaultPath, s.anonymous].join('|'))));
+  assert.equal(pathOf(pathTo('/a b/ü/c')), '/a b/ü/c'); assert.throws(() => readSites('<a', () => 1));
+});
+test('XML with a DTD or outside entities is never expanded', () => { assert.equal(readXml('<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>').text, '&x;'); });
+test('open with: the command line of an app is built without a shell', () => {
+  assert.deepEqual(ow.execArgs('"/opt/My App/run" --new "%f" %U %i', '/t/a b;rm.txt'), ['/opt/My App/run', '--new', '/t/a b;rm.txt', '/t/a b;rm.txt'].slice(0, 4)); assert.deepEqual(ow.execArgs('code %F', '/x'), ['code', '/x']); assert.deepEqual(ow.execArgs('viewer', '/x'), ['viewer', '/x']);
+  const e = ow.readDesktop('[Desktop Entry]\nName=Ed\nExec=ed %f\nMimeType=text/plain;\n[Desktop Action new]\nExec=evil'); assert.equal(e.Exec, 'ed %f');
+  const apps = [{ id: 'e', name: 'Ed', exec: 'ed %f', mime: ['text/plain'], cats: '' }, { id: 'p', name: 'Pdf', exec: 'pdf %U', mime: ['application/pdf'], cats: '' }, { id: 't', name: 'Term', exec: 'term', mime: [], cats: '' }]; assert.deepEqual(ow.appsFor('a.csv', apps).fit.map((a) => a.id), ['e']); assert.deepEqual(ow.appsFor('a.pdf', apps).fit.map((a) => a.id), ['p']); assert.deepEqual(ow.appsFor('a.csv', apps).all.map((a) => a.id), ['e', 'p']);
+  assert.equal(ow.safeName('../../x/na:me.csv'), 'na_me.csv'); for (const x of ['exe', 'bat', 'desktop', 'sh', 'command', 'lnk']) assert.ok(ow.RUNS.has(x));
+});

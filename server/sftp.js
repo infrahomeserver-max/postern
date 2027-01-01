@@ -15,6 +15,7 @@ import { pipelinedDownload, pipelinedUpload } from './transfer.js';
 import { safePut, watch } from './safeput.js';
 import { transferQueue } from './txjobs.js';
 import { take, txSettings } from './txengine.js';
+import { changedIn, zoneOf } from './sshinfo.js';
 import { nameFilter } from './namefilter.js';
 import { readXlsx } from './sheet.js';
 import { FtpAdapter, ftpFriendly } from './ftp.js';
@@ -25,6 +26,7 @@ const SECRET_FIELDS = ['password', 'privateKey', 'passphrase', 'jumpPassword'];
 const PROTOCOLS = ['sftp', 'ftp', 'ftps', 'ftps-implicit'];
 const DEFAULT_PORT = { sftp: 22, ftp: 21, ftps: 21, 'ftps-implicit': 990 };
 const proto = (v) => (PROTOCOLS.includes(v) ? v : 'sftp');
+const orDefault = (v, hi) => (Number(v) < 0 ? -1 : num(v, 0, hi, -1));   // -1 = "as in Settings". It used to become 0 (off) when a site was saved again.
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) && v !== '' && v !== null && v !== undefined ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
 // remote helpers that work for both protocols
 const remoteRead = (s, p, a, b, sink, abort) => (s.client.isFtp ? s.client.download(p, a, b, sink, abort) : pipelinedDownload(s.client.sftp, p, a, b, sink, abort));
@@ -54,7 +56,7 @@ function storeSite(uid, id, input, prev) {
     username: String(input.username || ''), authType: ['key', 'agent', 'interactive'].includes(input.authType) ? input.authType : 'password',
     folder: String(input.folder || '').trim().slice(0, 60), folderIcon: /^[a-z]{2,12}$/.test(String(input.folderIcon || '')) ? String(input.folderIcon) : '', defaultPath: String(input.defaultPath || ''), compress: !!input.compress, askCode: input.askCode !== false,
     // advanced (all optional; empty = use the network defaults from Settings)
-    timeoutSec: num(input.timeoutSec, 0, 300, 0), keepaliveSec: num(input.keepaliveSec, 0, 600, -1), retries: num(input.retries, 0, 5, -1),
+    timeoutSec: num(input.timeoutSec, 0, 300, 0), keepaliveSec: orDefault(input.keepaliveSec, 600), retries: orDefault(input.retries, 5),
     insecureTls: !!input.insecureTls, encoding: input.encoding === 'latin1' ? 'latin1' : 'utf8', anonymous: !!input.anonymous, notes: String(input.notes || '').slice(0, 500),
     jumpHost: String(input.jumpHost || '').trim().slice(0, 255), jumpPort: num(input.jumpPort, 1, 65535, 22), jumpUser: String(input.jumpUser || '').slice(0, 100),
     hostKey: input.hostKey !== undefined ? input.hostKey : prev?.hostKey || '', jumpHostKey: input.jumpHostKey !== undefined ? input.jumpHostKey : prev?.jumpHostKey || '',
@@ -77,6 +79,13 @@ sitesRouter.put('/:id', (req, res) => {
   if (prev?.secrets) prev.sec = JSON.parse(decrypt(req.user.id, prev.secrets));
   storeSite(req.user.id, req.params.id, req.body || {}, prev);
   res.json({ ok: true });
+});
+/* a copy of a saved site, with its saved sign-in: the secrets never leave the server */
+sitesRouter.post('/:id/copy', (req, res) => {
+  const id = String(req.body?.id || ''); if (!/^[\w.-]{1,64}$/.test(id) || docs.get(req.user.id, 'site', id)) throw httpError(400, 'Bad id');
+  const from = docs.get(req.user.id, 'site', req.params.id); if (!from) throw httpError(404, 'This site no longer exists');
+  const { _updated, id: _i, hostKey: _h, jumpHostKey: _j, ...site } = from; docs.put(req.user.id, 'site', id, { ...site, id, name: String(req.body?.name || from.name || '').slice(0, 200) });
+  res.json({ ok: true, id });
 });
 sitesRouter.post('/bulk', (req, res) => {
   const items = req.body?.items;
@@ -249,14 +258,17 @@ sftpRouter.get('/:sid/list', async (req, res) => {
   const list = await s.client.list(p).catch(e => { throw httpError([2, 450, 501, 550].includes(e.code) ? 404 : e.code === 3 ? 403 : 500, e.code === 3 ? 'Permission denied' : [2, 450, 501, 550].includes(e.code) ? 'No such directory' : e.message); });
   const items = list.map(f => ({
     name: f.name, type: f.type === 'd' ? 'dir' : f.type === 'l' ? 'link' : 'file',
-    size: f.size, mtime: f.modifyTime, perm: (f.longname || '').slice(0, 10), owner: String(f.owner ?? ''), group: String(f.group ?? ''),
+    size: f.size, mtime: f.modifyTime, ...(f.accessTime ? { atime: f.accessTime } : {}), perm: (f.longname || '').slice(0, 10), owner: String(f.owner ?? ''), group: String(f.group ?? ''),
   }));
   await Promise.all(items.filter(i => i.type === 'link').map(async i => {
     try { const st = await s.client.stat(posix.join(p, i.name)); if (st.isDirectory) i.type = 'dir'; i.link = true; } catch { i.broken = true; }
   }));
   items.sort((a, b) => (a.type === 'dir') === (b.type === 'dir') ? collator.compare(a.name, b.name) : a.type === 'dir' ? -1 : 1);
-  res.json({ path: p, items });
+  let changed; if (req.query.changed === '1') { const m = s.noChanged ? null : await changedIn(s.client, p); if (!m) s.noChanged = true; else for (const i of items) if (m.has(i.name)) i.ctime = m.get(i.name); changed = !!m; }   // asked once per connection: a server that refuses is not asked again
+  res.json({ path: p, items, ...(changed === undefined ? {} : { changed }) });
 });
+/* the server's time zone, when it allows a command */
+sftpRouter.get('/:sid/zone', async (req, res) => { const s = sess(req); if (s.zone === undefined) s.zone = await zoneOf(s.client); res.json({ zone: s.zone }); });
 
 sftpRouter.post('/:sid/mkdir', async (req, res) => { await op(sess(req).client.mkdir(rpath(req.body.path), true)); res.json({ ok: true }); });
 sftpRouter.post('/:sid/rename', async (req, res) => { await op(sess(req).client.rename(rpath(req.body.from), rpath(req.body.to))); res.json({ ok: true }); });
@@ -369,7 +381,7 @@ localRouter.get('/list', async (req, res) => {
   const items = (await Promise.all(ents.map(async d => {
     try {
       const st = await fsp.stat(path.join(abs, d.name));
-      return { name: d.name, type: st.isDirectory() ? 'dir' : 'file', size: st.size, mtime: st.mtimeMs };
+      return { name: d.name, type: st.isDirectory() ? 'dir' : 'file', size: st.size, mtime: st.mtimeMs, atime: st.atimeMs, ctime: st.ctimeMs, ...(st.birthtimeMs ? { btime: st.birthtimeMs } : {}) };
     } catch { return null; }
   }))).filter(Boolean);
   items.sort((a, b) => (a.type === 'dir') === (b.type === 'dir') ? collator.compare(a.name, b.name) : a.type === 'dir' ? -1 : 1);

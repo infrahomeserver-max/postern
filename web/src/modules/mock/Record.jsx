@@ -40,7 +40,7 @@ export default function Record({ mocks, create, saveMock, toast, dlg, onClose, o
 
 function Start({ url, setUrl, noTls, setNoTls, start, busy }) {
   return <form onSubmit={start} className="col" style={{ gap: 14 }}>
-    <p className="muted" style={{ margin: 0 }}>Call the real API once through Postern and get a mock that gives the same answers, without the real system.</p>
+    <p className="muted" style={{ margin: 0 }}>Call the real API once through Postern and get a mock with the same answers.</p>
     <label className="col" style={{ gap: 5 }}><b>Address of the real API</b>
       <input autoFocus className="mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://api.example.com/v1" spellCheck={false} data-testid="rec-url" data-tour="rec-url" />
       <span className="muted" style={{ fontSize: 12 }}>The part that all your calls share. The mock takes its place, so <code>…/v1/orders</code> becomes the route <code>/orders</code>.</span></label>

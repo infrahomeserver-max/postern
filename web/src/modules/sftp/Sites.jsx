@@ -1,27 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, uid, download, pickFile } from '../../api.js';
-import { Icon, useToast, Spinner, PasswordInput, SideResizer, SideRestore, uiZoom } from '../../ui.jsx';
+import { Icon, useToast, Spinner, PasswordInput, SideResizer, SideRestore, uiZoom, useOneMenu } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
 import PanelBar from '../../panelbar.jsx';
 import { Fold } from '../mock/ui.jsx';
 import { PROTOCOLS, portOf, isFtp } from './SiteDialog.jsx';
+import { readSites, writeSites } from './sitefile.js';
 import { GENERAL, folderOf, stored, folderList, FOLDER_ICONS } from '../../folders.js';
-
-/* site-manager sitemanager.xml → Postern sites (SFTP entries only) */
-function parseSiteXml(xml) {
-  const doc = new DOMParser().parseFromString(xml, 'text/xml');
-  if (doc.querySelector('parsererror')) throw new Error('Invalid XML');
-  const out = [];
-  doc.querySelectorAll('Server').forEach(s => {
-    const g = (t) => s.querySelector(`:scope > ${t}`);
-    if (g('Protocol')?.textContent !== '1') return;
-    const passEl = g('Pass'); let password = passEl?.textContent || '';
-    if (passEl?.getAttribute('encoding') === 'base64') { try { password = atob(password); } catch { password = ''; } }
-    const folder = s.parentElement?.tagName === 'Folder' ? [...s.parentElement.childNodes].find(n => n.nodeType === 3 && n.textContent.trim())?.textContent.trim() || '' : '';
-    out.push({ id: uid(), name: g('Name')?.textContent?.trim() || g('Host')?.textContent, host: g('Host')?.textContent || '', port: Number(g('Port')?.textContent) || 22, username: g('User')?.textContent || '', authType: 'password', password, folder });
-  });
-  return out;
-}
 
 const strip = ({ hasPassword, hasKey, hasPassphrase, hasJumpPassword, _updated, hostKey, jumpHostKey, ...s }) => s;
 
@@ -36,16 +21,17 @@ export default function SitesPanel({ panel, sites, selected, connecting, onOpen,
   const [meta, setMeta] = useState(load);
   const persist = (n) => { setMeta(n); try { localStorage.setItem(LS, JSON.stringify(n)); } catch { /* ignore */ } };
   const [over, setOver] = useState(''); const [menu, setMenu] = useState(null); const menuRef = useRef(null);
-  useEffect(() => { if (!menu) return undefined; const h = (e) => { if (!e.target.closest?.('.tree-menu')) setMenu(null); }; const k = (e) => { if (e.key === 'Escape') setMenu(null); }; addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); }; }, [menu]);
+  useOneMenu(menu, () => setMenu(null));
   const importFile = async () => {
     const f = await pickFile('.xml,.json'); if (!f) return;
     try {
-      const t = await f.text(); const items = t.trim().startsWith('<') ? parseSiteXml(t) : JSON.parse(t).sites || JSON.parse(t);
+      const t = await f.text(); const x = t.trim().startsWith('<') || t.trim().startsWith('\ufeff<') ? readSites(t, uid) : null; const items = x ? x.sites : JSON.parse(t).sites || JSON.parse(t);
       if (!Array.isArray(items) || !items.length) throw new Error('No sites found in that file');
       await api('/sites/bulk', { method: 'POST', body: { items: items.map(s => ({ ...strip(s), id: s.id || uid() })) } });
-      await reload(); toast(`Imported ${items.length} site(s)`, 'success');
+      await reload(); toast(`Imported ${n2(items.length, 'site')}.${x?.keys ? ` ${n2(x.keys, 'site')} use a key file: open Edit and load it again.` : ''}${x?.skipped.length ? ` Skipped: ${x.skipped.map((s) => s.name).slice(0, 4).join(', ')} (${x.skipped[0].why}).` : ''}`, x?.keys || x?.skipped.length ? 'warn' : 'success', { ms: 8000 });
     } catch (e) { toast(e.message, 'error'); }
   };
+  const exportXml = () => download('sites.xml', writeSites(all), 'application/xml');
   const exportSites = () => download('devhub-sites.json', JSON.stringify({ devhub: 'sites', note: 'Passwords and keys are not exported', sites: sites.map(strip) }, null, 2));
   const live = new Map(sessions.map((s) => [s.siteId, s.sid]));
   const shown = all.filter((s) => !q || (s.name + ' ' + s.host + ' ' + s.username + ' ' + folderOf(s)).toLowerCase().includes(q)).sort((a, b) => String(a.name || a.host).localeCompare(String(b.name || b.host), undefined, { sensitivity: 'base', numeric: true }));
@@ -74,6 +60,8 @@ export default function SitesPanel({ panel, sites, selected, connecting, onOpen,
     if (a === 'keep') { await change(list, { folder: '', folderIcon: '' }); drop(); }
     else if (a === 'all' && await dlg.confirm('Delete the sites too?', `${list.map((s) => '“' + (s.name || s.host) + '”').slice(0, 4).join(', ')}${n > 4 ? ` and ${n - 4} more` : ''} and their saved passwords will be removed.`)) { for (const s of list) await onRemove(s); drop(); }
   };
+  const renameSite = async (s) => { const name = (await dlg.prompt('Rename site', s.name || s.host))?.trim(); if (name && name !== s.name) await change([s], { name }); };
+  const duplicateSite = async (s) => { try { await api(`/sites/${s.id}/copy`, { method: 'POST', body: { id: uid(), name: `${s.name || s.host} copy` } }); await reload(); toast('Site copied, with its saved sign-in', 'success'); } catch (e) { toast(e.message, 'error'); } };
   const removeSite = async (s) => { if (await dlg.confirm('Delete site?', `“${s.name || s.host}” and its saved credentials will be removed.`)) await onRemove(s); };
   const open = (e, m) => { e.preventDefault(); e.stopPropagation(); const z = uiZoom(); const b = e.type === 'contextmenu' ? null : e.currentTarget.getBoundingClientRect(); setMenu({ ...m, x: (b ? b.left : e.clientX) / z, y: (b ? b.bottom + 2 : e.clientY) / z }); };
   const fit = (el) => { menuRef.current = el; if (!el) return; const z = uiZoom(); el.style.left = Math.max(4, Math.min(menu.x, innerWidth / z - el.offsetWidth - 6)) + 'px'; el.style.top = Math.max(4, Math.min(menu.y, innerHeight / z - el.offsetHeight - 6)) + 'px'; };
@@ -87,21 +75,21 @@ export default function SitesPanel({ panel, sites, selected, connecting, onOpen,
       <span className="chip site-kind">{s.protocol === 'ftp' ? 'FTP' : isFtp(s.protocol) ? 'FTPS' : 'SFTP'}</span>
       <span className="row-tools site-tools">{!on && <button type="button" className="icon-btn" disabled={busy} title="Connect" aria-label={'Connect to ' + (s.name || s.host)} data-testid="site-connect" onClick={(e) => { e.stopPropagation(); connect(s.id); }}><Icon n="play" s={13} /></button>}
         <button type="button" className="icon-btn" title="Edit" aria-label={'Edit ' + (s.name || s.host)} data-testid="site-edit" onClick={(e) => { e.stopPropagation(); onEdit(s.id); }}><Icon n="edit" s={13} /></button>
-        <button type="button" className="icon-btn" title="More" aria-label={'Menu for ' + (s.name || s.host)} onClick={(e) => open(e, { site: s.id })}>⋯</button></span></div>); };
+        <button type="button" className="icon-btn" title="More" aria-label={'Menu for ' + (s.name || s.host)} onClick={(e) => open(e, { site: s.id })}><Icon n="dots" s={14} /></button></span></div>); };
   const mSite = menu?.site && all.find((s) => s.id === menu.site); const mFolder = menu?.folder && folders.find((f) => f.name === menu.folder); const run = (f) => () => { setMenu(null); f(); };
   if (panel.collapsed) return <SideRestore p={panel} />;
   return (<>
     <aside className="side" aria-label="Sites" style={{ width: panel.w }}>
       <PanelBar search={search} setSearch={setSearch} placeholder="Search sites" onHide={panel.toggle} onCollapse={() => persist({ ...meta, closed: folders.map((f) => f.name) })}
         plus={[{ label: 'New site', icon: 'plus', run: () => onNew('') }, { label: 'New folder', icon: 'folder', run: () => newFolder(null) }]}
-        more={[{ label: 'Import sites…', icon: 'upload', run: importFile }, { label: 'Export sites (no secrets)', icon: 'download', run: exportSites, disabled: !all.length }]} />
+        more={[{ label: 'Import sites…', icon: 'upload', run: importFile }, { heading: 'Export, without passwords and keys' }, { label: 'For Postern (JSON)', icon: 'download', run: exportSites, disabled: !all.length }, { label: 'For other transfer tools (XML)', icon: 'download', run: exportXml, disabled: !all.length }]} />
       <div className="mock-tree col" style={{ overflow: 'auto', padding: '0 6px 6px', flex: 1 }} data-testid="site-tree" role="tree" aria-label="Sites">
         {sites === null ? <div className="skeleton" style={{ height: 40, margin: 4 }} /> : !folders.length ? <div className="muted" style={{ padding: 10 }}>{q ? 'No match.' : 'No saved sites yet. Use + to create one, or import a site-manager file.'}</div>
           : folders.map((f) => { const list = shown.filter((s) => folderOf(s) === f.name), on = isOpen(f.name); return <div key={f.name} data-testid="site-folder">
             <div className={'tree-item mt-folder' + (over === f.name ? ' drop' : '')} data-folder={f.name} role="treeitem" aria-selected={false} tabIndex={0} aria-expanded={on} onClick={() => flip(f.name)} onKeyDown={(e) => key(e, () => flip(f.name))} onContextMenu={(e) => open(e, { folder: f.name })}
               onDragOver={(e) => { if ([...e.dataTransfer.types].includes(T_SITE)) { e.preventDefault(); setOver(f.name); } }} onDragLeave={() => setOver('')} onDrop={(e) => { e.preventDefault(); setOver(''); moveSite(e.dataTransfer.getData(T_SITE), f.name); }}>
-              <span className="tree-arrow" aria-hidden="true">{on ? '▾' : '▸'}</span><Icon n={f.icon} s={14} c="var(--accent2)" /><b className="grow ellipsis" style={{ minWidth: 0 }}>{f.name}</b><span className="muted" style={{ fontSize: 10.5 }}>{list.length}</span>
-              <button type="button" className="icon-btn tree-more" aria-label={'Menu for folder ' + f.name} data-testid="site-folder-menu" onClick={(e) => open(e, { folder: f.name })}>⋯</button></div>
+              <span className="tree-arrow" aria-hidden="true"><Icon n={on ? 'chevd' : 'chev'} s={12} /></span><Icon n={f.icon} s={14} c="var(--accent2)" /><b className="grow ellipsis" style={{ minWidth: 0 }}>{f.name}</b><span className="muted" style={{ fontSize: 11 }}>{list.length}</span>
+              <button type="button" className="icon-btn tree-more" title="New site here" aria-label={'New site in ' + f.name} data-testid="site-folder-add" onClick={(e) => { e.stopPropagation(); onNew(stored(f.name)); }}><Icon n="plus" s={13} /></button><button type="button" className="icon-btn tree-more" aria-label={'Menu for folder ' + f.name} data-testid="site-folder-menu" onClick={(e) => open(e, { folder: f.name })}><Icon n="dots" s={14} /></button></div>
             {on && <div className="mt-children">{list.length ? list.map(row) : <div className="muted" style={{ fontSize: 11.5, padding: '3px 10px' }}>Empty. Drag a site here.</div>}</div>}
           </div>; })}
       </div>
@@ -109,20 +97,23 @@ export default function SitesPanel({ panel, sites, selected, connecting, onOpen,
         {mFolder && <>
           <button role="menuitem" className="mi" data-testid="folder-new-site" onClick={run(() => onNew(stored(mFolder.name)))}><Icon n="plus" s={13} />New site here…</button>
           <div className="mpop-sep" />
-          <button role="menuitem" className="mi" onClick={run(() => renameFolder(mFolder))}><Icon n="edit" s={13} />Rename folder…</button>
+          <button role="menuitem" className="mi" onClick={run(() => renameFolder(mFolder))}><Icon n="edit" s={13} />Rename…</button>
           <div className="muted" style={{ fontSize: 11, padding: '6px 10px 2px' }}>Icon</div>
           <div className="tree-icons">{FOLDER_ICONS.map((ic) => <button key={ic} type="button" className={'icon-btn' + (mFolder.icon === ic ? ' on' : '')} aria-label={'Icon ' + ic} onClick={run(() => iconFolder(mFolder, ic))}><Icon n={ic} s={15} /></button>)}</div>
           <div className="mpop-sep" />
-          <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={run(() => deleteFolder(mFolder))}><Icon n="trash" s={13} />Delete folder</button></>}
+          <button role="menuitem" className="mi danger" onClick={run(() => deleteFolder(mFolder))}><Icon n="trash" s={13} />Delete folder</button></>}
         {mSite && <>
           <button role="menuitem" className="mi" data-testid="site-menu-connect" disabled={busy} onClick={run(() => connect(mSite.id))}><Icon n="play" s={13} />{live.has(mSite.id) ? 'Connect once more' : 'Connect'}</button>
           <button role="menuitem" className="mi" data-testid="site-menu-edit" onClick={run(() => onEdit(mSite.id))}><Icon n="edit" s={13} />Edit…</button>
           <div className="mpop-sep" />
-          <div className="muted" style={{ fontSize: 11, padding: '6px 10px 2px' }}>Move to folder</div>
+          <button role="menuitem" className="mi" data-testid="site-menu-rename" onClick={run(() => renameSite(mSite))}><Icon n="edit" s={13} />Rename…</button>
+          <button role="menuitem" className="mi" data-testid="site-menu-duplicate" onClick={run(() => duplicateSite(mSite))}><Icon n="copy" s={13} />Duplicate</button>
+          <div className="mpop-sep" />
+          <div className="muted" style={{ fontSize: 11, padding: '6px 10px 2px' }}>Move to</div>
           {[...folders, ...(folders.some((f) => f.name === GENERAL) ? [] : [{ name: GENERAL, icon: 'folder' }])].map((f) => <button key={f.name} role="menuitem" className={'mi' + (folderOf(mSite) === f.name ? ' on' : '')} onClick={run(() => moveSite(mSite.id, f.name))}><Icon n={f.icon} s={13} />{f.name}</button>)}
           <button role="menuitem" className="mi" onClick={run(() => newFolder(mSite))}><Icon n="plus" s={13} />New folder…</button>
           <div className="mpop-sep" />
-          <button role="menuitem" className="mi" style={{ color: 'var(--err)' }} onClick={run(() => removeSite(mSite))}><Icon n="trash" s={13} />Delete this site</button></>}
+          <button role="menuitem" className="mi danger" data-testid="site-menu-delete" onClick={run(() => removeSite(mSite))}><Icon n="trash" s={13} />Delete site</button></>}
       </div>}
       {dlg.el}
       <Fold id="sftp-quick" title="Quick connect" defaultOpen={false}><form className="col" style={{ gap: 6, padding: 10 }} onSubmit={(e) => { e.preventDefault(); connect(null, quick); }}>

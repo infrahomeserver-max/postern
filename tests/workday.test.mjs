@@ -4,15 +4,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { ready, freePort } from './lib/server.mjs';
 import path from 'node:path';
-import net from 'node:net';
 
 let proc, base, dir, tok;
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 before(async () => {
   dir = mkdtempSync(path.join(tmpdir(), 'postern-test-')); const port = await freePort(); base = `http://127.0.0.1:${port}/sample/workday`;
   proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DEVHUB_DATA: dir, NODE_ENV: 'production' }, stdio: 'ignore' });
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/ping`)).ok) break; } catch { /* starting */ } await new Promise(r => setTimeout(r, 150)); }
+  await ready(`http://127.0.0.1:${port}/api/ping`, proc);
   const r = await fetch(`${base}/ccx/oauth2/t/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=client_credentials&client_id=a&client_secret=b' });
   tok = (await r.json()).access_token;
 });

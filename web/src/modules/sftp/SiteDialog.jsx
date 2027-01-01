@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { api, pickFile } from '../../api.js';
 import { Icon, Modal, useToast, Spinner, PasswordInput } from '../../ui.jsx';
 import { useDialogs } from '../../dialogs.jsx';
-import { Fold } from '../mock/ui.jsx';
 import { folderOf, stored } from '../../folders.js';
 
 export const PROTOCOLS = [
@@ -35,17 +34,20 @@ export default function SiteDialog({ site, isNew, folders, reload, onConnect, on
   const pickFolder = async (v) => { if (v !== '__new') return set({ folder: stored(v) }); asking.current = true; const n = (await dlg.prompt('New folder', '', 'e.g. Production'))?.trim(); setTimeout(() => { asking.current = false; }, 0); if (n) set({ folder: stored(folders.find((x) => x.toLowerCase() === n.toLowerCase()) || n) }); };
   const names = [...new Set([...folders, folderOf(draft)])];
   const canConnect = draft.host && (draft.username || (ftp && draft.anonymous));
-  const num = (k, ph) => <input type="number" min="0" value={draft[k] ?? ''} placeholder={ph} aria-label={k} onChange={(e) => set({ [k]: e.target.value === '' ? '' : Number(e.target.value) })} style={{ width: 110 }} />;
+  const num = (k, ph) => <input type="number" min="0" value={draft[k] === -1 || (k === 'timeoutSec' && !draft[k]) ? '' : draft[k] ?? ''} placeholder={ph} aria-label={k} onChange={(e) => set({ [k]: e.target.value === '' ? '' : Number(e.target.value) })} style={{ width: 110 }} />;
+  const [tab, setTab] = useState('general'); const advanced = ['timeoutSec', 'keepaliveSec', 'retries'].some((k) => draft[k] !== undefined && draft[k] !== '' && draft[k] !== -1 && !(k === 'timeoutSec' && !draft[k])) || !!(draft.compress || draft.insecureTls || draft.jumpHost || draft.notes || (ftp && draft.encoding === 'latin1'));
   const note = PROTOCOLS.find(x => x.id === proto)?.note;
   return (
     <>
       <Modal title={isNew ? 'New site' : 'Edit site'} onClose={close} footer={<>
         {!isNew && <button className="btn danger" data-testid="site-delete" onClick={remove}><Icon n="trash" s={13} />Delete</button>}
         <span className="grow" />
-        <button className="btn" data-testid="site-save" onClick={async () => { if (await save()) onClose(); }} disabled={saving || !draft.host}>Save</button>
-        <button className="btn primary" data-testid="save-connect" disabled={busy || saving || !canConnect} onClick={async () => { if (await save()) onConnect(draft.id); }}>{busy ? <Spinner /> : 'Save & Connect'}</button></>}>
+        <button className="btn" onClick={close}>Cancel</button>
+        <button className={'btn save-btn' + (isDirty ? ' on' : '')} data-testid="site-save" onClick={async () => { if (await save()) onClose(); }} disabled={saving || !draft.host || !isDirty} title={isDirty ? undefined : 'Nothing to save'}>Save</button>
+        <button className="btn primary" data-testid="save-connect" disabled={busy || saving || !canConnect} onClick={async () => { if (!isDirty || await save()) onConnect(draft.id); }}>{busy ? <Spinner /> : isDirty ? 'Save & Connect' : 'Connect'}</button></>}>
       <div className="site-form" data-testid="site-editor">
-          <div className="tx-grid">
+        <div className="tabs form-tabs" role="tablist" aria-label="Site settings">{[['general', 'General'], ['advanced', 'Advanced']].map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={tab === id} data-testid={'site-tab-' + id} className={'tab' + (tab === id ? ' active' : '')} onClick={() => setTab(id)}>{l}{id === 'advanced' && advanced && <span className="dot" title="Something is set here" />}</button>)}</div>
+          {tab === 'general' && <div className="tx-grid" role="tabpanel" aria-label="General">
             <label>Name</label><div className="row" style={{ gap: 8 }}><input id="tx-name" autoFocus={isNew} className="grow" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={isNew ? 'e.g. Production web server' : draft.host} aria-label="Site name" />
               {draft.hostKey && <span className="chip ok" title={draft.hostKey}><Icon n="shield" s={11} />{ftp ? 'Certificate pinned' : 'Host key pinned'}</span>}</div>
             <label>Folder</label><select value={folderOf(draft)} onChange={(e) => pickFolder(e.target.value)} aria-label="Folder" data-testid="site-folder-pick">{names.map((n) => <option key={n} value={n}>{n}</option>)}<option value="__new">New folder…</option></select>
@@ -56,7 +58,7 @@ export default function SiteDialog({ site, isNew, folders, reload, onConnect, on
             {ftp && <><label>Anonymous</label><label className="row" style={{ gap: 6 }}><input type="checkbox" checked={!!draft.anonymous} onChange={(e) => set({ anonymous: e.target.checked })} />Log in without a username (public FTP)</label></>}
             {!(ftp && draft.anonymous) && <><label>Username</label><input value={draft.username} onChange={(e) => set({ username: e.target.value })} autoComplete="off" aria-label="Username" /></>}
             {!ftp && <><label>Sign in with</label><select value={draft.authType} onChange={(e) => set({ authType: e.target.value })}><option value="password">Password</option><option value="key">Private key</option><option value="agent">SSH agent</option><option value="interactive">Password + one-time code</option></select></>}
-            {!ftp && draft.authType === 'agent' && <><span /><span className="muted">Uses the keys loaded in your SSH agent (ssh-agent, Pageant, or the Windows OpenSSH agent). Nothing secret is stored in Postern.</span></>}
+            {!ftp && draft.authType === 'agent' && <><span /><span className="muted">Uses the keys of your SSH agent.</span></>}
             {!ftp && draft.authType === 'interactive' && <><label>Code prompt</label><label className="row" style={{ gap: 6 }}><input type="checkbox" checked={draft.askCode !== false} onChange={(e) => set({ askCode: e.target.checked })} />Ask for a one-time code each time I connect</label></>}
             {!(ftp && draft.anonymous) && (ftp || draft.authType === 'password' || draft.authType === 'interactive') && <><label>Password</label><PasswordInput autoComplete="new-password" value={draft.password ?? ''} placeholder={draft.hasPassword ? '•••••••• (saved, leave blank to keep)' : ''} onChange={(e) => set({ password: e.target.value })} aria-label="Password" /></>}
             {!ftp && draft.authType === 'key' && <>
@@ -64,10 +66,9 @@ export default function SiteDialog({ site, isNew, folders, reload, onConnect, on
                 <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={async () => { const f = await pickFile(); if (f) set({ privateKey: await f.text() }); }}>Load key file…</button></div>
               <label>Passphrase</label><PasswordInput autoComplete="new-password" value={draft.passphrase ?? ''} placeholder={draft.hasPassphrase ? '(saved)' : 'optional'} onChange={(e) => set({ passphrase: e.target.value })} /></>}
             <label>Base folder</label><input value={draft.defaultPath} onChange={(e) => set({ defaultPath: e.target.value })} placeholder="/var/www  (optional)" aria-label="Base folder" />
-          </div>
+          </div>}
 
-        <Fold id="tx-adv" defaultOpen={false} title="Advanced" hint={ftp ? 'timeouts, keep-alive, encoding, TLS' : 'timeouts, keep-alive, compression, jump host'}>
-          <div className="tx-grid" data-testid="tx-advanced">
+        {tab === 'advanced' && <div className="tx-grid" role="tabpanel" aria-label="Advanced" data-testid="tx-advanced">
             <label>Timeout</label><div className="row" style={{ gap: 8 }}>{num('timeoutSec', 'default')}<span className="muted">seconds to wait while connecting</span></div>
             <label>Keep-alive</label><div className="row" style={{ gap: 8 }}>{num('keepaliveSec', 'default')}<span className="muted">seconds between pings (0 = off)</span></div>
             <label>Retries</label><div className="row" style={{ gap: 8 }}>{num('retries', 'default')}<span className="muted">extra attempts if the connection fails (0–5)</span></div>
@@ -78,12 +79,9 @@ export default function SiteDialog({ site, isNew, folders, reload, onConnect, on
               <div className="row" style={{ gap: 6 }}><input className="grow" value={draft.jumpHost || ''} onChange={(e) => set({ jumpHost: e.target.value })} placeholder="bastion.example.com  (optional)" aria-label="Jump host" /><input type="number" style={{ width: 80 }} value={draft.jumpPort ?? 22} onChange={(e) => set({ jumpPort: Number(e.target.value) })} aria-label="Jump port" /></div>
               {draft.jumpHost && <div className="row" style={{ gap: 6 }}><input className="grow" value={draft.jumpUser || ''} onChange={(e) => set({ jumpUser: e.target.value })} placeholder="jump user (default: same as above)" aria-label="Jump user" />
                 <PasswordInput className="grow" autoComplete="new-password" value={draft.jumpPassword ?? ''} placeholder={draft.hasJumpPassword ? '(password saved)' : 'jump password (or the key above)'} onChange={(e) => set({ jumpPassword: e.target.value })} aria-label="Jump password" /></div>}
-              <span className="muted" style={{ fontSize: 11.5 }}>Connects to the jump host first, then on to the server through it.</span></div></>}
+              </div></>}
             <label>Notes</label><textarea rows={2} value={draft.notes || ''} onChange={(e) => set({ notes: e.target.value })} placeholder="optional" />
-          </div>
-        </Fold>
-
-        <p className="muted" style={{ fontSize: 11.5, margin: '10px 0 0' }}><Icon n="lock" s={11} /> Passwords, keys and passphrases are encrypted at rest (AES-256-GCM) and never sent back to the browser.</p>
+          </div>}
       </div>
       </Modal>
       {dlg.el}

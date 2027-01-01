@@ -14,7 +14,8 @@ const upSrv = http.createServer((q, r) => {
   r.statusCode = 404; r.end('no');
 }).listen(9444, '127.0.0.1');
 const DLOG = path.join(os.tmpdir(), 'postern-shell-dialogs.log'), DRY = path.join(os.tmpdir(), 'postern-shell-dryrun.txt'); fs.rmSync(DLOG, { force: true }); fs.rmSync(DRY, { force: true });
-const el = spawn(process.env.EL_BIN || path.join(ROOT, 'node_modules/electron/dist/electron'), [...(process.env.EL_BIN ? [] : [ROOT]), '--no-sandbox', '--remote-debugging-port=9333'], { env: { ...process.env, POSTERN_DATA: DATA, POSTERN_MENU_DUMP: path.join(DATA, 'menu.json'), POSTERN_UPDATE_BASE: 'http://127.0.0.1:9444', POSTERN_TEST_DIALOG: DLOG, POSTERN_TEST_ANSWER: '0', POSTERN_UPDATE_DRYRUN: DRY, POSTERN_TEST_SELF: '1', POSTERN_NO_UPDATE_CHECK: '1' }, stdio: process.env.EL_DEBUG ? ['ignore', 'inherit', 'inherit'] : 'ignore' });
+const OPENLOG = path.join(os.tmpdir(), 'postern-shell-open.log'); fs.rmSync(OPENLOG, { force: true });
+const el = spawn(process.env.EL_BIN || path.join(ROOT, 'node_modules/electron/dist/electron'), [...(process.env.EL_BIN ? [] : [ROOT]), '--no-sandbox', '--remote-debugging-port=9333'], { env: { ...process.env, POSTERN_TEST_OPEN: OPENLOG, POSTERN_DATA: DATA, POSTERN_MENU_DUMP: path.join(DATA, 'menu.json'), POSTERN_UPDATE_BASE: 'http://127.0.0.1:9444', POSTERN_TEST_DIALOG: DLOG, POSTERN_TEST_ANSWER: '0', POSTERN_UPDATE_DRYRUN: DRY, POSTERN_TEST_SELF: '1', POSTERN_NO_UPDATE_CHECK: '1' }, stdio: process.env.EL_DEBUG ? ['ignore', 'inherit', 'inherit'] : 'ignore' });
 const jget = (u) => new Promise((res, rej) => http.get(u, (x) => { let b = ''; x.on('data', d => b += d); x.on('end', () => { try { res(JSON.parse(b)); } catch (e) { rej(e); } }); }).on('error', rej));
 let targets = []; for (let i = 0; i < 60; i++) { try { targets = (await jget('http://127.0.0.1:9333/json')).filter(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1')); if (targets.length) break; } catch { /* not up yet */ } await sleep(300); }
 const ws = new WebSocket(targets[0].webSocketDebuggerUrl); await new Promise(r => ws.addEventListener('open', r));
@@ -54,10 +55,21 @@ const dump = () => JSON.parse(fs.readFileSync(path.join(DATA, 'menu.json'), 'utf
 let d0 = dump();
 const visF = () => fs.readFileSync(path.join(DATA, 'menu.json.vis'), 'utf8');
 check('menu: no menu bar at all on the sign-in page', d0.length === 0 && visF() === 'false', [d0.length, visF()]);
-const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'cancelUpdate,checkUpdates,getMenu,getPort,getShellPrefs,getUpdateState,notify,onCommand,onMenuChange,onUpdateState,ownBar,restartNow,runMenu,setAuth,setPort,setShellPrefs,setTheme,updateAction', sh);
+const sh = await ev(`Object.keys(window.posternShell || {}).sort().join(',')`); check('renderer only gets the narrow bridge (setAuth, onCommand, notify, ports, updates, shell prefs)', sh === 'appsFor,cancelUpdate,checkUpdates,closeCopy,getMenu,getPort,getShellPrefs,getUpdateState,notify,onCommand,onCopyChanged,onMenuChange,onUpdateState,openCopy,openLocal,ownBar,readCopy,restartNow,runMenu,setAuth,setPort,setShellPrefs,setTheme,updateAction', sh);
 
 const nres = await ev(`(() => { try { const n = window.posternShell.notify; for (let i = 0; i < 12; i++) n('Postern: test ' + i, 'x'.repeat(500) + '\\u0000'); n(5, null); n({}, []); n(undefined); return 'ok'; } catch (e) { return 'threw ' + e.message; } })()`);
 check('notification bridge takes text only, shortens it and ignores junk and floods without crashing', nres === 'ok' && (await ev('document.readyState')) === 'complete', nres);
+/* Open with: nothing is really started here, the shell writes down what it would start */
+fs.writeFileSync(path.join(os.homedir(), 'postern-open-test.txt'), 'hello'); fs.writeFileSync(path.join(os.homedir(), 'postern-open-test.sh'), 'echo no');
+const opened = () => (fs.existsSync(OPENLOG) ? fs.readFileSync(OPENLOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+const o1 = await ev(`window.posternShell.openLocal('/postern-open-test.txt', 'default')`); check('open with: a file of the Local pane opens in its default app', o1?.ok === true && opened()[0]?.[1].endsWith('postern-open-test.txt'), [o1, opened()]);
+const o2 = await ev(`Promise.all([['/postern-open-test.sh','default'],['/../../etc/passwd','default'],['/nothing-here.txt','default'],['/postern-open-test.txt','no-such.desktop']].map(([p,h]) => window.posternShell.openLocal(p,h)))`);
+check('open with: programs, files outside the folder, missing files and unknown apps are refused', o2.every((r) => r?.error) && opened().length === 1, [o2, opened()]);
+const o3 = await ev(`window.__cc = []; window.posternShell.onCopyChanged((id) => window.__cc.push(id)); window.posternShell.openCopy('../../evil/na:me.csv', new TextEncoder().encode('a,b').buffer, 'default')`); const copyAt = opened()[1]?.[1] || '';
+check('open with: a server file becomes a private copy with a safe name', o3?.ok === true && copyAt.startsWith(path.join(DATA, 'open-with')) && path.basename(copyAt) === 'na_me.csv' && (fs.statSync(copyAt).mode & 0o077) === 0, [o3, copyAt]);
+await sleep(1200); fs.writeFileSync(copyAt, 'a,b\n1,2'); await sleep(3500); const o4 = await ev(`window.posternShell.readCopy(window.__cc[0]).then((r) => new TextDecoder().decode(r.data))`);
+check('open with: saving the copy is noticed once, and its new content can be read', (await ev(`window.__cc.length`)) === 1 && o4 === 'a,b\n1,2', [await ev(`window.__cc`), o4]);
+await ev(`window.posternShell.closeCopy(window.__cc[0])`); check('open with: the copy is removed when it is no longer needed', !fs.existsSync(copyAt)); for (const x of ['txt', 'sh']) fs.rmSync(path.join(os.homedir(), 'postern-open-test.' + x), { force: true });
 const gp = await ev(`window.posternShell.getPort()`); check('getPort reports the running port', gp && gp.port === port && gp.fixed === null, gp);
 const bad = await ev(`Promise.all([80, 70000, 1234.5].map(n => window.posternShell.setPort(n)))`); check('setPort rejects invalid ports', bad.every(r => r && r.error), bad);
 await ev(`fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'devhub'},body:JSON.stringify({username:'elec',password:'correct-horse-9'})}).then(r=>r.status)`);

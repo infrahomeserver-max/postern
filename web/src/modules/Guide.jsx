@@ -18,7 +18,7 @@ export default function Guide() {
     <div className="guide" data-testid="guide">
       <aside className="guide-nav" aria-label="Guide contents">
         <div className="gn-head"><b>Guide</b><span className="muted">{doneCount} of {WALKTHROUGHS.length} walkthroughs done</span>
-          <div className="gn-bar" role="progressbar" aria-valuemin={0} aria-valuemax={WALKTHROUGHS.length} aria-valuenow={doneCount}><i style={{ width: (WALKTHROUGHS.length ? (doneCount / WALKTHROUGHS.length) * 100 : 0) + '%' }} /></div></div>
+          <div className="gn-bar" role="progressbar" aria-label="Walkthroughs done" aria-valuemin={0} aria-valuemax={WALKTHROUGHS.length} aria-valuenow={doneCount}><i style={{ width: (WALKTHROUGHS.length ? (doneCount / WALKTHROUGHS.length) * 100 : 0) + '%' }} /></div></div>
         <div className="guide-search"><Icon n="search" s={14} /><input type="search" placeholder="Search the guide" aria-label="Search the guide" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         {none && <p className="muted" style={{ padding: '4px 10px' }}>Nothing matches “{q}”.</p>}
         {groups.map(([n, ws, ts]) => <div key={n} className="guide-grp"><h3>{n}</h3>
@@ -28,7 +28,7 @@ export default function Guide() {
       </aside>
       <article className="guide-body" aria-live="polite">
         {walk && <>
-          <h1>{walk.title}</h1><p className="muted">About {walk.time}. It opens the real screens and points at each button. Steps marked "click" move on when you press the button yourself.</p>
+          <h1>{walk.title}</h1>
           <button className="btn primary" onClick={() => show(walk.id)}><Icon n="play" s={13} />Start the guided walkthrough</button>
           <ol className="guide-steps">{walk.steps.map((s, i) => <li key={i}><span><b>{s.title}.</b> {s.text}{s.click && <span className="chip" style={{ marginLeft: 6 }}>you click</span>}</span><button className="btn" onClick={() => show(walk.id, i)}>Show me</button></li>)}</ol>
         </>}

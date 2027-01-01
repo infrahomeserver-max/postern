@@ -4,6 +4,7 @@ import { METHODS, urlFromParams, paramsFromUrl, fetchOAuthToken, SOAP_NS } from 
 import { uid } from '../../api.js';
 import { pickFile, readBase64 } from '../../api.js';
 import { BigText } from '../mock/ui.jsx';
+import { openRouteInMocks } from '../mock/pending.js';
 
 const tabKey = (e) => {
   if (e.key !== 'Tab') return;
@@ -114,7 +115,6 @@ function AuthPane({ req, set, vars }) { const ws = !!req.ws;
 function BodyPane({ req, set }) {
   const b = req.body; const up = (patch) => set({ body: { ...b, ...patch } });
   const modes = [['none', 'none'], ['raw', 'raw'], ['urlencoded', 'x-www-form-urlencoded'], ['formdata', 'form-data'], ['graphql', 'GraphQL'], ['binary', 'binary']];
-  const beautify = () => { try { up({ raw: JSON.stringify(JSON.parse(b.raw), null, 2) }); } catch { /* not JSON */ } };
   const pickBin = async () => { const f = await pickFile(); if (f) up({ binary: { name: f.name, base64: await readBase64(f) } }); };
   return (
     <div className="col" style={{ flex: 1, minHeight: 0 }}>
@@ -122,8 +122,7 @@ function BodyPane({ req, set }) {
         {modes.map(([k, l]) => <label key={k} className="row" style={{ gap: 5, cursor: 'pointer' }}><input type="radio" checked={b.mode === k} onChange={() => up({ mode: k })} />{l}</label>)}
         <span className="grow" />
         {b.mode === 'raw' && <>
-          <select value={b.rawType} onChange={(e) => up({ rawType: e.target.value })}>{['json', 'text', 'xml', 'html', 'js'].map(t => <option key={t}>{t}</option>)}</select>
-          {b.rawType === 'json' && <button className="btn sm" onClick={beautify}>Beautify</button>}</>}
+          <select aria-label="Body type" value={b.rawType} onChange={(e) => up({ rawType: e.target.value })}>{['json', 'text', 'xml', 'html', 'js'].map(t => <option key={t}>{t}</option>)}</select></>}
       </div>
       <div className="col" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         {b.mode === 'none' && <div className="empty">This request has no body</div>}
@@ -154,7 +153,7 @@ function AssertionsPane({ req, set }) {
   const add = (type) => upd([...list, { id: uid(), type, enabled: true, ...(type === 'xpath' ? { xpath: '', op: 'equals', value: '' } : type === 'extract' ? { xpath: '', value: '' } : type === 'status' ? { value: '200' } : type === 'time' ? { value: '2000' } : {}) }]);
   return (
     <div className="col" style={{ flex: 1, overflow: 'auto', padding: 12, gap: 8 }}>
-      <div className="muted" style={{ fontSize: 12 }}>Checked after every send; results appear in the response’s Tests tab (and in collection runs). XPath 1.0 — prefixes declared in the response work as-is, a default namespace is available as <code>d</code> (e.g. <code>//d:AddResult</code>), or use <code>//*[local-name()='AddResult']</code> to ignore namespaces. Values may use <code>{'{{variables}}'}</code>.</div>
+      
       {list.map(a => (
         <div key={a.id} className="row" style={{ gap: 6, alignItems: 'center', opacity: a.enabled === false ? .5 : 1 }}>
           <input type="checkbox" checked={a.enabled !== false} onChange={(e) => patch(a.id, { enabled: e.target.checked })} aria-label="Assertion enabled" />
@@ -206,7 +205,7 @@ function SoapBar({ req, set, onSwitchOp, onLoadOps }) {
   );
 }
 
-export default function Editor({ tab, set, setView, onSend, onSave, onCode, running, vars, onCancel, onSwitchOp, onLoadOps, socket, onMessage }) {
+export default function Editor({ tab, set, setView, onSend, onSave, onCode, running, vars, onCancel, onSwitchOp, onLoadOps, socket, onMessage, home }) {
   const req = tab.req; const soap = !!req.soap, ws = !!req.ws; const picked = tab.view?.req; const sub = ws ? (['message', 'params', 'auth', 'headers', 'settings'].includes(picked) ? picked : 'message') : !picked || picked === 'message' || picked === (soap ? 'params' : 'assert') ? (soap ? 'body' : 'params') : picked; const setSub = (req) => setView({ req });
   const onUrl = (url) => set({ url, params: paramsFromUrl(url, req.params) });
   const onParams = (params) => set({ params, url: urlFromParams(req.url, params) });
@@ -222,8 +221,9 @@ export default function Editor({ tab, set, setView, onSend, onSave, onCode, runn
         <input data-tour="req-url" value={req.url} placeholder={ws ? 'wss://example.com/live' : soap ? 'SOAP endpoint — e.g. https://host/service' : "Enter URL or paste cURL — e.g. https://api.example.com/users/{{id}}"} spellCheck={false} aria-label="Request URL"
           onChange={(e) => onUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onSend()} />
         {ws ? <button data-tour="req-send" data-testid="ws-connect" className={'btn ' + (socket === 'closed' ? 'primary' : 'danger')} onClick={socket === 'closed' ? onSend : onCancel} style={{ paddingInline: 18 }}>{socket === 'closed' ? 'Connect' : socket === 'open' ? 'Disconnect' : 'Cancel'}</button> : running ? <button className="btn danger" onClick={onCancel}>Cancel</button> : <button data-tour="req-send" className="btn primary" onClick={onSend} style={{ paddingInline: 22 }}><Icon n="send" s={14} />Send</button>}
-        <button data-tour="req-save" className="btn" onClick={onSave} title="Save (Ctrl+S)"><Icon n="save" s={14} />Save</button>
-        {!ws && <button className="btn" onClick={onCode} title="Generate code"><Icon n="code" s={14} /></button>}
+        <button data-tour="req-save" className={'btn save-btn' + (tab.dirty || !tab.src ? ' on' : '')} disabled={!(tab.dirty || !tab.src)} onClick={onSave} title={tab.dirty || !tab.src ? 'Save (Ctrl+S)' : 'Nothing to save'}><Icon n="save" s={14} />Save</button>
+        {home && <button type="button" className="btn url-icon" data-testid="back-to-mock" onClick={() => openRouteInMocks(home)} title={`Back to mock: ${home.mock} ${home.path}`} aria-label={`Back to mock: ${home.mock} ${home.path}`}><Icon n="mockback" s={18} /></button>}
+        {!ws && <button className="btn url-icon" onClick={onCode} title="Generate code" aria-label="Generate code"><Icon n="code" s={14} /></button>}
       </div>
       {unresolved.length > 0 && <div style={{ padding: '0 14px 6px', fontSize: 12 }} className="muted"><span style={{ color: 'var(--warn)' }}>⚠ Unresolved variables:</span> {unresolved.map(u => <code key={u} style={{ marginRight: 6 }}>{`{{${u}}}`}</code>)} — select an environment or define them.</div>}
       {soap && <SoapBar req={req} set={set} onSwitchOp={onSwitchOp} onLoadOps={onLoadOps} />}
@@ -242,8 +242,8 @@ export default function Editor({ tab, set, setView, onSend, onSave, onCode, runn
         {sub === 'auth' && <AuthPane req={req} set={set} vars={vars} />}
         {sub === 'body' && (soap ? <EnvelopePane req={req} set={set} /> : <BodyPane req={req} set={set} />)}
         {sub === 'assert' && soap && <AssertionsPane req={req} set={set} />}
-        {sub === 'pre' && <div className="col" style={{ flex: 1 }}><div className="muted" style={{ padding: '8px 12px' }}>Runs before the request in an isolated sandbox. Use <code>pm.environment.set(k, v)</code>, <code>pm.variables.set</code>, <code>pm.request.headers.add({'{key, value}'})</code>.</div><div style={{ flex: 1, minHeight: 0 }}><Area value={req.preScript} onChange={(v) => set({ preScript: v })} placeholder={"pm.environment.set('ts', Date.now());"} /></div></div>}
-        {sub === 'tests' && <div className="col" style={{ flex: 1 }}><div className="muted" style={{ padding: '8px 12px' }}>script tests: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response.json()</code>, <code>pm.response.to.have.status(200)</code>.</div><div style={{ flex: 1, minHeight: 0 }}><Area value={req.tests} onChange={(v) => set({ tests: v })} placeholder={"pm.test('status is 200', () => pm.response.to.have.status(200));"} /></div></div>}
+        {sub === 'pre' && <div className="col" style={{ flex: 1 }}><div className="muted" style={{ padding: '8px 12px' }}>Runs before the request.</div><div style={{ flex: 1, minHeight: 0 }}><Area value={req.preScript} onChange={(v) => set({ preScript: v })} placeholder={"pm.environment.set('ts', Date.now());"} /></div></div>}
+        {sub === 'tests' && <div className="col" style={{ flex: 1 }}><div className="muted" style={{ padding: '8px 12px' }}>Runs after the response.</div><div style={{ flex: 1, minHeight: 0 }}><Area value={req.tests} onChange={(v) => set({ tests: v })} placeholder={"pm.test('status is 200', () => pm.response.to.have.status(200));"} /></div></div>}
         {sub === 'settings' && <div style={{ padding: 16 }}><div className="form" style={{ maxWidth: 520 }}>
           <div className="muted" style={{ gridColumn: '1 / -1', marginBottom: 4 }}>Leave on “Default” to use Settings → Network.</div>
           {ws && <Field label="Subprotocols"><input value={req.ws.protocols} onChange={(e) => set({ ws: { ...req.ws, protocols: e.target.value } })} placeholder="optional, e.g. graphql-ws" spellCheck={false} /></Field>}

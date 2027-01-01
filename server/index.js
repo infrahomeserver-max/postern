@@ -107,6 +107,7 @@ app.use((err, req, res, _next) => {
 rebuildIndex(); scheduleCopies();
 const host = process.env.HOST || '127.0.0.1';
 const server = app.listen(PORT, host, () => console.log(`Postern listening on http://${host}:${server.address().port}`));
+server.keepAliveTimeout = 65_000;   // a client that pauses for some seconds can go on with the same connection; the usual 5 s made some of them fail with "connection reset"
 const shutdown = () => { try { flushCookies(); } catch { /* ignore */ } try { usage.flush(); } catch { /* ignore */ } stopPublic().catch(() => {}); server.close(() => process.exit(0)); server.closeAllConnections?.(); setTimeout(() => process.exit(0), 1500).unref(); };
 startPublic().catch((e) => console.error('mock listener:', e.message));
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);

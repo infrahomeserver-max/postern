@@ -13,10 +13,11 @@ export function useDialogs() {
   return { prompt, confirm, choose, el };
 }
 
+const rank = (b) => (b.id === 'cancel' ? 0 : b.kind === 'primary' ? 3 : b.kind === 'danger' ? 1.5 : 1);   // Cancel first, the main button last, everywhere
 function DialogView({ d, onClose }) {
   const [v, setV] = useState(d.initial || '');
   if (d.kind === 'choose') return (
-    <Modal title={d.title} onClose={() => onClose('cancel')} footer={<>{d.buttons.map((b) => <button key={b.id} autoFocus={b.kind === 'primary'} className={'btn' + (b.kind ? ' ' + b.kind : '')} data-testid={'choose-' + b.id} onClick={() => onClose(b.id)}>{b.label}</button>)}</>}>
+    <Modal title={d.title} onClose={() => onClose('cancel')} footer={<>{[...d.buttons].sort((a, b) => rank(a) - rank(b)).map((b) => <button key={b.id} autoFocus={b.kind === 'primary'} className={'btn' + (b.kind ? ' ' + b.kind : '')} data-testid={'choose-' + b.id} onClick={() => onClose(b.id)}>{b.label}</button>)}</>}>
       <div>{d.body}</div>
     </Modal>);
   if (d.kind === 'confirm') return (

@@ -4,15 +4,16 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import { ready, freePort } from './lib/server.mjs';
 import path from 'node:path';
 
-const PORT = 3344; const B = `http://127.0.0.1:${PORT}`;
+const PORT = await freePort(); const B = `http://127.0.0.1:${PORT}`;
 let proc, dir, cookie = '';
 const api = async (m, u, b) => { const r = await fetch(B + '/api' + u, { method: m, headers: { 'content-type': 'application/json', 'x-requested-with': 'devhub', cookie }, body: b ? JSON.stringify(b) : undefined }); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch { /* text */ } const c = r.headers.getSetCookie?.().map((x) => x.split(';')[0]).join('; '); if (c) cookie = c; return [r.status, j]; };
 test.before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pst-blank-'));
-  proc = spawn('node', ['--disable-warning=ExperimentalWarning', 'server/index.js'], { env: { ...process.env, DEVHUB_DATA: dir, PORT: String(PORT), HOST: '127.0.0.1', POSTERN_MOCK_PORT: '18344', NODE_ENV: 'production', DEVHUB_ALLOW_REGISTER: '1' }, stdio: 'ignore' });
-  for (let i = 0; i < 50; i++) { try { await fetch(B + '/api/health'); break; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+  proc = spawn('node', ['--disable-warning=ExperimentalWarning', 'server/index.js'], { env: { ...process.env, DEVHUB_DATA: dir, PORT: String(PORT), HOST: '127.0.0.1', POSTERN_MOCK_PORT: String(await freePort()), NODE_ENV: 'production', DEVHUB_ALLOW_REGISTER: '1' }, stdio: 'ignore' });
+  await ready(B + '/api/ping', proc);
   const [s] = await api('POST', '/auth/register', { username: 'blankuser1', password: 'S3cure-passw0rd!' }); assert.equal(s, 200, 'register');
 });
 test.after(() => { proc?.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
